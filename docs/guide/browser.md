@@ -65,8 +65,12 @@ It has no idea what a frame is. If it ever needs to, something leaked.
 For each GET under `/sw/`:
 
 1. Decode the target; refuse anything but `http:` (TLS is not in the WASM build).
-2. `session.ready()`, `open(host, port)`, write `GET <path> HTTP/1.1` with
-   `Host`, `User-Agent: wayfarer-browser/0.1`, `Accept: */*`, `Connection: close`.
+2. `session.ready()`, `open(host, port)`, write `GET <path> HTTP/1.1` with `Host`,
+   `User-Agent: wayfarer-browser/0.1` and `Connection: close`, then every header the
+   page sent that the worker can honour (`Range`, `If-Range`, conditionals, `Accept`).
+   Four are dropped: hop-by-hop, `Cookie` (the harness's cookies are not the target's),
+   `Accept-Encoding` (no decompressor, so identity is requested), and `User-Agent`
+   (the corpus reads it to tell traffic the worker carried from traffic that escaped).
 3. Read until `\r\n\r\n`. Parse the status line and headers. Framing
    (`transfer-encoding: chunked` / `content-length`) is noted **before**
    hop-by-hop headers are stripped for the `Response`.

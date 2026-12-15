@@ -60,12 +60,7 @@ async function proxy(request, url) {
   }
 
   try {
-    const head =
-      `GET ${target.pathname}${target.search} HTTP/1.1\r\n` +
-      `Host: ${target.host}\r\n` +
-      `User-Agent: wayfarer-browser/0.1\r\n` +
-      `Accept: */*\r\n` +
-      `Connection: close\r\n\r\n`;
+    const head = requestHead(request, target);
     await session.write(stream, encoder.encode(head));
     const { status, statusText, headers, framing, first } = await readHead(session, stream);
     if (status === 204 || status === 304) {
@@ -78,6 +73,31 @@ async function proxy(request, url) {
     return new Response(`wayfarer: ${err.message}\n`, { status: 502 });
   }
 }
+
+// The page's headers belong to the page's request. The worker rebuilds only the
+// ones it is responsible for, and drops a few it cannot honour yet:
+//   host, connection and the rest of hop-by-hop: rebuilt below or meaningless
+//   user-agent: the corpus tells traffic the worker carried from traffic that
+//     escaped to the origin by this exact value, so it stays ours
+//   cookie: the harness's cookies are not the target origin's (see the cookie jar)
+//   accept-encoding: there is no decompressor here, so ask for identity and pass
+//     the bytes through as they arrive
+const NOT_FORWARDED = new Set([...HOP_BY_HOP, "host", "user-agent", "cookie", "accept-encoding", "content-length"]);
+
+function requestHead(request, target) {
+  const lines = [
+    `GET ${target.pathname}${target.search} HTTP/1.1`,
+    `Host: ${target.host}`,
+    `User-Agent: wayfarer-browser/0.1`,
+    `Connection: close`,
+  ];
+  for (const [name, value] of request.headers) {
+    if (NOT_FORWARDED.has(name.toLowerCase())) continue;
+    lines.push(`${name}: ${value}`);
+  }
+  return lines.join("\r\n") + "\r\n\r\n";
+}
+
 
 function findHeadEnd(buf) {
   for (let i = 0; i + 3 < buf.length; i++) {

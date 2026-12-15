@@ -35,20 +35,19 @@ The report lives in `corpus/.out/report.json` (ignored by git) and holds the ful
 every case: the page snapshot, every request the origin saw with whether the worker carried it,
 and the browser console. A verdict is reproducible from that file alone.
 
-## What it reports today (v1.0.0)
+## What it reports today
 
-Eight cases, 26 checks: 20 pass, 6 known gaps, all of them `routing` or `sandbox`.
+Eight cases, 26 checks: 22 pass, 4 known gaps, all of them `routing` or `sandbox`.
 
-- **`range-request`** — the worker builds each request from scratch, so `Range` never reaches the
-  origin and a printable download arrives as one 200.
 - **`root-absolute-url`** — a `http://host/path` subresource leaves the worker prefix entirely and
   lands on the harness 404. Relative URLs stay inside it.
 - **`redirect-root-absolute`** — a `Location: /b` does the same thing.
 - **`set-cookie-roundtrip`** — `Set-Cookie` on a response the worker constructs never reaches the
   cookie jar, so nothing is sent upstream either.
 
-Those four are the rewriter's and the cookie model's requirements list, in the order the corpus
-found them, which is exactly what this suite is for.
+Those three are the rewriter's and the cookie model's requirements list, in the order the corpus
+found them, which is exactly what this suite is for. `Range` is no longer on it: the worker forwards
+the page's request headers now, so a ranged fetch comes back as a real 206.
 
 ## Adding a case
 

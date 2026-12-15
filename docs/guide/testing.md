@@ -103,11 +103,11 @@ Every check has a verdict, and a check that fails carries the component that own
 | `REGRESSION` | failed, and the attribution rules blame a component |
 | `UNATTRIBUTED` | failed with no explanation; this fails the run |
 
-Eight cases, 26 checks. What passes today on all three engines: documents, status codes,
-chunked streaming with the chunks arriving apart, relative redirects, and a worker started through
-the prefix. What is a known gap, all of it `routing` or `sandbox`: `Range` (and every other
-request header) is dropped because the worker rebuilds requests, root-absolute URLs and
-`Location: /b` leave the prefix, and `Set-Cookie` never reaches a cookie jar.
+Eight cases, 26 checks. What passes today on all three engines: documents, status codes, chunked
+streaming with the chunks arriving apart, `Range` answered with a real 206, relative redirects, and
+a worker started through the prefix. What is a known gap, all of it `routing` or `sandbox`:
+root-absolute URLs and `Location: /b` leave the prefix, and `Set-Cookie` never reaches a cookie
+jar.
 
 That list is the rewriter's requirements list, and it came from evidence rather than intuition —
 which is the entire point of running it before the rewriter exists. See
