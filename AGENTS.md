@@ -18,6 +18,8 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 2. [docs/protocol/draft-01.md](docs/protocol/draft-01.md) — the wire format.
 3. [docs/design/002-translator-api.md](docs/design/002-translator-api.md) — the Rust API.
 4. [docs/guide/README.md](docs/guide/README.md) — how to use and extend it.
+5. [docs/v2-plan.md](docs/v2-plan.md) — the proposed v2 plan: transport (track A), proxy
+   product (track B), and the gate each track has to pass. Proposed, not yet a contract.
 
 ## Layout
 
@@ -55,7 +57,7 @@ node c/build.mjs && node c/test.mjs
 
 # Browser path: headless Chrome loads a page through the service worker (needs Chrome or Edge)
 node browser/test.mjs
-node --test browser/jar.test.mjs
+node --test browser/jar.test.mjs browser/rewrite.test.mjs
 
 # Corpus: every channel through the service worker, in Chromium, Firefox and WebKit
 cd corpus && npm install && npx playwright install chromium && node run.mjs --engines=chromium

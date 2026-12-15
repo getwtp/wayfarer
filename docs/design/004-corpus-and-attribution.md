@@ -1,6 +1,7 @@
 # 004 — Corpus and attribution
 
-Status: tier 1 landed — eight cases, 26 checks, three engines; tier 2 proposed. 2026-12-15.
+Status: tier 1 landed — nine cases, 27 checks, three engines; recorded replay (issue 7) and the
+live tier proposed. 2026-12-15.
 Details [v2-plan](../v2-plan.md) §B1.
 
 B1 exists because v2 names a rewriter, a sandbox and a channel checklist with no evidence about
@@ -38,6 +39,14 @@ we own the pages.
 
 Keeping them apart matters. Mixed together they produce a suite that goes red for reasons nobody
 in the repository can fix, and that suite gets ignored within a month.
+
+**Recorded replay (issue 7, not built).** The other way to get real page shape into a browser:
+capture each origin's responses once into fixtures under `corpus/recorded/`, replay them over plain
+HTTP through a local mirror, and the harness, the worker and the DOM checks run unchanged against a
+snapshot. It buys absolute URLs, CSP headers and script order without WASM TLS, and it is not a
+substitute for a live run: the report labels a recorded result as recorded and every fixture carries
+its capture date, so a snapshot is never read as a nightly. Until the worker can do TLS, the browser
+tier is synthetic or recorded; only the Rust client sees a live origin.
 
 ## The corpus
 
