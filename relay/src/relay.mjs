@@ -293,6 +293,7 @@ export function createRelay({
         connected: false,
         finSent: false,
         finReceived: false,
+        originEnded: false,
         backpressured: false,
         paused: false,
         pendingBytes: 0,
@@ -345,10 +346,8 @@ export function createRelay({
         }
       });
       socket.on("end", () => {
-        if (!stream.finSent) {
-          stream.finSent = true;
-          this.send(finFrame(id));
-        }
+        stream.originEnded = true;
+        this.finish(stream);
       });
       socket.on("error", (err) => {
         const code = err.code === "ECONNREFUSED" ? CODE.DEST_REFUSED : CODE.DEST_UNREACHABLE;
@@ -356,12 +355,8 @@ export function createRelay({
         this.streams.delete(id);
       });
       socket.on("close", () => {
-        if (stream.finSent) this.streams.delete(id);
-        else {
-          stream.finSent = true;
-          this.send(finFrame(id));
-          this.streams.delete(id);
-        }
+        stream.originEnded = true;
+        this.finish(stream);
       });
 
       // Re-check the address we are actually dialling. This is the SSRF defence
@@ -481,6 +476,23 @@ export function createRelay({
         if (take === chunk.length) stream.pending.shift();
         else stream.pending[0] = chunk.subarray(take);
       }
+      if (stream.paused && stream.pendingBytes <= maxPendingBytes / 2) {
+        stream.paused = false;
+        stream.socket?.resume();
+      }
+      this.finish(stream);
+    }
+
+    /// The origin is done and everything it sent has left the queue: now, and
+    /// only now, the peer may see end of stream. Sending FIN when the origin
+    /// ends truncates any response larger than the client's window, and the
+    /// bytes left in the queue would arrive after FIN, which is illegal.
+    finish(stream) {
+      if (!stream.originEnded || stream.finSent || stream.pendingBytes > 0) return;
+      if (this.streams.get(stream.id) !== stream) return;
+      stream.finSent = true;
+      this.send(finFrame(stream.id));
+      if (stream.finReceived) this.streams.delete(stream.id);
     }
 
     onFin(streamId) {

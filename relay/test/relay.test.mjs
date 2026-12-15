@@ -81,6 +81,75 @@ test("server honours the client's stream window and resumes on WINDOW", async ()
   echo.server.close();
 });
 
+test("a response bigger than the window arrives whole and FIN comes last", async () => {
+  // The origin answers with everything at once. When the response is larger
+  // than the client's window the relay has to hold the tail until credit comes
+  // back, and it may only send FIN once the tail is on the wire: FIN when the
+  // origin ends truncates the body, and bytes after FIN are a protocol error.
+  const body = Buffer.alloc(300_000);
+  for (let i = 0; i < body.length; i++) body[i] = i % 251;
+  const origin = net.createServer((socket) => {
+    socket.once("data", () => socket.end(body));
+  });
+  await new Promise((r) => origin.listen(0, "127.0.0.1", r));
+  const h = await harness();
+  const client = await TestClient.connect(h.port, { initStreamWindow: 65_536 });
+  const id = client.open("127.0.0.1", origin.address().port);
+  client.write(id, Buffer.from("GET / HTTP/1.1\r\n\r\n"));
+
+  const got = [];
+  for (;;) {
+    const frame = await client.next(
+      (f) => f.stream === id && (f.type === P.T.DATA || f.type === P.T.FIN),
+      3000,
+    );
+    if (frame.type === P.T.FIN) break;
+    got.push(frame.payload);
+    client.grant(id, frame.payload.length);
+  }
+  const received = Buffer.concat(got);
+  assert.equal(received.length, body.length, `received ${received.length} of ${body.length} before FIN`);
+  assert.ok(received.equals(body), "body differs from what the origin sent");
+
+  client.close();
+  h.server.close();
+  origin.close();
+});
+
+test("a paused origin resumes once its queue drains", async () => {
+  // A queue cap smaller than the response forces the relay to pause the origin
+  // socket. Nothing resumes it automatically: the resume has to hang off the
+  // queue draining, or the stream stalls for good.
+  const body = Buffer.alloc(256 * 1024, 3);
+  const origin = net.createServer((socket) => {
+    socket.once("data", () => socket.end(body));
+  });
+  await new Promise((r) => origin.listen(0, "127.0.0.1", r));
+  const h = await harness({ maxPendingBytes: 16 * 1024 });
+  const client = await TestClient.connect(h.port, { initStreamWindow: 4096 });
+  const id = client.open("127.0.0.1", origin.address().port);
+  client.write(id, Buffer.from("GET / HTTP/1.1\r\n\r\n"));
+
+  const got = [];
+  for (;;) {
+    const frame = await client.next(
+      (f) => f.stream === id && (f.type === P.T.DATA || f.type === P.T.FIN),
+      3000,
+    );
+    if (frame.type === P.T.FIN) break;
+    got.push(frame.payload);
+    if (got.length < 4) await new Promise((r) => setTimeout(r, 25));
+    client.grant(id, frame.payload.length);
+  }
+  const received = Buffer.concat(got);
+  assert.equal(received.length, body.length, `received ${received.length} of ${body.length}`);
+  assert.ok(received.every((b) => b === 3), "body differs");
+
+  client.close();
+  h.server.close();
+  origin.close();
+});
+
 test("a bad preface kills the connection with ERROR and no crash", async () => {
   const echo = await echoServer();
   const h = await harness();
