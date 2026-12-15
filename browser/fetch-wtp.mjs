@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.WTP_VERSION ?? "v1.1.0";
+const VERSION = process.env.WTP_VERSION ?? "v1.2.0";
 const OUT = path.join(HERE, "wtp.wasm");
 const URL = `https://github.com/getwtp/translator/releases/download/${VERSION}/wtp.wasm`;
 
