@@ -54,10 +54,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: relay/package-lock.json
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: translator
       - run: npm ci
       - run: npm run test:all
 
@@ -73,10 +69,6 @@ jobs:
           cache-dependency-path: relay/package-lock.json
       - name: Install clang and wasm-ld
         run: sudo apt-get update && sudo apt-get install -y clang lld
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: translator
       - run: npm ci --prefix relay
       - run: npm run build:wasm --prefix relay
       - run: node c/build.mjs
@@ -92,10 +84,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: relay/package-lock.json
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: translator
       - run: npm ci --prefix relay
       - run: npm run build:wasm --prefix relay
       - run: node browser/size.mjs
@@ -117,10 +105,6 @@ jobs:
           cache-dependency-path: |
             corpus/package-lock.json
             relay/package-lock.json
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: translator
       - run: npm ci --prefix ../relay
       - run: npm ci
       - run: npm test
@@ -141,10 +125,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: relay/package-lock.json
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: translator
       - run: npm ci
       - run: npm run build:wasm
       - run: node test/soak.mjs --bytes=67108864 --seconds=15 --streams=32
@@ -161,10 +141,6 @@ jobs:
           cache-dependency-path: |
             relay/package-lock.json
             bench/package-lock.json
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: translator
       - run: npm ci --prefix relay
       - run: npm run build:wasm --prefix relay
       - run: npm ci --prefix bench
