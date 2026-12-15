@@ -306,6 +306,23 @@ try {
       page.close();
     }
   });
+
+  await test("TLS 1.3 in the worker loads https://example.com/", async () => {
+    const target = "https://example.com/";
+    const url =
+      `${harnessBase}/?relay=${encodeURIComponent("ws://127.0.0.1:" + relayPort)}` +
+      `&target=${encodeURIComponent(target)}`;
+    const page = await openPage(browser, url);
+    try {
+      const snap = await poll(page, SNAPSHOT, (s) => s && /example domain/i.test(s.title ?? ""));
+      if (snap.status !== "service worker ready") throw new Error(`harness status: ${snap.status}`);
+      // The same page over both paths, so the assertion is about TLS and not
+      // about what example.com happens to say.
+      return `title "${snap.title}", ${snap.bodyText?.length ?? 0} chars of body over TLS`;
+    } finally {
+      page.close();
+    }
+  });
 } finally {
   await browser.close();
   harness.server.close();

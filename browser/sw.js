@@ -1,8 +1,9 @@
 // The service worker: the browser's side of the proxy.
 //
 // It owns the network. A request under /sw/<absolute target url> is decoded
-// back to a target, carried over a WTP stream through the relay, and answered
-// with the origin's response, streamed. Nothing in this file reads a page: the
+// back to a target, carried over a WTP stream through the relay — raw for
+// http://, wrapped in TLS 1.3 from wtls.wasm for https:// — and answered with
+// the origin's response, streamed. Nothing in this file reads a page: the
 // URLs that point at the target are mapped instead of copied — Location and
 // Refresh here, and a body by the rewriter crate, which rewrite.js calls. A page
 // whose subresources are relative works as-is: relative URLs resolve inside
@@ -11,6 +12,7 @@
 import { RelaySession } from "./wtp.js";
 import { decoderFor, bodyType, readBody, concatAll } from "./body.js";
 import { createJar } from "./jar.js";
+import { plainChannel, secureChannel } from "./channel.js";
 import { PREFIX, mapUrl, mapRefresh, mapBody } from "./rewrite.js";
 
 const params = new URL(self.location.href).searchParams;
@@ -49,32 +51,35 @@ async function proxy(request, url) {
   } catch {
     return new Response("wayfarer: bad proxy path\n", { status: 400 });
   }
-  if (target.protocol !== "http:") {
-    return new Response("wayfarer: only http:// is proxied (TLS is not linked into this build)\n", {
-      status: 400,
-    });
+  if (target.protocol !== "http:" && target.protocol !== "https:") {
+    return new Response(`wayfarer: ${target.protocol} is not proxied\n`, { status: 400 });
   }
+  const secure = target.protocol === "https:";
+  const port = Number(target.port || (secure ? 443 : 80));
 
-  let stream;
+  let channel;
   try {
     await session.ready();
-    stream = session.open(target.hostname, Number(target.port || 80));
+    const stream = session.open(target.hostname, port);
+    channel = secure
+      ? await secureChannel(session, stream, target.hostname)
+      : plainChannel(session, stream);
   } catch (err) {
     return new Response(`wayfarer: ${err.message}\n`, { status: 502 });
   }
 
   try {
     const head = requestHead(request, target);
-    await session.write(stream, encoder.encode(head));
-    const { status, statusText, headers, framing, cookies, first } = await readHead(session, stream, target);
+    await channel.write(encoder.encode(head));
+    const { status, statusText, headers, framing, cookies, first } = await readHead(channel, target);
     jar.store(target.hostname, cookies);
     if (status === 204 || status === 304) {
-      session.closeStream(stream);
+      channel.close();
       return new Response(null, { status, statusText });
     }
     const type = status === 200 ? bodyType(headers) : null;
     if (type) {
-      const body = await readBody(session, stream, framing, first);
+      const body = await readBody(channel, framing, first);
       if (body.done) {
         // A pass that cannot run — an unbuilt rewriter.wasm, or output past the
         // room reserved — serves the origin's bytes instead of failing the page.
@@ -88,15 +93,15 @@ async function proxy(request, url) {
           return new Response(mapped, { status, statusText, headers });
         }
       }
-      return new Response(streamBody(session, stream, framing, first, body), {
+      return new Response(streamBody(channel, framing, first, body), {
         status,
         statusText,
         headers,
       });
     }
-    return new Response(streamBody(session, stream, framing, first), { status, statusText, headers });
+    return new Response(streamBody(channel, framing, first), { status, statusText, headers });
   } catch (err) {
-    session.closeStream(stream);
+    channel.close();
     return new Response(`wayfarer: ${err.message}\n`, { status: 502 });
   }
 }
@@ -144,10 +149,10 @@ function concat(a, b) {
   return out;
 }
 
-async function readHead(session, stream, target) {
+async function readHead(channel, target) {
   let buf = new Uint8Array(0);
   for (;;) {
-    const chunk = await session.read(stream);
+    const chunk = await channel.read();
     if (chunk.length === 0) throw new Error("stream ended before the response headers");
     buf = concat(buf, chunk);
     const at = findHeadEnd(buf);
@@ -199,7 +204,7 @@ function parseHead(text, target) {
   return { status, statusText, headers, framing, cookies };
 }
 
-function streamBody(session, stream, framing, first, pre) {
+function streamBody(channel, framing, first, pre) {
   const decoder = pre ? pre.decoder : decoderFor(framing);
   const queue = pre ? pre.queue : [];
   let done = pre ? pre.done : false;
@@ -207,7 +212,7 @@ function streamBody(session, stream, framing, first, pre) {
   const finish = () => {
     if (done) return;
     done = true;
-    session.closeStream(stream);
+    channel.close();
   };
   const pushRaw = (bytes) => {
     if (done || bytes.length === 0) return;
@@ -222,7 +227,7 @@ function streamBody(session, stream, framing, first, pre) {
     async pull(controller) {
       try {
         while (queue.length === 0 && !done) {
-          const bytes = await session.read(stream);
+          const bytes = await channel.read();
           if (bytes.length === 0) {
             decoder.end();
             finish();
@@ -232,7 +237,7 @@ function streamBody(session, stream, framing, first, pre) {
         }
       } catch (err) {
         done = true;
-        session.closeStream(stream);
+        channel.close();
         controller.error(err);
         return;
       }
