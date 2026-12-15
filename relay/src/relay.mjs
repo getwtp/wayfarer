@@ -122,7 +122,13 @@ export function createRelay({
         });
       }
     }
-    return { sessionSendWindow: [...sessions][0]?.sessionSendWindow ?? 0, streams: out };
+    const first = [...sessions][0];
+    return {
+      sessionSendWindow: first?.sessionSendWindow ?? 0,
+      sessionRecvWindow: first?.sessionRecvWindow ?? 0,
+      sessionRecvConsumed: first?.sessionRecvConsumed ?? 0,
+      streams: out,
+    };
   }
 
   function stats() {

@@ -117,7 +117,13 @@ class Driver {
             `no credit on stream ${id} (relay: ${JSON.stringify(stats?.() ?? {})})`,
           );
         }
-        await sleep(1);
+        // Jittered, not a fixed 1 ms: the session window is one budget shared
+        // by all streams, and a hundred writers re-arming an identical timer in
+        // the same order every tick starve everyone behind the first few. That
+        // is the test's unfairness, not the protocol's: the relay still showed
+        // full per-stream windows while 67 streams waited. Real clients do not
+        // poll a hundred sockets from one timer either.
+        await sleep(1 + Math.random() * 3);
         continue;
       }
       off += n;
@@ -327,5 +333,13 @@ async function main() {
 
 main().catch((e) => {
   console.error("soak failed:", e);
+  if (debugDump) {
+    const d = debugDump();
+    const notable = d.streams.filter(
+      (s) => s.sendWindow <= 0 || s.recvWindow <= 0 || s.backpressured || s.paused,
+    );
+    console.error(`relay: sessionSendWindow=${d.sessionSendWindow} streams=${d.streams.length}`);
+    console.error(`notable: ${JSON.stringify(notable.slice(0, 16))}`);
+  }
   process.exit(1);
 });

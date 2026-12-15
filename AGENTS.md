@@ -34,7 +34,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 ## Commands
 
 ```sh
-# Rust core (27 tests: 20 core, 3 fuzz, 4 vectors)
+# Rust core (28 tests: 21 core, 3 fuzz, 4 vectors)
 cd translator && cargo test
 cd translator && cargo clippy --all-targets   # must be clean; clippy::all is denied
 cd translator && cargo fmt

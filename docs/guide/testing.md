@@ -3,7 +3,7 @@
 Two suites, one shared source of truth. Both must be green before any commit.
 
 ```sh
-cd translator && cargo test        # 27 tests: 20 core, 3 fuzz, 4 vectors
+cd translator && cargo test        # 28 tests: 21 core, 3 fuzz, 4 vectors
 cd translator && cargo clippy --all-targets
 cd relay && npm test               # 24 tests: 7 codec, 14 relay, 3 shared vectors
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
@@ -34,7 +34,7 @@ cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 
 | Area | Tests |
 |---|---|
-| Handshake | preface first, HELLO contents, not ready before the peer's HELLO, CONNECT before HELLO refused |
+| Handshake | preface first, HELLO contents, not ready before the peer's HELLO, CONNECT before HELLO refused, the peer's `max_streams` is the stream limit |
 | Streams | CONNECT payload, unknown stream errors, server may not open streams |
 | Credit | writes bounded by peer window, resume on `WINDOW`, connection window, `max_frame` splitting |
 | Receive | read grants credit at half consumed, peer exceeding the window is an error, partial frames buffered |
@@ -123,6 +123,8 @@ cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 | relay queue under `N * 4 MiB + 8 MiB` | per-stream caps bound memory; a slow client cannot grow the relay without limit |
 
 It is not part of `npm test` because it takes tens of seconds to minutes. Run it after touching flow control, windows, credit, or the queues.
+
+One thing the soak taught us about the *test*, not the protocol: the session window is a single budget shared by every stream, and a hundred writers re-arming an identical 1 ms timer in the same order each tick starve all but the first ~30 of them. That looked exactly like a protocol deadlock — 67 readers idle, writers out of credit — while the relay's per-stream windows were wide open the whole time. The retry sleep is now jittered. If a stall ever shows up again, dump `relay.debug()` first: full per-stream `sendWindow`/`recvWindow` with an empty queue means the loss is in the writer's scheduling, not in credit.
 
 Both of the flow-control bugs this project has found were **the same mistake in two places**, and neither was visible below one window of data:
 
