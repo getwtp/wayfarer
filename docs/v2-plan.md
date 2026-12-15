@@ -236,6 +236,11 @@ engine is available in CI or the local harness, and a failure attributed to rewr
 sandbox, network/engine or origin-bound site. A site failure without an owner is not
 actionable and does not enter the v2 gate.
 
+Built: both tiers run, and the live tier recorded its first baseline — 34 of 51 origins
+load with no rewriting, 43 load at all, and the five failures name an owner. The ranked
+channel list it prints (`documents`, `spread`, `cookies`, `forms`, `sockets` first) is the
+order B3 should be worked in.
+
 ### B2. Router, rewriter and sandbox
 
 Landed first: the prefix-mapping pass in [`rewriter/`](../rewriter/) (HTML attributes and CSS

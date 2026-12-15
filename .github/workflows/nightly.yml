@@ -1,0 +1,59 @@
+name: nightly
+
+# Tier 2 of the corpus: fifty real origins through the worker, on a schedule and
+# on request. It never runs on a pull request and is never a required check — a
+# suite that goes red for reasons nobody in the repository can fix gets ignored
+# within a month, so the live tier stays out of the merge path on purpose.
+#
+# The gate inside the run is attribution: an unattributed failure fails it. A
+# failure with an owner is a work item, which is the point of the tier.
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  NODE_VERSION: "22"
+
+jobs:
+  live-corpus:
+    name: live corpus — fifty real origins
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: corpus
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            corpus/package-lock.json
+            relay/package-lock.json
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            translator
+            rewriter
+            wtls
+      - run: npm ci --prefix ../relay
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:wasm --prefix ../relay
+      - name: Measure the outside world
+        run: node run.mjs --live --engines=chromium --no-write
+      - name: Keep the evidence and the filled manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-corpus
+          path: corpus/.out
+          retention-days: 14

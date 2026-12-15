@@ -18,10 +18,14 @@
     await navigator.serviceWorker.register(script, { scope: "/", type: "module" });
     await navigator.serviceWorker.ready;
     status.textContent = "service worker ready";
-    const frame = document.createElement("iframe");
-    frame.id = "page";
-    frame.src = "/sw/" + target;
-    document.body.append(frame);
+    // frame=0 skips the page frame: a probe that only needs to fetch through the
+    // worker should not also navigate a frame at the target.
+    if (params.get("frame") !== "0") {
+      const frame = document.createElement("iframe");
+      frame.id = "page";
+      frame.src = "/sw/" + target;
+      document.body.append(frame);
+    }
     window.harnessReady = true;
   } catch (err) {
     status.textContent = "failed: " + err.message;

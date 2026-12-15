@@ -186,6 +186,7 @@ jobs:
           workspaces: translator
       - run: npm ci --prefix ../relay
       - run: npm ci
+      - run: npm test
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run build:wasm --prefix ../relay
       - run: node run.mjs --engines=chromium,firefox,webkit

@@ -1,8 +1,13 @@
-// The corpus runner. One case per channel, through the real service worker and
-// the real relay, on whichever engines are installed:
+// The corpus runner. Two tiers, one entry point:
 //
 //   node corpus/run.mjs --engines=chromium
 //   node corpus/run.mjs --engines=chromium,firefox,webkit --case=streaming-chunked
+//   node corpus/run.mjs --live --engines=chromium        # fifty real origins
+//   node corpus/run.mjs --live --origin=doc-gnu --engines=chromium
+//
+// The synthetic tier measures pages we wrote, on every pull request. The live
+// tier measures the outside world, on a schedule, and never gates a merge. Both
+// report with a tier on every row, because a live failure is not a fixture.
 //
 // Four verdicts, and they are not interchangeable:
 //
@@ -19,57 +24,24 @@ import { chromium, firefox, webkit } from "playwright";
 import { createRelay } from "../relay/src/relay.mjs";
 import { startServer } from "../browser/serve.mjs";
 import { startOrigin } from "./fixtures.mjs";
-import { collect } from "./collect.mjs";
+import { harnessUrl, waitForFrame, settleFrame } from "./harness.mjs";
 import { checks } from "./checks.mjs";
 import { attribute } from "./attribute.mjs";
 import cases from "./cases/index.mjs";
+import { runLive } from "./live.mjs";
+import { reportLive } from "./live-report.mjs";
+import { loadManifest, chooseOrigins, fill, writeManifest } from "./live/manifest.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(HERE, ".out");
 const ENGINES = { chromium, firefox, webkit };
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const settled = (value) => value !== undefined && value !== null && value !== "" && value !== "pending";
 
 const arg = (name, fallback) => {
   const hit = process.argv.slice(2).find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3) : fallback;
 };
 
-async function waitForFrame(page, deadline) {
-  let status = "starting…";
-  for (;;) {
-    status = await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
-    if (/^failed:/.test(status)) throw new Error(status);
-    const frame = page.frames().find((f) => f.url().includes("/sw/"));
-    if (frame) return frame;
-    if (Date.now() > deadline) throw new Error(`no worker frame; harness status: ${status}`);
-    await sleep(100);
-  }
-}
-
-async function settleSnapshot(frame, settle, deadline) {
-  let snapshot;
-  for (;;) {
-    try {
-      snapshot = await frame.evaluate(collect);
-    } catch {
-      snapshot = null;
-    }
-    if (snapshot && snapshot.ready === "complete") {
-      if (!settle) return snapshot;
-      // "pending" is the placeholder a fixture page starts with, so it means
-      // "the page has not finished" rather than "the page is done saying this".
-      if (settle.fact && settled(snapshot.facts[settle.fact])) return snapshot;
-      if (settle.marker && snapshot.markers[settle.marker] !== undefined) return snapshot;
-    }
-    if (Date.now() > deadline) {
-      if (!snapshot) throw new Error("the worker frame never answered");
-      return snapshot;
-    }
-    await sleep(150);
-  }
-}
+const flag = (name) => process.argv.slice(2).includes(`--${name}`);
 
 function verdict(assertion, evidence) {
   const check = checks[assertion.check];
@@ -95,12 +67,10 @@ async function runCase(browser, engine, testCase, context) {
 
   try {
     const target = `http://127.0.0.1:${origin.port}/`;
-    const url =
-      `${context.harnessBase}/?relay=${encodeURIComponent(`ws://127.0.0.1:${context.relayPort}`)}` +
-      `&target=${encodeURIComponent(target)}`;
+    const url = harnessUrl(context.harnessBase, { relay: context.relay, target });
     await page.goto(url, { waitUntil: "domcontentloaded" });
     const frame = await waitForFrame(page, timeout);
-    const snapshot = await settleSnapshot(frame, testCase.settle, timeout);
+    const snapshot = await settleFrame(frame, testCase.settle, timeout);
     const evidence = { snapshot, origin: origin.log, console: consoleLines };
     const assertions = testCase.assertions.map((a) => verdict(a, evidence));
     const failed = assertions.some((a) => a.state === "regression" || a.state === "unattributed");
@@ -108,9 +78,18 @@ async function runCase(browser, engine, testCase, context) {
       fs.mkdirSync(OUT, { recursive: true });
       await page.screenshot({ path: path.join(OUT, `${engine}-${testCase.id}.png`), fullPage: true });
     }
-    return { engine, id: testCase.id, channels: testCase.channels, assertions, evidence, console: consoleLines };
+    return {
+      tier: "synthetic",
+      engine,
+      id: testCase.id,
+      channels: testCase.channels,
+      assertions,
+      evidence,
+      console: consoleLines,
+    };
   } catch (err) {
     return {
+      tier: "synthetic",
       engine,
       id: testCase.id,
       channels: testCase.channels,
@@ -134,7 +113,7 @@ function line(result, assertion) {
 function report(results) {
   const counts = { pass: 0, gap: 0, fixed: 0, regression: 0, unattributed: 0, error: 0 };
   for (const result of results) {
-    console.log(`\n${result.engine}  ${result.id}`);
+    console.log(`\n${result.engine}  ${result.tier}  ${result.id}`);
     for (const assertion of result.assertions) {
       counts[assertion.state]++;
       if (assertion.state !== "pass") console.log(line(result, assertion));
@@ -151,13 +130,44 @@ function report(results) {
   return counts.regression + counts.unattributed + counts.error === 0;
 }
 
-async function main() {
-  const engines = arg("engines", "chromium").split(",").filter(Boolean);
-  const only = arg("case", null);
-  const timeout = Number(arg("timeout", 30000));
-  const selected = only ? cases.filter((c) => c.id === only) : cases;
-  if (selected.length === 0) throw new Error(`no case matches --case=${only}`);
+async function runSynthetic(engines, selected, context) {
+  const results = [];
+  for (const name of engines) {
+    if (!ENGINES[name]) throw new Error(`unknown engine: ${name}`);
+    const browser = await ENGINES[name].launch();
+    console.log(`\n${name} ${browser.version()}`);
+    try {
+      for (const testCase of selected) results.push(await runCase(browser, name, testCase, context));
+    } finally {
+      await browser.close();
+    }
+  }
+  return report(results);
+}
 
+async function runLiveTier(engines, only, write, context) {
+  const manifest = loadManifest();
+  const origins = chooseOrigins(manifest, only);
+  const results = [];
+  for (const name of engines) {
+    if (!ENGINES[name]) throw new Error(`unknown engine: ${name}`);
+    const browser = await ENGINES[name].launch();
+    console.log(`\n${name} ${browser.version()}`);
+    try {
+      results.push(...(await runLive(browser, name, origins, context)));
+    } finally {
+      await browser.close();
+    }
+  }
+  const ok = reportLive(results, { out: OUT });
+  const filled = fill(manifest, results).manifest;
+  fs.mkdirSync(OUT, { recursive: true });
+  fs.writeFileSync(path.join(OUT, "origins.json"), `${JSON.stringify(filled, null, 2)}\n`);
+  if (write) writeManifest(filled);
+  return ok;
+}
+
+async function withHarness(fn, { timeout, settleMs, connectMs }) {
   const relay = createRelay({ allowPorts: null, allowPrivate: true });
   const relayServer = http.createServer((_req, res) => {
     res.writeHead(200);
@@ -168,27 +178,36 @@ async function main() {
   const harness = await startServer(0);
   const context = {
     harnessBase: `http://127.0.0.1:${harness.port}`,
-    relayPort: relayServer.address().port,
+    relay: `ws://127.0.0.1:${relayServer.address().port}`,
     timeout,
+    settleMs,
+    connectMs,
   };
-
-  const results = [];
   try {
-    for (const name of engines) {
-      if (!ENGINES[name]) throw new Error(`unknown engine: ${name}`);
-      const browser = await ENGINES[name].launch();
-      console.log(`\n${name} ${browser.version()}`);
-      try {
-        for (const testCase of selected) results.push(await runCase(browser, name, testCase, context));
-      } finally {
-        await browser.close();
-      }
-    }
+    return await fn(context);
   } finally {
     harness.server.close();
     relayServer.close();
   }
-  return report(results);
+}
+
+async function main() {
+  const engines = arg("engines", "chromium").split(",").filter(Boolean);
+  const timeout = Number(arg("timeout", 30000));
+  const settleMs = Number(arg("settle", 1500));
+  const connectMs = Number(arg("connect", 5000));
+  const liveTier = flag("live");
+  const write = !flag("no-write");
+
+  if (liveTier) {
+    const only = arg("origin", null);
+    return withHarness((context) => runLiveTier(engines, only, write, context), { timeout, settleMs, connectMs });
+  }
+
+  const only = arg("case", null);
+  const selected = only ? cases.filter((c) => c.id === only) : cases;
+  if (selected.length === 0) throw new Error(`no case matches --case=${only}`);
+  return withHarness((context) => runSynthetic(engines, selected, context), { timeout, settleMs, connectMs });
 }
 
 main().then(
