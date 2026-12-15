@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node src/relay.mjs",
     "test": "node --test test/*.test.mjs",
-    "build:wasm": "cargo build --release --target wasm32-unknown-unknown --manifest-path ../translator/Cargo.toml && cargo build --release --target wasm32-unknown-unknown --manifest-path ../rewriter/Cargo.toml && cargo build --release --target wasm32-unknown-unknown --manifest-path ../wtls/Cargo.toml",
+    "build:wasm": "cargo build --release --target wasm32-unknown-unknown --manifest-path ../translator/Cargo.toml && cargo build --release --target wasm32-unknown-unknown --manifest-path ../rewriter/Cargo.toml && node ../browser/fetch-wtls.mjs",
+    "fetch:wtls": "node ../browser/fetch-wtls.mjs",
     "test:integration": "node test/integration.mjs",
     "test:all": "npm run build:wasm && npm test && npm run test:integration"
   },

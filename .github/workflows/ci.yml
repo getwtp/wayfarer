@@ -50,24 +50,6 @@ jobs:
       - run: cargo test
       - run: cargo build --release --target wasm32-unknown-unknown
 
-  wtls:
-    name: wtls — TLS 1.3 from scratch
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: wtls
-    steps:
-      - uses: actions/checkout@v4
-      - name: Add clippy, rustfmt and the wasm target
-        run: rustup component add clippy rustfmt && rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: wtls
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - run: cargo build --release --target wasm32-unknown-unknown
-
   relay:
     name: relay — Node reference
     runs-on: ubuntu-latest

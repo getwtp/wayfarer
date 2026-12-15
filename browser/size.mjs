@@ -9,9 +9,9 @@ import { fileURLToPath } from "node:url";
 
 const BUDGET = 640 * 1024;
 
-const wasm = fileURLToPath(
-  new URL("../wtls/target/wasm32-unknown-unknown/release/wtls.wasm", import.meta.url),
-);
+// The wasm is the release asset downloaded by fetch-wtls.mjs, not a build of a
+// crate in this tree: what a tab downloads is what is measured.
+const wasm = fileURLToPath(new URL("./wtls.wasm", import.meta.url));
 
 const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
 
