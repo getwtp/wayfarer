@@ -26,6 +26,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | `spec/vectors.json` | Golden frames and varints. The single source of truth for the wire format. | data |
 | `relay/` | Reference relay: WebSocket in, TCP out. Nothing parsed. | TypeScript/JS (Node) |
 | `translator/` | WTP core, crate `wtp`. Compiled to WASM later. | Rust |
+| `client/` | TLS + HTTP/1.1 + the `wayfarer fetch` binary, crate `wayfarer`. | Rust |
 | `relay/test/client.mjs` | Minimal WTP client used only by tests. | JS |
 | `docs/` | Research, design, protocol, guides. | Markdown |
 
@@ -40,11 +41,15 @@ cd translator && cargo fmt
 # Relay (21 tests)
 cd relay && npm install && npm test
 
+# Client: TLS and HTTP over the relay (unit + e2e, the e2e spawns node)
+cd client && cargo test
+cd client && cargo clippy --all-targets
+
 # Everything, including the end-to-end run: real WASM core -> real relay -> real TCP
 cd relay && npm run test:all
 
 # Everything, from the repo root
-cd translator && cargo test && cd ../relay && npm test && cd ../relay && npm run test:integration
+cd translator && cargo test && cd ../relay && npm test && cd ../relay && npm run test:integration && cd ../client && cargo test
 ```
 
 All three must be green before any commit. There is no CI yet; treat these commands as CI. Run `npm run test:all` after touching anything in flow control, window arithmetic, or the handshake: the bugs that matter there only show up past one window's worth of data.

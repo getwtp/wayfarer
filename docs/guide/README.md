@@ -7,6 +7,7 @@ How to work with Wayfarer, from the outside in.
 | [How it works](how-it-works.md) | you want the whole picture in one page |
 | [Using the crate](using-the-crate.md) | you are writing something on top of `wtp` |
 | [Writing a relay](writing-a-relay.md) | you are implementing the server side, in any language |
+| [Fetching a URL](fetching-a-url.md) | you want to run the client and read its timings |
 | [Testing](testing.md) | you are adding a feature and want to know what must pass |
 
 Reference material:

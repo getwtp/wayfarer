@@ -3,6 +3,7 @@
 
 import net from "node:net";
 import dns from "node:dns/promises";
+import { pathToFileURL } from "node:url";
 import { WebSocketServer } from "ws";
 import {
   PREFACE,
@@ -518,14 +519,22 @@ function ipv6ToBytes(addr) {
 }
 
 // CLI: node src/relay.mjs [port]
-if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/")}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const http = (await import("node:http")).default;
-  const port = Number(process.argv[2] || 8081);
-  const relay = createRelay({ log: (k, v) => console.log(k, v) });
+  const argv = process.argv.slice(2);
+  const port = Number(argv.find((a) => /^\d+$/.test(a)) ?? 8081);
+  const allowPrivate = argv.includes("--allow-private");
+  const portsFlag = argv.find((a) => a.startsWith("--ports="));
+  const allowPorts = portsFlag
+    ? portsFlag.slice("--ports=".length).split(",").map(Number)
+    : [443, 80];
+  const relay = createRelay({ allowPrivate, allowPorts, log: (k, v) => console.log(k, v) });
   const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/plain" });
     res.end("wayfarer relay\n");
   });
   server.on("upgrade", relay.handleUpgrade);
-  server.listen(port, () => console.log(`relay listening on :${port}`));
+  server.listen(port, () =>
+    console.log(`relay listening on :${port} ports=${allowPorts.join(",")} private=${allowPrivate}`),
+  );
 }

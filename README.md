@@ -3,10 +3,27 @@
 The most advanced web proxy on Earth.
 
 ```sh
-cd translator && cargo test          # 23 tests
-cd relay && npm install && npm test  # 21 tests
+cd translator && cargo test          # 23 tests: the protocol
+cd relay && npm install && npm test  # 21 tests: the relay
 cd relay && npm run test:all         # builds the WASM and runs everything end to end
+cd client && cargo test              # 10 tests: TLS and HTTP through a real relay
 ```
+
+Fetch something:
+
+```sh
+cd relay && node src/relay.mjs 8081
+cd client && cargo run --release -- fetch https://example.com --body
+```
+
+## Status
+
+| Milestone | State |
+|---|---|
+| M1 transport: WTP core, relay, WASM ABI | done, 5 end-to-end checks |
+| M2 TLS + HTTP/1.1 + `wayfarer fetch` | done, byte-identical to curl |
+| M3 socket ABI for compiled-to-WASM programs | `waf_*` exists; no C program linked against it yet |
+| M4 browser service worker | not started |
 
 ## Start here
 

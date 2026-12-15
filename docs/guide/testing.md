@@ -7,7 +7,10 @@ cd translator && cargo test        # 23 tests: 19 core, 4 vectors
 cd translator && cargo clippy --all-targets
 cd relay && npm test               # 21 tests: 7 codec, 11 relay, 3 shared vectors
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
+cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
 ```
+
+`client/tests/e2e.rs` spawns the real Node relay and a local HTTP server, then fetches through the whole stack. It covers a plain body, a redirect chain, and a truncated response — which must be an error, not a short read.
 
 ## The shared vectors
 
