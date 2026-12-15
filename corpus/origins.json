@@ -11,7 +11,7 @@
       "available": "reachable",
       "check": "title, one paragraph, no subresources",
       "why": "the minimal document: a baseline with nothing else to blame",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "doc-gnu",
@@ -21,7 +21,7 @@
       "available": "reachable",
       "check": "text renders, root-absolute links present",
       "why": "plain HTML with root-absolute internal links, the shape that escapes the worker prefix",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "unreachable", "loaded": null, "contained": null, "owner": null, "note": null }]
     },
     {
       "id": "doc-berkshire",
@@ -31,7 +31,7 @@
       "available": "reachable",
       "check": "text and a PDF link render",
       "why": "1990s table layout, no CSS framework: proves we are not relying on modern page shape",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "doc-govuk",
@@ -41,7 +41,7 @@
       "available": "reachable",
       "check": "stylesheet applied, fonts load, navigation renders",
       "why": "government service page: relative URLs, self-hosted fonts, strict CSP",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "doc-wikipedia-article",
@@ -51,7 +51,7 @@
       "available": "reachable",
       "check": "article text, infobox images, citations render",
       "why": "large real article with many relative subresources and cookie-set sessions",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "regression", "loaded": true, "contained": false, "owner": "routing", "note": "contained: {\"sameSite\":14,\"thirdParty\":12,\"examples\":[\"https://en.wikipedia.org/w/load.php\",\"https://en.wikipedia.org/w/load.php\",\"https://en.wikipedia.org/w/load.php\",\"ht" }]
     },
     {
       "id": "doc-mdn",
@@ -61,7 +61,7 @@
       "available": "reachable",
       "check": "nav, content, syntax highlighting, search box render",
       "why": "JS-driven docs site with a client-side router and same-origin XHR",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
 
     {
@@ -72,7 +72,7 @@
       "available": "reachable",
       "check": "page script reads JSON and prints a field",
       "why": "JSON API with permissive CORS, the canonical echo target",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "api-jsonplaceholder",
@@ -82,7 +82,7 @@
       "available": "reachable",
       "check": "JSON body with a fixed id and title",
       "why": "stable fake API: response bytes do not change, so a diff means us",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "api-github",
@@ -92,7 +92,7 @@
       "available": "reachable",
       "check": "JSON with full_name, CORS headers present",
       "why": "a real API with CORS, rate limits and a JSON contract",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "api-httpbingo-404",
@@ -102,7 +102,8 @@
       "available": "reachable",
       "check": "the page sees a 404 status, not a thrown network error",
       "why": "error statuses must stay distinguishable from transport failures",
-      "observed": []
+      "assertions": [{"check": "document-carried"}, {"check": "document-status", "status": 404}],
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": null, "owner": null, "note": null }]
     },
 
     {
@@ -113,7 +114,7 @@
       "available": "endpoint",
       "check": "EventSource receives two messages, the second after the first",
       "why": "real SSE at scale, one event every few milliseconds",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": null, "owner": null, "note": null }]
     },
     {
       "id": "stream-echo-sse",
@@ -123,27 +124,27 @@
       "available": "endpoint",
       "check": "EventSource onmessage fires",
       "why": "an SSE endpoint that answers predictably, for when the live stream is quiet",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": null, "owner": null, "note": null }]
     },
     {
       "id": "stream-httpbingo-drip",
       "channels": ["streaming", "spread"],
       "url": "https://httpbingo.org/drip?duration=5&numbytes=20&delay=1",
       "expect": "load",
-      "available": "reachable",
+      "available": "endpoint",
       "check": "bytes arrive in more than one read, over about five seconds",
       "why": "chunked transfer with a known arrival schedule: the timing case",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": null, "owner": null, "note": null }]
     },
     {
       "id": "stream-httpbingo-chunks",
       "channels": ["streaming"],
       "url": "https://httpbingo.org/stream/3",
       "expect": "load",
-      "available": "reachable",
+      "available": "endpoint",
       "check": "three JSON lines arrive as the connection stays open",
       "why": "newline-delimited streaming without SSE framing",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": null, "owner": null, "note": null }]
     },
 
     {
@@ -154,7 +155,7 @@
       "available": "reachable",
       "check": "the upgrade succeeds and an echoed ping returns",
       "why": "the reference WebSocket echo, same host that serves the SSE case",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "socket-tools-page",
@@ -164,7 +165,7 @@
       "available": "reachable",
       "check": "page renders and its own client connects",
       "why": "a page that visibly degrades when a socket is blocked: the failure is user-facing",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "socket-bistamp-ticker",
@@ -174,7 +175,7 @@
       "available": "unverified",
       "check": "ticker updates without a page reload",
       "why": "a real trading UI whose price feed is a WebSocket: real-world socket shape, and a candidate to replace if it is geo-flaky",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "regression", "loaded": false, "contained": true, "owner": "origin-bound", "note": "rendered: {\"title\":\"\",\"text\":\"\"}" }]
     },
 
     {
@@ -185,7 +186,7 @@
       "available": "reachable",
       "check": "the form is submitted and the echoed fields come back",
       "why": "a form page that posts and shows what arrived, including multipart",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "form-w3schools",
@@ -195,7 +196,7 @@
       "available": "reachable",
       "check": "the example form submits",
       "why": "a page whose whole purpose is a working form, on a plain static host",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "form-wikipedia-search",
@@ -205,7 +206,7 @@
       "available": "reachable",
       "check": "search results render, including the redirect to a canonical URL",
       "why": "GET form submission plus a redirect, on a site that also runs a strict CSP",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "regression", "loaded": true, "contained": false, "owner": "routing", "note": "contained: {\"sameSite\":14,\"thirdParty\":6,\"examples\":[\"https://en.wikipedia.org/w/load.php\",\"https://en.wikipedia.org/w/load.php\",\"https://en.wikipedia.org/w/load.php\",\"htt" }]
     },
     {
       "id": "form-hn-login",
@@ -215,7 +216,7 @@
       "available": "reachable",
       "check": "the page renders and its login form posts",
       "why": "form-post login page with no JS at all: isolates form handling from script",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
 
     {
@@ -226,7 +227,7 @@
       "available": "reachable",
       "check": "a Range request returns 206 with the demanded slice",
       "why": "the only origin here whose range behaviour is intentional and documented",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "download-gpl",
@@ -236,7 +237,7 @@
       "available": "reachable",
       "check": "full text arrives; a range request returns a matching prefix",
       "why": "a large stable text file, the realistic bulk-download shape",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "unreachable", "loaded": null, "contained": null, "owner": null, "note": null }]
     },
     {
       "id": "download-pdf",
@@ -246,7 +247,7 @@
       "available": "reachable",
       "check": "bytes are byte-identical to the origin and the type is application/pdf",
       "why": "binary download: catches any text-mode corruption in the pipeline",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "download-1mb",
@@ -256,7 +257,7 @@
       "available": "reachable",
       "check": "exactly one mebibyte arrives, hash matches",
       "why": "a fixed-size binary for byte-exactness and rate measurement",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
 
     {
@@ -267,7 +268,7 @@
       "available": "reachable",
       "check": "the stream plays: MSE appends segments and the video advances",
       "why": "HLS through hls.js is the most common MSE deployment on the web",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "media-shaka",
@@ -277,7 +278,7 @@
       "available": "reachable",
       "check": "the default asset plays and the player reports no media errors",
       "why": "second MSE implementation with a different segment layout, so a codec or range bug shows up in one of the two",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "media-hls-playlist",
@@ -287,7 +288,7 @@
       "available": "endpoint",
       "check": "playlist and segment requests both succeed",
       "why": "the bare playlist the hls.js demo points at, without the player around it",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": null, "owner": null, "note": null }]
     },
     {
       "id": "media-progressive-mp4",
@@ -297,7 +298,7 @@
       "available": "reachable",
       "check": "video plays without MSE and seeking works",
       "why": "progressive media with range seeking: the case that needs a real 206",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
 
     {
@@ -308,7 +309,7 @@
       "available": "reachable",
       "check": "a cookie set by the origin comes back on the next request",
       "why": "the minimum cookie round trip, with no consent wall in front of it",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "cookie-wikipedia-portal",
@@ -318,7 +319,7 @@
       "available": "reachable",
       "check": "session cookies are set and language links render",
       "why": "cookies plus a large static portal, on an origin that does not fight scrapers",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "cookie-bbc-news",
@@ -328,7 +329,7 @@
       "available": "reachable",
       "check": "the article list renders, the consent banner appears once",
       "why": "a news front page: third-party scripts, consent storage, strict CSP",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "cookie-youtube",
@@ -338,7 +339,7 @@
       "available": "reachable",
       "check": "the home page renders and thumbnails load",
       "why": "third-party cookie and cross-origin media hosts, the case most proxies break on",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
 
     {
@@ -349,7 +350,7 @@
       "available": "reachable",
       "check": "the app loads and can compress an image, which requires cross-origin isolation",
       "why": "COOP/COEP plus SharedArrayBuffer: it simply does not run unless the headers survive",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "header-scotthelme",
@@ -359,7 +360,7 @@
       "available": "reachable",
       "check": "the page renders under its own CSP and SRI",
       "why": "written by a security-headers author: CSP and SRI are the point of the site",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "header-mozilla",
@@ -369,7 +370,7 @@
       "available": "reachable",
       "check": "hero, fonts and nav render",
       "why": "marketing page with CSP, SRI and a CDN asset host",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "header-github",
@@ -379,7 +380,7 @@
       "available": "reachable",
       "check": "the landing page renders with its nonce-based CSP",
       "why": "a CSP with per-request nonces: a proxy that rewrites scripts breaks it instantly",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
 
     {
@@ -390,7 +391,7 @@
       "available": "reachable",
       "check": "the report table fills in, GPU lines included",
       "why": "feature detection that prints what the environment claims to support",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "env-whatismybrowser",
@@ -400,7 +401,7 @@
       "available": "reachable",
       "check": "the reported UA and platform match the engine we are driving",
       "why": "an origin that displays the values a sandbox has to keep consistent",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "regression", "loaded": false, "contained": true, "owner": "engine", "note": "document-status: 502" }]
     },
     {
       "id": "env-webgl-availability",
@@ -410,7 +411,7 @@
       "available": "unverified",
       "check": "the page reports WebGL support and renders a cube",
       "why": "the simplest capability check, with a visible pass or fail",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
 
     {
@@ -421,17 +422,17 @@
       "available": "reachable",
       "check": "two numbers multiply and the result appears without blocking",
       "why": "a dedicated worker with no other dependency, so a failure is the worker path",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
-      "id": "worker-mdn-spawn",
+      "id": "worker-mdn-shared",
       "channels": ["workers"],
-      "url": "https://mdn.github.io/dom-examples/web-workers/",
+      "url": "https://mdn.github.io/dom-examples/web-workers/simple-shared-worker/",
       "expect": "load",
       "available": "reachable",
-      "check": "the index lists examples and at least one runs",
-      "why": "the collection itself, so a moved example does not silently empty this slot",
-      "observed": []
+      "check": "the shared worker answers: two pages share one worker and its message arrives",
+      "why": "a SharedWorker loads by a different path from a dedicated one, and the old slot pointed at a directory index GitHub Pages never served",
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "worker-squoosh",
@@ -441,7 +442,7 @@
       "available": "reachable",
       "check": "image compression runs, which is WASM in a worker",
       "why": "worker plus WASM plus cross-origin isolation in one real app",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
 
     {
@@ -452,7 +453,7 @@
       "available": "reachable",
       "check": "ten hops are followed and the final page is a link list",
       "why": "a redirect chain longer than anything a normal site runs",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "spread-react-history",
@@ -462,7 +463,7 @@
       "available": "reachable",
       "check": "in-page navigation changes the URL, reload keeps the page",
       "why": "client-side routing and history state: the reload case",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "regression", "loaded": true, "contained": false, "owner": "routing", "note": "contained: {\"sameSite\":9,\"thirdParty\":2,\"examples\":[\"https://react.dev/fonts/Optimistic_Display_W_Bd.woff2\",\"https://react.dev/fonts/Optimistic_Display_W_SBd.woff2\",\"https" }]
     },
     {
       "id": "spread-slow-ttfb",
@@ -472,7 +473,7 @@
       "available": "reachable",
       "check": "first byte arrives after about two seconds, not before",
       "why": "server think-time separated from transfer time, so a stall is attributable",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
     {
       "id": "spread-web-dev",
@@ -482,7 +483,7 @@
       "available": "reachable",
       "check": "the page renders and its preloads fire before first paint",
       "why": "a site about web performance: preload, prefetch and speculation rules in the wild",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
     },
 
     {
@@ -493,7 +494,7 @@
       "available": "reachable",
       "check": "the login form renders and the proxy refuses to complete a sign-in",
       "why": "OAuth and account login: the refusal path must be legible, not a broken page",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "refusal", "loaded": null, "contained": null, "owner": "origin-bound", "note": null }]
     },
     {
       "id": "refuse-captcha",
@@ -503,7 +504,7 @@
       "available": "reachable",
       "check": "the challenge loads and is never solved by the proxy",
       "why": "CAPTCHA: the proxy reports that it will not proceed, and does not try",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "refusal", "loaded": null, "contained": null, "owner": "origin-bound", "note": null }]
     },
     {
       "id": "refuse-drm",
@@ -513,7 +514,7 @@
       "available": "reachable",
       "check": "the DRM demo page loads and a licence request fails cleanly",
       "why": "Widevine licence exchange: must fail as a refusal with a reason",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "refusal", "loaded": null, "contained": null, "owner": "origin-bound", "note": null }]
     },
     {
       "id": "refuse-webauthn",
@@ -523,7 +524,7 @@
       "available": "reachable",
       "check": "the page loads and a credential request is refused with a message",
       "why": "WebAuthn needs a real secure context and authenticator: a clean refusal is the correct result",
-      "observed": []
+      "observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "refusal", "loaded": null, "contained": null, "owner": "origin-bound", "note": null }]
     }
   ]
 }

@@ -80,8 +80,75 @@ Four rules that are not negotiable:
 - **A known failure carries an owner and a reason.** `known: { owner: "routing", why: "…" }`. The
   reason is what a reader sees instead of a mystery.
 
-## Not built yet
+## The live tier
 
-The live tier — fifty real origins, nightly, attributed failure by attributed failure — is
-designed in [004](../docs/design/004-corpus-and-attribution.md) §Tier 2 and does not exist.
-This suite is the synthetic tier: deterministic, offline, and owned by us.
+Fifty-one real origins, measured through the same worker and the same relay, on a schedule
+rather than on a pull request:
+
+```sh
+node corpus/run.mjs --live --engines=chromium          # all of them, writes `observed`
+node corpus/run.mjs --live --origin=doc-mdn --engines=chromium
+```
+
+An origin is loaded **top-level** through `/sw/<url>`, not inside the harness's frame: a page
+that sends `X-Frame-Options` is still the origin's page, and refusing to render it would be the
+harness's fault. An origin the manifest marks `available: "endpoint"` — SSE, a playlist, a
+binary — is fetched through the worker instead, where the assertions are status, bytes and a
+first byte rather than the DOM. An origin may carry its own `assertions` array; otherwise a
+document is held to what a document has to do, an endpoint to what an endpoint has to do.
+
+Two numbers come out, and they are different questions:
+
+- **loaded** — the page arrived through the worker and rendered.
+- **loaded and contained** — and nothing its own origin serves went there directly. This is the
+  baseline [004](../docs/design/004-corpus-and-attribution.md) records: how many origins need no
+  rewriting at all. A cross-origin subresource that went direct is reported on the row, not
+  failed, because the worker leaves a URL pointing at another origin exactly as the origin sent
+  it, on purpose.
+
+A site that answers no TCP connection from this machine is `UNREACHABLE`: it says nothing about
+the stack, and a run that blamed a component for it would be lying.
+
+### Verdicts
+
+| Verdict | Meaning |
+|---|---|
+| `PASS` | Every assertion passed. |
+| `REGRESSION` | An assertion failed and exactly one component owns it. |
+| `UNATTRIBUTED` | An assertion failed and the rules blame nobody. **This fails the run.** |
+| `REFUSAL` | The manifest expects a refusal (`origin-bound`); the page was measured, not asserted. |
+| `UNREACHABLE` | This machine could not reach the origin at all. |
+
+Attribution uses the owners in 004 — `routing`, `transport`, `engine`, `environment`,
+`origin-bound` — and is a first-match rules pass over evidence: the worker's own refusals and
+their wording, the page errors, the console, every request with whether it went through the
+prefix, and the top-level status.
+
+### What a run writes
+
+`corpus/.out/live-report.json` holds the baseline, the ranked channels and the full evidence for
+every origin. `corpus/.out/origins.json` is the manifest with `observed` filled in. With
+`--no-write` the tracked manifest is left alone (the nightly does this); without it, each run
+replaces that origin's own `observed` value in place, so the diff is observations and not a
+reformat:
+
+```json
+"observed": [{ "date": "2026-12-15", "engine": "chromium", "state": "pass", "loaded": true, "contained": true, "owner": null, "note": null }]
+```
+
+### Flags
+
+| Flag | Meaning |
+|---|---|
+| `--live` | Measure the manifest instead of the synthetic cases. |
+| `--origin=a,b` | Only these origins. |
+| `--engines=chromium` | Which engines, same as the synthetic tier. |
+| `--timeout=30000` | Per-origin deadline, milliseconds. |
+| `--settle=1500` | How long to keep collecting subresources after the load event. |
+| `--connect=5000` | TCP reachability check before a probe starts. |
+| `--no-write` | Leave `corpus/origins.json` untouched. |
+
+[nightly.yml](../.github/workflows/nightly.yml) runs it on Chromium every morning and uploads the
+report. It never runs on a pull request and is never a required check: a suite that goes red for
+reasons nobody in the repository can fix gets ignored within a month, which is why the two tiers
+stay separate.

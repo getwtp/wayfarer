@@ -1,7 +1,8 @@
 # 004 — Corpus and attribution
 
-Status: tier 1 landed — ten cases, 29 checks, no known gaps, three engines. Tier 2, the live corpus in
-the browser, is unblocked as of v1.1.0 and not built. 2026-12-15.
+Status: both tiers landed. Tier 1 — ten cases, 29 checks, no known gaps, three engines — gates every
+pull request. Tier 2, the live corpus in the browser, runs nightly and recorded its first baseline:
+34 of 51 origins load with no rewriting. 2026-12-15.
 Details [v2-plan](../v2-plan.md) §B1.
 
 B1 exists because v2 names a rewriter, a sandbox and a channel checklist with no evidence about
@@ -111,14 +112,25 @@ A failure with no owner fails the run. A maintainer overriding a rule is recorde
 with a reason and counts as a bug in the rules, not a permanent note — otherwise attribution rots
 into a hand-maintained list of excuses.
 
+Tier 1's rules are [corpus/attribute.mjs](../../corpus/attribute.mjs); tier 2's are
+[corpus/live/attribute.mjs](../../corpus/live/attribute.mjs), first-match order, over the evidence a
+real origin leaves behind: the worker's own refusal text, the page's errors and console, every
+request with whether it went through the prefix, and the top-level status. A real origin has no
+request log we can read, so the page's own request list is the witness. A site that answers no TCP
+connection from the machine running the suite is `UNREACHABLE` — it says nothing about the stack,
+and blaming a component for it would be a lie the nightly would repeat every morning.
+
 ## Gate
 
 - Every origin in the manifest produces a row.
 - Zero unattributed failures.
 - Through the Rust client: two consecutive runs agree on at least 40 of 51 origins (the flake
   budget, stated so that "flaky" is measurable rather than an excuse).
-- One recorded baseline: how many origins load with zero rewriting. It is 1 today
-  (`example.com`), and it only has to go up.
+- One recorded baseline: how many origins load with zero rewriting. It was 1 when this was
+  written (`example.com`, through the Rust client, before there was a rewriter). The first run of
+  tier 2 in the browser measured **34 of 51** — the prefix pass, the jar and the header forwarding
+  are all in play there — and it only has to go up. A run writes the entry it recorded back into
+  the origin's `observed`, so the baseline is read from the manifest and not from a document.
 - Every failure that is not `origin-bound` names its B2 or B3 owner.
 
 ## Cost and order

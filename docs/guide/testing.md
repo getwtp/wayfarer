@@ -11,6 +11,7 @@ node browser/test.mjs                # headless Chrome: 2 checks, a page through
 node --test browser/jar.test.mjs browser/rewrite.test.mjs  # the cookie jar, and the URL mapping
 cd rewriter && cargo test          # the body pass: 26 grammar cases
 cd corpus && node run.mjs --engines=chromium  # 10 channel cases, 29 checks, on any of three engines
+cd corpus && node run.mjs --live --engines=chromium  # 51 real origins; nightly, never a merge gate
 node bench/bench.mjs                 # WTP against Wisp over an emulated lossy link (cd bench && npm install once)
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
 cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
@@ -114,6 +115,14 @@ round trip through the worker's jar, and a worker started through the prefix. No
 That list is the rewriter's requirements list, and it came from evidence rather than intuition —
 which is the entire point of running it before the rewriter exists. See
 [the corpus README](../../corpus/README.md) and [004](../design/004-corpus-and-attribution.md).
+
+Tier 2 is the live tier: `node corpus/run.mjs --live` measures the fifty-one origins in
+`corpus/origins.json` through the same worker and the same relay, writes what it saw back into
+each origin's `observed`, and prints the baseline. The first recorded run: **34 of 51 origins
+load with no rewriting**, 43 load at all, two were unreachable from the machine that ran it, and
+five failures carried an owner (`routing` 3, `engine` 1, `origin-bound` 1) with none
+unattributed. It runs on a schedule — [nightly.yml](../../.github/workflows/nightly.yml) — and
+never on a pull request: what it produces is a ranked work list, not a merge gate.
 
 `relay/test/client.mjs` is a test-only client. It is not the translator and must never grow into one: if it starts implementing behaviour the Rust core has, delete it and test through the core instead.
 
