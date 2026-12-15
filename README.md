@@ -66,6 +66,7 @@ The harness at `http://127.0.0.1:8090/` loads a target page — relative-URL sit
 | [`client/`](client/) | TLS (rustls) + HTTP/1.1 + the `wayfarer fetch` binary. | Rust |
 | [`c/`](c/) | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` ABI, and its Node host. | C + JS |
 | [`browser/`](browser/) | Service worker, harness page, JS face over `wtp.wasm`, headless-browser test. | JS + HTML |
+| [`corpus/`](corpus/) | Compatibility corpus: every channel through the service worker, with each known failure attributed to a component. | JS |
 | [`bench/`](bench/) | Lossy-link benchmark: WTP against the reference Wisp implementation. | JS |
 | [`docs/`](docs/) | Research, design, protocol, guides. | Markdown |
 

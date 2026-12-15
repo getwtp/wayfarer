@@ -1,0 +1,16 @@
+{
+  "name": "@wayfarer/corpus",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "description": "Compatibility corpus: channel fixtures, assertions and failure attribution",
+  "scripts": {
+    "corpus": "node run.mjs",
+    "corpus:chromium": "node run.mjs --engines=chromium",
+    "corpus:all": "node run.mjs --engines=chromium,firefox,webkit"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}

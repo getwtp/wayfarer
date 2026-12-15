@@ -30,6 +30,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | `c/` | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` C ABI, and its Node host. | C + JS |
 | `browser/` | Service worker, harness page, JS face over `wtp.wasm`, and the headless-browser test. | JS + HTML |
 | `bench/` | Lossy-link benchmark: WTP against the reference Wisp implementation, through an emulated TCP path. | JS |
+| `corpus/` | Compatibility corpus: one case per channel through the service worker, with every known failure attributed to a component. | JS |
 | `relay/test/client.mjs` | Minimal WTP client used only by tests. | JS |
 | `.github/workflows/ci.yml` | Every suite, on every push and pull request. | YAML |
 | `rust-toolchain.toml` | Stable Rust with clippy, rustfmt and the wasm target, for CI and local alike. | TOML |
@@ -55,6 +56,9 @@ node c/build.mjs && node c/test.mjs
 # Browser path: headless Chrome loads a page through the service worker (needs Chrome or Edge)
 node browser/test.mjs
 
+# Corpus: every channel through the service worker, in Chromium, Firefox and WebKit
+cd corpus && npm install && npx playwright install chromium && node run.mjs --engines=chromium
+
 # Benchmark against Wisp over a lossy link (needs the bench dependencies once)
 cd bench && npm install && cd .. && node bench/bench.mjs
 
@@ -72,7 +76,7 @@ cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 cd translator && cargo test && cd ../relay && npm test && cd ../relay && npm run test:integration && cd ../client && cargo test
 ```
 
-All three must be green before any commit, and [.github/workflows/ci.yml](.github/workflows/ci.yml) runs them on every push and pull request: translator, relay, integration, client, the C client, the browser check, a short soak and one benchmark trial. The ten-minute soak stays manual. Run `npm run test:all` after touching anything in flow control, window arithmetic, or the handshake: the bugs that matter there only show up past one window's worth of data.
+All three must be green before any commit, and [.github/workflows/ci.yml](.github/workflows/ci.yml) runs them on every push and pull request: translator, relay, integration, client, the C client, the browser check, the corpus on all three engines, a short soak and one benchmark trial. The ten-minute soak stays manual. Run `npm run test:all` after touching anything in flow control, window arithmetic, or the handshake: the bugs that matter there only show up past one window's worth of data.
 
 ## Rules
 
