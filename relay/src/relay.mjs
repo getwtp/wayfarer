@@ -28,33 +28,7 @@ import {
   decodeReset,
   decodeWindow,
 } from "./protocol.mjs";
-
-const PRIVATE_V4 = [
-  ["10.0.0.0", 8],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.168.0.0", 16],
-  ["0.0.0.0", 8],
-];
-
-function isPrivateV4(addr) {
-  const n = addr.split(".").reduce((acc, o) => acc * 256 + Number(o), 0);
-  return PRIVATE_V4.some(([base, bits]) => {
-    const b = base.split(".").reduce((acc, o) => acc * 256 + Number(o), 0);
-    const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
-    return (n & mask) === (b & mask);
-  });
-}
-
-function isPrivateAddr(addr) {
-  return addr.includes(":") ? isPrivateV6(addr) : isPrivateV4(addr);
-}
-
-function isPrivateV6(addr) {
-  const a = addr.toLowerCase();
-  return a === "::1" || a.startsWith("fc") || a.startsWith("fd") || a.startsWith("fe80");
-}
+import { blockReason } from "./address.mjs";
 
 export function createRelay({
   allowPorts = [443, 80],
@@ -143,6 +117,36 @@ export function createRelay({
       for (const stream of s.streams.values()) pendingBytes += stream.pendingBytes;
     }
     return { sessions: sessions.size, streams, pendingBytes, bytesIn, bytesOut };
+  }
+
+  /// The resolver a socket uses when the destination is a name. Every address
+  /// the resolver returns is judged here and only the ones that pass are handed
+  /// back, so the address that gets dialled is one the gate allowed — including
+  /// when the socket would have fallen back to a second address.
+  function guardedLookup(hostname, options, callback) {
+    dns.lookup(hostname, { family: options?.family ?? 0, all: true }).then(
+      (addresses) => {
+        const allowed = [];
+        let refused = null;
+        for (const entry of addresses) {
+          const why = blockReason(entry.address);
+          if (why) refused ??= { address: entry.address, why };
+          else allowed.push(entry);
+        }
+        if (allowed.length === 0) {
+          log("blocked", { hostname, address: refused?.address, reason: refused?.why });
+          return callback(
+            Object.assign(new Error(`blocked destination ${hostname}`), {
+              code: "EBLOCKED",
+              reason: refused?.why ?? "no address",
+            }),
+          );
+        }
+        if (options?.all) return callback(null, allowed);
+        callback(null, allowed[0].address, allowed[0].family);
+      },
+      (err) => callback(err),
+    );
   }
 
   class Session {
@@ -277,6 +281,10 @@ export function createRelay({
       const id = f.stream;
       if (id === 0) throw new ProtocolError("CONNECT on stream 0");
       if (id <= this.lastStreamId) throw new ProtocolError("stream id reused", CODE.INVALID_STREAM);
+      // Draft 01 §6: the id is consumed by CONNECT whether the stream opens or
+      // not, so every rejection below spends it and a peer cannot recycle an
+      // id the client still believes is dead.
+      this.lastStreamId = id;
       if (this.streams.size >= maxStreams) {
         return this.send(resetFrame(id, CODE.STREAM_LIMIT, "too many streams"));
       }
@@ -286,7 +294,6 @@ export function createRelay({
       if (allowPorts && !allowPorts.includes(req.port)) {
         return this.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, `port ${req.port}`));
       }
-      this.lastStreamId = id;
 
       const stream = {
         id,
@@ -312,15 +319,25 @@ export function createRelay({
       // client already resolved.
       const target = req.ip ?? req.host;
       const literal = net.isIP(target) !== 0;
-      if (!allowPrivate && literal && isPrivateAddr(target)) {
-        this.streams.delete(id);
-        log("blocked", { id, address: target });
-        return this.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, "private address"));
+      if (!allowPrivate && literal) {
+        const why = blockReason(target);
+        if (why) {
+          this.streams.delete(id);
+          log("blocked", { id, address: target, reason: why });
+          return this.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, why));
+        }
       }
 
       let socket;
       try {
-        socket = net.connect({ host: target, port: req.port });
+        socket = net.connect({
+          host: target,
+          port: req.port,
+          // Names are resolved and judged before a socket exists: the lookup
+          // below drops every address the gate refuses, so the socket is never
+          // offered one, whichever address it would have fallen back to.
+          ...(allowPrivate || literal ? {} : { lookup: guardedLookup }),
+        });
       } catch (err) {
         this.streams.delete(id);
         return this.send(resetFrame(id, CODE.DEST_INVALID, err.code || "bad destination"));
@@ -356,36 +373,12 @@ export function createRelay({
         this.finish(stream);
       });
       socket.on("error", (err) => {
-        const code = err.code === "ECONNREFUSED" ? CODE.DEST_REFUSED : CODE.DEST_UNREACHABLE;
-        this.send(resetFrame(id, code, err.code || "socket error"));
+        this.send(resetFrame(id, socketErrorCode(err), err.reason ?? err.code ?? "socket error"));
         this.streams.delete(id);
       });
       socket.on("close", () => {
         stream.originEnded = true;
         this.finish(stream);
-      });
-
-      // Re-check the address we are actually dialling. This is the SSRF defence
-      // and it has to run on the resolved address, not on the hostname.
-      // Hostnames are checked on the address they actually resolve to, which is
-      // also the address we dial, so a rebinding answer cannot slip through.
-      if (!allowPrivate && !literal) this.gate(socket, stream, id);
-    }
-
-    gate(socket, stream, id) {
-      socket.once("lookup", (err, address) => {
-        if (err) {
-          this.send(resetFrame(id, CODE.DNS_FAILURE, err.code || "lookup failed"));
-          socket.destroy();
-          this.streams.delete(id);
-          return;
-        }
-        if (isPrivateAddr(address)) {
-          log("blocked", { id, address });
-          socket.destroy();
-          this.streams.delete(id);
-          this.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, "private address"));
-        }
       });
     }
 
@@ -559,6 +552,18 @@ export function createRelay({
   }
 
   return { wss, handleUpgrade, stats, debug };
+}
+
+/// A socket error becomes a WTP code: a destination the gate refused keeps its
+/// policy code, a name that did not resolve is a DNS failure, and the rest are
+/// dial failures.
+function socketErrorCode(err) {
+  if (err.code === "EBLOCKED") return CODE.BLOCKED_BY_POLICY;
+  if (err.code === "ENOTFOUND" || err.code === "EAI_AGAIN" || err.code === "EAI_FAIL") {
+    return CODE.DNS_FAILURE;
+  }
+  if (err.code === "ECONNREFUSED") return CODE.DEST_REFUSED;
+  return CODE.DEST_UNREACHABLE;
 }
 
 function ipv6ToBytes(addr) {

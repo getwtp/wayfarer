@@ -6,6 +6,20 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The relay's destination gate could be walked around with an IPv6 spelling.** A CONNECT to
+  `::ffff:127.0.0.1` reached a loopback listener with `allowPrivate: false`, because the gate
+  matched address strings instead of comparing the bytes of an address: IPv4-mapped and
+  IPv4-compatible forms, CGNAT, multicast, broadcast and the documentation ranges all passed.
+  The gate now canonicalizes the destination and asks one question — is this globally
+  routable? — of a literal and of every address a name resolves to before the socket is given
+  one. Refs #32.
+- **A rejected CONNECT no longer leaves its stream id free to reuse.** Draft 01 §6 says an id is
+  consumed by CONNECT whether the stream opens or not; the relay only consumed it once the
+  destination passed policy, so a peer could recycle the id of a stream the client still
+  believed dead. Refs #33.
+
 ### Changed
 
 - **`wtls` moved to its own repository.** [getwtp/wtls](https://github.com/getwtp/wtls) is the

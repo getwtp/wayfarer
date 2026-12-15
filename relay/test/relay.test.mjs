@@ -230,6 +230,108 @@ test("a name that resolves to a private address is blocked too", async () => {
   echo.server.close();
 });
 
+test("an IPv4-mapped IPv6 destination is refused as the IPv4 address it carries", async () => {
+  const echo = await echoServer();
+  const h = await harness({ allowPorts: null, allowPrivate: false });
+  const client = await TestClient.connect(h.port);
+  const forms = ["::ffff:127.0.0.1", "::ffff:7f00:1", "0:0:0:0:0:ffff:127.0.0.1", "::127.0.0.1"];
+  for (const host of forms) {
+    const id = client.open(host, echo.port);
+    const reset = await client.next((f) => f.stream === id && f.type === P.T.RESET, 2000);
+    assert.equal(
+      P.decodeReset(reset.payload).code,
+      P.CODE.BLOCKED_BY_POLICY,
+      `${host} must be refused as loopback`,
+    );
+  }
+  client.close();
+  h.server.close();
+  echo.server.close();
+});
+
+test("reserved IPv4 destinations are refused", async () => {
+  const echo = await echoServer();
+  const h = await harness({ allowPorts: null, allowPrivate: false });
+  const client = await TestClient.connect(h.port);
+  for (const host of [
+    "0.0.0.0",
+    "10.1.2.3",
+    "100.64.0.1",
+    "127.0.0.2",
+    "169.254.169.254",
+    "172.16.0.1",
+    "192.0.2.1",
+    "192.168.1.1",
+    "198.18.0.1",
+    "224.0.0.1",
+    "255.255.255.255",
+  ]) {
+    const id = client.open(host, echo.port);
+    const reset = await client.next((f) => f.stream === id && f.type === P.T.RESET, 2000);
+    assert.equal(P.decodeReset(reset.payload).code, P.CODE.BLOCKED_BY_POLICY, `${host} must be refused`);
+  }
+  client.close();
+  h.server.close();
+  echo.server.close();
+});
+
+test("reserved IPv6 destinations are refused", async () => {
+  const echo = await echoServer();
+  const h = await harness({ allowPorts: null, allowPrivate: false });
+  const client = await TestClient.connect(h.port);
+  for (const host of [
+    "::",
+    "::1",
+    "100::1",
+    "2001:db8::1",
+    "fc00::1",
+    "fd00::1",
+    "fe80::1",
+    "ff02::1",
+    "64:ff9b::7f00:1",
+  ]) {
+    const id = client.open(host, echo.port);
+    const reset = await client.next((f) => f.stream === id && f.type === P.T.RESET, 2000);
+    assert.equal(P.decodeReset(reset.payload).code, P.CODE.BLOCKED_BY_POLICY, `${host} must be refused`);
+  }
+  client.close();
+  h.server.close();
+  echo.server.close();
+});
+
+test("a rejected CONNECT still consumes its stream id", async () => {
+  let accepted = 0;
+  const origin = net.createServer((socket) => {
+    accepted++;
+    socket.on("data", (d) => socket.write(d));
+    socket.on("error", () => {});
+  });
+  await new Promise((r) => origin.listen(0, "127.0.0.1", r));
+  const originPort = origin.address().port;
+
+  const h = await harness({ allowPorts: [originPort] });
+  const client = await TestClient.connect(h.port);
+
+  const id = client.open("127.0.0.1", 9);
+  const reset = await client.next((f) => f.stream === id && f.type === P.T.RESET, 2000);
+  assert.equal(P.decodeReset(reset.payload).code, P.CODE.BLOCKED_BY_POLICY, "port 9 is not allowed");
+
+  client.send(
+    P.encodeFrame({
+      type: P.T.CONNECT,
+      stream: id,
+      payload: P.connectPayload({ host: "127.0.0.1", port: originPort }),
+    }),
+  );
+  const err = await client.next((f) => f.type === P.T.ERROR, 2000);
+  assert.equal(P.decodeError(err.payload).code, P.CODE.INVALID_STREAM, "a spent id cannot be opened again");
+  assert.equal(accepted, 0, "the relay must not dial for a reused stream id");
+
+  client.close();
+  h.server.close();
+  origin.close();
+});
+
 test("frames coalesced into one message are all handled", async () => {
   const echo = await echoServer();
   const h = await harness();
