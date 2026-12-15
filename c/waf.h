@@ -59,6 +59,25 @@ WAF_IMPORT_X("waf", waf_take_output) int32_t waf_take_output(uint32_t handle, ui
 /* Writes readable stream ids as u32 into dst. Returns how many. */
 WAF_IMPORT_X("waf", waf_poll) int32_t waf_poll(uint32_t handle, uint8_t *dst, uint32_t cap);
 
+/* The rest of what the client answers with. Readiness, closed streams and
+ * resolution results are three separate queues: each is taken on its own, and
+ * what does not fit stays queued, so the pending calls size the buffer first.
+ *
+ * A closed record is   stream:u32 | code:u16                  (6 bytes, LE)
+ * A resolved record is id:u32 | status:u8 | count:u8, then count times
+ *                      family:u8 | len:u8 | addr[len]
+ * family is 4 (A, len 4) or 6 (AAAA, len 16); status is 0 ok, 1 not found,
+ * 2 refused, 3 timeout. */
+WAF_IMPORT_X("waf", waf_readable_pending) int32_t waf_readable_pending(uint32_t handle);
+WAF_IMPORT_X("waf", waf_closed_pending) int32_t waf_closed_pending(uint32_t handle);
+/* Copies whole closed records into dst. Returns how many; leftovers stay queued. */
+WAF_IMPORT_X("waf", waf_take_closed) int32_t waf_take_closed(uint32_t handle, uint8_t *dst, uint32_t cap);
+WAF_IMPORT_X("waf", waf_resolved_pending) int32_t waf_resolved_pending(uint32_t handle);
+/* Bytes the pending resolution records occupy together, for sizing dst. */
+WAF_IMPORT_X("waf", waf_resolved_len) int32_t waf_resolved_len(uint32_t handle);
+/* Copies whole resolution records into dst. Returns how many; leftovers stay queued. */
+WAF_IMPORT_X("waf", waf_take_resolved) int32_t waf_take_resolved(uint32_t handle, uint8_t *dst, uint32_t cap);
+
 /* Host-provided, not part of the translator: the carrier the host drives.
  *
  * host_emit sends bytes to the relay (the WebSocket, in every host so far).
