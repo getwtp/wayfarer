@@ -23,54 +23,9 @@ use rsa::signature::Verifier as _;
 use rsa::RsaPublicKey;
 use x509_parser::prelude::*;
 
+use crate::roots::Roots;
 use crate::verify::Verifier;
 use crate::Error;
-
-/// A trusted issuer: the name it signs under, and the key to check with.
-struct Anchor {
-    subject: Vec<u8>,
-    spki: Vec<u8>,
-}
-
-pub struct Roots {
-    anchors: Vec<Anchor>,
-}
-
-impl Roots {
-    /// The Mozilla root store, as `webpki-roots` ships it.
-    pub fn webpki() -> Self {
-        let anchors = webpki_roots::TLS_SERVER_ROOTS
-            .iter()
-            .map(|anchor| Anchor {
-                subject: anchor.subject.as_ref().to_vec(),
-                spki: anchor.subject_public_key_info.as_ref().to_vec(),
-            })
-            .collect();
-        Self { anchors }
-    }
-
-    /// Anchors from certificates, which is how a test pins its own root.
-    pub fn from_certs(certs: impl IntoIterator<Item = Vec<u8>>) -> Result<Self, Error> {
-        let mut anchors = Vec::new();
-        for der in certs {
-            let (_, cert) =
-                parse_x509_certificate(&der).map_err(|_| Error::new(42, "root did not parse"))?;
-            anchors.push(Anchor {
-                subject: cert.tbs_certificate.subject.as_raw().to_vec(),
-                spki: cert.tbs_certificate.subject_pki.raw.to_vec(),
-            });
-        }
-        Ok(Self { anchors })
-    }
-
-    pub fn len(&self) -> usize {
-        self.anchors.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.anchors.is_empty()
-    }
-}
 
 impl Verifier for Roots {
     fn verify(&self, host: &str, now_millis: u64, chain: &[Vec<u8>]) -> Result<(), Error> {

@@ -33,6 +33,7 @@
 pub mod chain;
 pub mod keys;
 pub mod record;
+pub mod roots;
 pub mod suite;
 pub mod verify;
 
@@ -42,8 +43,8 @@ mod wasm;
 mod client;
 mod handshake;
 
-pub use chain::Roots;
 pub use client::{Client, Config, Source, State};
+pub use roots::Roots;
 pub use suite::Suite;
 pub use verify::Verifier;
 

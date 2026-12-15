@@ -7,7 +7,8 @@
 use rcgen::{
     date_time_ymd, BasicConstraints, CertificateParams, DnType, IsCa, KeyPair, KeyUsagePurpose,
 };
-use wtls::chain::{name_matches, Roots};
+use wtls::chain::name_matches;
+use wtls::Roots;
 use wtls::Verifier;
 
 const HOST: &str = "example.test";
