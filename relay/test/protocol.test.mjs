@@ -80,3 +80,45 @@ test("CONNECT round-trips with an ip option", () => {
   assert.equal(c.ip, "93.184.216.34");
   assert.equal(c.weight, 16);
 });
+
+// Shared golden vectors: the same file drives the Rust core tests, so the two
+// implementations cannot drift without a red test on one side.
+import fs from "node:fs";
+
+const vectors = JSON.parse(
+  fs.readFileSync(new URL("../../spec/vectors.json", import.meta.url), "utf8"),
+);
+
+test("shared vectors: varints", () => {
+  for (const { value, hex } of vectors.varints) {
+    assert.equal(P.encodeVarint(value).toString("hex"), hex, `encode ${value}`);
+  }
+  for (const { hex, why } of vectors.invalidVarints) {
+    assert.throws(() => P.decodeVarint(Buffer.from(hex, "hex")), why);
+  }
+});
+
+test("shared vectors: frames", () => {
+  for (const f of vectors.frames) {
+    const frames = P.decodeMessage(Buffer.from(f.hex, "hex"));
+    assert.equal(frames.length, 1, f.name);
+    const [frame] = frames;
+    assert.equal(frame.type, f.type, f.name);
+    assert.equal(frame.flags, f.flags, f.name);
+    assert.equal(frame.stream, f.stream, f.name);
+    assert.equal(frame.payload.toString("hex"), f.payloadHex, f.name);
+  }
+});
+
+test("shared vectors: coalesced message", () => {
+  const frames = P.decodeMessage(Buffer.from(vectors.coalesced.hex, "hex"));
+  assert.equal(frames.length, vectors.coalesced.count);
+  assert.deepEqual(
+    frames.map((f) => [f.type, f.stream, f.payload.toString()]),
+    [
+      [3, 1, "a"],
+      [3, 2, "bb"],
+      [5, 1, ""],
+    ],
+  );
+});
