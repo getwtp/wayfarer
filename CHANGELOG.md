@@ -40,6 +40,13 @@ All notable changes to Wayfarer are documented here. The format follows
   channel over a WTP stream, and a secure one that wraps it — so an `https://` page takes the same
   path as an `http://` one. `node browser/test.mjs` loads a real `https://example.com/` in headless
   Chrome.
+- **Stapled OCSP** — the client asks for a stapled revocation response and checks it: the response's
+  signature against the issuer's key or a delegated responder certificate the issuer marked for OCSP
+  signing, the CertID against the leaf's serial and the issuer's name and key hashes, and the
+  response's own validity window. A revoked answer fails the handshake; anything the response cannot
+  settle is ignored, as a browser does. Fetching is still not done, so a server that staples nothing
+  is not checked — named in `wtls/README.md` rather than hidden. 11 tests encode the DER a CA would
+  send, and `example.com`'s real staple reads as good.
 
 ### Changed
 
