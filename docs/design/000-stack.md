@@ -160,6 +160,22 @@ Per session, the server holds one socket, two buffers, and a counter. There is n
 
 The things that would actually cost money: a remote browser (§5, optional, off by default), and egress bandwidth. Nothing else in this design does.
 
+### Capacity: the numbers behind "a fat pipe"
+
+Bandwidth is the binding constraint, not CPU, and the arithmetic is unforgiving.
+
+- 10 Gbps saturated is **1.25 GB/s**, or **3.2 PB/month**.
+- One browsing user averages maybe 2–5 Mbps. So 10 Gbps is roughly **2,000–5,000 concurrent users**, or ~1,000 1080p streams.
+- At transit prices (a few dollars per Mbps/month for a 10G commit) that is a few thousand dollars a month. At cloud egress prices (per GB) the same traffic is **hundreds of thousands** a month. Same pipe, two very different businesses, and it decides where the relay runs.
+
+CPU is the second constraint, and it is a relay-implementation constraint rather than a protocol one:
+
+- The reference relay is Node, single-threaded. Measured on loopback: ~0.55–0.9 Gbps for one stream in one process, forwarding 64 KiB frames.
+- So 10 Gbps of relay needs roughly **12–18 processes** behind `SO_REUSEPORT`, or a faster forwarder.
+- Because the wire format has one implementation per language, a production relay written in Rust could reuse the `wtp` crate directly — the same codec, the same vectors, no second implementation to keep honest.
+
+Two things do not scale with bandwidth and are worth not confusing with it: latency (one relay hop, reduced by pooling origin connections) and per-connection memory (bounded by the window sizes in the protocol, which is why they are configurable).
+
 ## 10. Build order
 
 Each step is gated by the test corpus, not by a demo.
