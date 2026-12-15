@@ -109,7 +109,11 @@ impl Source for Host {
     }
 }
 
+// The two imports, named as imports. The linker has to be told these are
+// satisfied at instantiation time and not by this crate: a bare `extern` block
+// leaves them undefined symbols, which a current `rust-lld` refuses outright.
 #[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
 extern "C" {
     fn wts_random(ptr: *mut u8, len: usize) -> i32;
     fn wts_now_millis() -> f64;
