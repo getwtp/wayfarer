@@ -127,6 +127,31 @@ jobs:
       - run: npm run build:wasm --prefix relay
       - run: node browser/test.mjs
 
+  corpus:
+    name: corpus — every channel through the service worker
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: corpus
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            corpus/package-lock.json
+            relay/package-lock.json
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: translator
+      - run: npm ci --prefix ../relay
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run build:wasm --prefix ../relay
+      - run: node run.mjs --engines=chromium,firefox,webkit
+
   soak:
     name: soak — 64 MiB and 32 streams
     runs-on: ubuntu-latest

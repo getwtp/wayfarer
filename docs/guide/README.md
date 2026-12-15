@@ -19,4 +19,6 @@ Reference material:
 - [v2 plan](../v2-plan.md) — the next transport and product release.
 - [Translator API](../design/002-translator-api.md) — the Rust surface in detail.
 - [Stack design](../design/000-stack.md) — where this fits in a whole proxy.
+- [Repository split](../design/003-repository-split.md) — which seams to cut into separate repos, and when.
+- [Corpus and attribution](../design/004-corpus-and-attribution.md) — how v1.1 measures what real pages need before the rewriter exists.
 - [v1 scope](../v1-scope.md) — what we are and are not building yet.

@@ -8,6 +8,7 @@ cd translator && cargo clippy --all-targets
 cd relay && npm test               # 26 tests: 7 codec, 16 relay, 3 shared vectors
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
 node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
+cd corpus && node run.mjs --engines=chromium  # 8 channel cases, 26 checks, on any of three engines
 node bench/bench.mjs                 # WTP against Wisp over an emulated lossy link (cd bench && npm install once)
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
 cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
@@ -87,6 +88,30 @@ automation dependency. Two checks: the page's five requests all come through the
 relay and the browser really parses them (style applied, image decoded, JSON
 fetched); and `http://example.com/` loads through the service worker with no
 rewriting. See [The browser path](browser.md).
+
+## The channel corpus
+
+`corpus/run.mjs` asks a narrower question than `browser/test.mjs` does, one channel at a time,
+through the same real service worker and the same real relay, on Chromium, Firefox and WebKit.
+Every check has a verdict, and a check that fails carries the component that owns the failure:
+
+| Verdict | Meaning |
+|---|---|
+| `PASS` | passed, nothing known about it |
+| `GAP` | failed exactly as the case said it would, with an owner — known work, not a surprise |
+| `FIXED` | a gap that now passes; delete its marker so it is guarded |
+| `REGRESSION` | failed, and the attribution rules blame a component |
+| `UNATTRIBUTED` | failed with no explanation; this fails the run |
+
+Eight cases, 26 checks. What passes today on all three engines: documents, status codes,
+chunked streaming with the chunks arriving apart, relative redirects, and a worker started through
+the prefix. What is a known gap, all of it `routing` or `sandbox`: `Range` (and every other
+request header) is dropped because the worker rebuilds requests, root-absolute URLs and
+`Location: /b` leave the prefix, and `Set-Cookie` never reaches a cookie jar.
+
+That list is the rewriter's requirements list, and it came from evidence rather than intuition —
+which is the entire point of running it before the rewriter exists. See
+[the corpus README](../../corpus/README.md) and [004](../design/004-corpus-and-attribution.md).
 
 `relay/test/client.mjs` is a test-only client. It is not the translator and must never grow into one: if it starts implementing behaviour the Rust core has, delete it and test through the core instead.
 

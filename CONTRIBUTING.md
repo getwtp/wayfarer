@@ -61,6 +61,7 @@ cd client && cargo test && cargo clippy --all-targets && cd ..
 cd relay && npm run test:integration && cd ..
 node c/build.mjs && node c/test.mjs
 node browser/test.mjs
+cd corpus && npm install && npx playwright install chromium && node run.mjs --engines=chromium && cd ..
 ```
 
 CI in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the translator, relay,
