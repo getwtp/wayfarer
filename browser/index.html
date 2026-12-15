@@ -8,7 +8,8 @@
 <p id="status">starting…</p>
 <script type="module">
   const params = new URLSearchParams(location.search);
-  const relay = params.get("relay") ?? "ws://127.0.0.1:8081";
+  const relayParam = params.get("relay") ?? "127.0.0.1:8081";
+  const relay = /^wss?:/.test(relayParam) ? relayParam : "ws://" + relayParam;
   const target = params.get("target") ?? "http://example.com/";
   const status = document.getElementById("status");
   try {
