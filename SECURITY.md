@@ -30,7 +30,7 @@ week and a fix or a considered "won't fix" with reasoning.
   per message, or a slow reader.
 - The C ABI (`waf_*`): a guest that can corrupt the translator's memory, escape
   its buffers, or read another client's state.
-- TLS in `client/src/tls.rs`: certificate or hostname verification bypass.
+- TLS in [getwtp/http](https://github.com/getwtp/http)'s `src/tls.rs`: certificate or hostname verification bypass.
 
 ## Out of scope
 

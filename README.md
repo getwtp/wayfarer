@@ -33,7 +33,7 @@ with clang, fetching real pages through the relay.
 - **Bounded by construction.** Byte-credited streams, 256 KiB per stream, 8 MiB per
   session, per-stream queue caps, `THROTTLED` with retry-after, `GOAWAY` with a last-stream
   id, and a decoder that survives fuzzing.
-- **Two languages, one protocol.** Rust (`translator/`, `client/`) and JavaScript
+- **Two languages, one protocol.** Rust (`getwtp/translator`, `getwtp/http`) and JavaScript
   (`relay/`). No shared code, no generated bindings, one contract.
 
 ## Quick start
@@ -65,7 +65,7 @@ The harness at `http://127.0.0.1:8090/` loads a target page — relative-URL sit
 | [`getwtp/rewriter`](https://github.com/getwtp/rewriter) | Prefix mapping for a response body: URL-bearing HTML attributes and CSS `url()` values. Its own repository; the worker loads its release asset. | Rust → WASM |
 | [`getwtp/wtls`](https://github.com/getwtp/wtls) | TLS 1.3 for the browser path, in its own repository; the worker loads its release asset. | Rust → WASM |
 | [`relay/`](relay/) | Reference relay: WebSocket in, TCP out, bytes forwarded, nothing parsed. | JS (Node) |
-| [`client/`](client/) | TLS (rustls) + HTTP/1.1 + the `wayfarer fetch` binary. | Rust |
+| [`getwtp/http`](https://github.com/getwtp/http) | TLS (rustls) + HTTP/1.1 + the `wayfarer fetch` binary. Its own repository. | Rust |
 | [`c/`](c/) | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` ABI, and its Node host. | C + JS |
 | [`browser/`](browser/) | Service worker, harness page, JS face over `wtp.wasm`, headless-browser test. | JS + HTML |
 | [`corpus/`](corpus/) | Compatibility corpus: every channel through the service worker, with each known failure attributed to a component. | JS |
@@ -156,7 +156,7 @@ wait.
 
 Two licenses, on purpose:
 
-- **Code** — `relay/`, `client/`, `c/`, `browser/`, `bench/` and
+- **Code** — `relay/`, `c/`, `browser/`, `bench/` and
   everything else: [AGPL-3.0-only](LICENSE). Run a modified relay as a service and
   you publish your changes.
 - **The protocol** — [docs/protocol/draft-01.md](docs/protocol/draft-01.md) and

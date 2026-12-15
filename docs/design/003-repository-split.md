@@ -97,8 +97,11 @@ from the JS codec that shares its vectors. It moved only after both safeguards e
 inside the crate and the parity job here. The tree now loads `browser/wtp.wasm` from that release
 (`browser/fetch-wasm.mjs`), and `client/Cargo.toml` pins the crate by tag.
 
-**Phase 4 — `http`.** The `client/` crate, once the translator is pinned, because it depends on
-the crate and on `wtls`.
+**Phase 4 — `http` — done.** `client/` moved to [getwtp/http](https://github.com/getwtp/http) at
+`v1.1.0` once the translator was pinned. The package is `wayfarer-http` because `wayfarer` is the
+product and this is one layer of it; the binary keeps the product name, so the command is still
+`wayfarer fetch`. Its end-to-end tests find the reference relay through `WTP_RELAY_DIR` or a
+sibling checkout, because the relay is another repository now.
 
 **Phase 5 — `relayd` when it exists** (milestone A6), never before it.
 

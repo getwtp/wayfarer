@@ -103,7 +103,7 @@ Attribution is then a rules pass over that evidence that must produce exactly on
 | Owner | Evidence signature | Component |
 |---|---|---|
 | `transport` | stream reset before the body, window stall, relay policy block | `translator/`, `relay/` |
-| `engine` | TLS failure, HTTP/2-only origin, transfer-encoding mismatch, timeout | `client/` (B4) |
+| `engine` | TLS failure, HTTP/2-only origin, transfer-encoding mismatch, timeout | `getwtp/http` (B4) |
 | `routing` | top-level 200 and a subresource that escaped the worker scope | router + rewriter (B2) |
 | `environment` | page runs and sees the wrong API, UA or storage | sandbox (B2) |
 | `origin-bound` | login wall, CAPTCHA, DRM licence, WebAuthn prompt | refusal, out of scope |

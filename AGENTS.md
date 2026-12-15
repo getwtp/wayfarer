@@ -30,7 +30,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | [getwtp/wtls](https://github.com/getwtp/wtls) | TLS 1.3 for the browser path, written here over RustCrypto; its own repository since 0.1.0, consumed as a pinned release asset (`node browser/fetch-wtls.mjs`). | Rust |
 | `relay/` | Reference relay: WebSocket in, TCP out. Nothing parsed. | TypeScript/JS (Node) |
 | [getwtp/translator](https://github.com/getwtp/translator) | WTP core, crate `wtp`, compiled to WASM. Its own repository since 1.1.0; this tree loads the pinned release asset (`node browser/fetch-wtp.mjs`) and keeps the JS face. | Rust |
-| `client/` | TLS + HTTP/1.1 + the `wayfarer fetch` binary, crate `wayfarer`. | Rust |
+| [getwtp/http](https://github.com/getwtp/http) | TLS + HTTP/1.1 + the `wayfarer fetch` binary, crate `wayfarer-http`. Its own repository since 1.1.0. | Rust |
 | `c/` | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` C ABI, and its Node host. | C + JS |
 | `browser/` | Service worker, harness page, JS face over `wtp.wasm`, and the headless-browser test. | JS + HTML |
 | `bench/` | Lossy-link benchmark: WTP against the reference Wisp implementation, through an emulated TCP path. | JS |
@@ -73,8 +73,7 @@ cd corpus && npm install && npx playwright install chromium && node run.mjs --en
 cd bench && npm install && cd .. && node bench/bench.mjs
 
 # Client: TLS and HTTP over the relay (unit + e2e, the e2e spawns node)
-cd client && cargo test
-cd client && cargo clippy --all-targets
+# HTTP/HTTPS layer: getwtp/http (its own repository; cargo test there)
 
 # Everything, including the end-to-end run: real WASM core -> real relay -> real TCP
 cd relay && npm run test:all
@@ -83,10 +82,10 @@ cd relay && npm run test:all
 cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 
 # Everything, from the repo root
-node browser/fetch-wasm.mjs && cd relay && npm test && npm run test:integration && cd ../client && cargo test
+node browser/fetch-wasm.mjs && cd relay && npm test && npm run test:integration
 ```
 
-All three must be green before any commit, and [.github/workflows/ci.yml](.github/workflows/ci.yml) runs them on every push and pull request: the vectors parity check against the pinned `wtp`, relay, integration, client, the C client, the browser check, the corpus on all three engines, a short soak and one benchmark trial. The ten-minute soak stays manual. Run `npm run test:all` after touching anything in flow control, window arithmetic, or the handshake: the bugs that matter there only show up past one window's worth of data.
+All of them must be green before any commit, and [.github/workflows/ci.yml](.github/workflows/ci.yml) runs them on every push and pull request: the vectors parity check against the pinned `wtp`, relay, integration, the C client, the browser check, the corpus on all three engines, a short soak and one benchmark trial. The ten-minute soak stays manual. Run `npm run test:all` after touching anything in flow control, window arithmetic, or the handshake: the bugs that matter there only show up past one window's worth of data.
 
 ## Rules
 
@@ -105,7 +104,7 @@ The order is always: spec → `spec/vectors.json` → both implementations. Neve
 ### 4. Small files, no spaghetti
 
 - A module over ~250 lines is a smell. Split by responsibility, not by layer-of-the-week.
-- `client/` is split into `mod.rs` (state and public API), `stream.rs` (one stream's credit and buffers), `inbound.rs` (frame handling), `messages.rs` (payload encoding/decoding). Follow that pattern.
+- `relay/src/` is split into `protocol.mjs` (the codec) and `relay.mjs` (policy and forwarding); `browser/` is one file per responsibility (`sw.js`, `channel.js`, `jar.js`, `rewrite.js`, `tls.js`, `wtp.js`). Follow that pattern.
 - No module reaches across a boundary it does not own: the relay never learns HTTP, the translator never learns rewriting, the core never touches sockets or time.
 - One job per function. If a function needs a paragraph to explain, split it.
 
