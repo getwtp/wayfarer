@@ -1,0 +1,186 @@
+// The service worker: the browser's side of the proxy.
+//
+// It owns the network. A request under /sw/<absolute target url> is decoded
+// back to a target, carried over a WTP stream through the relay, and answered
+// with the origin's response, streamed. Nothing here sees a page: no HTML is
+// rewritten, no origin URL is touched. A page whose subresources are relative
+// works as-is because relative URLs resolve inside /sw/, straight back here.
+
+import { RelaySession } from "./wtp.js";
+import { makeBodyDecoder } from "./body.js";
+
+const PREFIX = "/sw/";
+const params = new URL(self.location.href).searchParams;
+const RELAY = params.get("relay") ?? "ws://127.0.0.1:8081";
+const session = new RelaySession(RELAY, "/wtp.wasm");
+const encoder = new TextEncoder();
+
+const HOP_BY_HOP = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (!url.pathname.startsWith(PREFIX)) return;
+  event.respondWith(proxy(event.request, url));
+});
+
+async function proxy(request, url) {
+  if (request.method !== "GET") {
+    return new Response("wayfarer: GET only\n", { status: 405 });
+  }
+  let target;
+  try {
+    target = new URL(decodeURIComponent(url.pathname.slice(PREFIX.length)) + url.search);
+  } catch {
+    return new Response("wayfarer: bad proxy path\n", { status: 400 });
+  }
+  if (target.protocol !== "http:") {
+    return new Response("wayfarer: only http:// is proxied (TLS is not linked into this build)\n", {
+      status: 400,
+    });
+  }
+
+  let stream;
+  try {
+    await session.ready();
+    stream = session.open(target.hostname, Number(target.port || 80));
+  } catch (err) {
+    return new Response(`wayfarer: ${err.message}\n`, { status: 502 });
+  }
+
+  try {
+    const head =
+      `GET ${target.pathname}${target.search} HTTP/1.1\r\n` +
+      `Host: ${target.host}\r\n` +
+      `User-Agent: wayfarer-browser/0.1\r\n` +
+      `Accept: */*\r\n` +
+      `Connection: close\r\n\r\n`;
+    await session.write(stream, encoder.encode(head));
+    const { status, statusText, headers, framing, first } = await readHead(session, stream);
+    if (status === 204 || status === 304) {
+      session.closeStream(stream);
+      return new Response(null, { status, statusText });
+    }
+    return new Response(streamBody(session, stream, framing, first), { status, statusText, headers });
+  } catch (err) {
+    session.closeStream(stream);
+    return new Response(`wayfarer: ${err.message}\n`, { status: 502 });
+  }
+}
+
+function findHeadEnd(buf) {
+  for (let i = 0; i + 3 < buf.length; i++) {
+    if (buf[i] === 0x0d && buf[i + 1] === 0x0a && buf[i + 2] === 0x0d && buf[i + 3] === 0x0a) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function concat(a, b) {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+async function readHead(session, stream) {
+  let buf = new Uint8Array(0);
+  for (;;) {
+    const chunk = await session.read(stream);
+    if (chunk.length === 0) throw new Error("stream ended before the response headers");
+    buf = concat(buf, chunk);
+    const at = findHeadEnd(buf);
+    if (at >= 0) {
+      const text = new TextDecoder("latin1").decode(buf.subarray(0, at));
+      return { ...parseHead(text), first: buf.subarray(at + 4) };
+    }
+    if (buf.length > 65_536) throw new Error("response headers too large");
+  }
+}
+
+function parseHead(text) {
+  const lines = text.split("\r\n");
+  const m = /^HTTP\/1\.[01] (\d{3})(?: (.*))?$/.exec(lines[0]);
+  if (!m) throw new Error("bad status line");
+  const status = Number(m[1]);
+  const statusText = m[2] ?? "";
+  const headers = new Headers();
+  // Framing is read before hop-by-hop headers are dropped: transfer-encoding is
+  // hop-by-hop on the wire but it is exactly what tells us how to read the body.
+  const framing = { chunked: false, contentLength: null };
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) continue;
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const name = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (name === "transfer-encoding" && value.toLowerCase().includes("chunked")) framing.chunked = true;
+    if (name === "content-length" && /^\d+$/.test(value)) framing.contentLength = Number(value);
+    if (HOP_BY_HOP.has(name)) continue;
+    headers.append(name, value);
+  }
+  return { status, statusText, headers, framing };
+}
+
+function streamBody(session, stream, framing, first) {
+  let decoder;
+  if (framing.chunked) decoder = makeBodyDecoder("chunked");
+  else if (framing.contentLength !== null) decoder = makeBodyDecoder("length", framing.contentLength);
+  else decoder = makeBodyDecoder("close");
+
+  const queue = [];
+  let done = false;
+
+  const finish = () => {
+    if (done) return;
+    done = true;
+    session.closeStream(stream);
+  };
+  const pushRaw = (bytes) => {
+    if (done || bytes.length === 0) return;
+    const r = decoder.push(bytes);
+    for (const piece of r.out) if (piece.length > 0) queue.push(piece);
+    if (r.done) finish();
+  };
+
+  pushRaw(first);
+
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        while (queue.length === 0 && !done) {
+          const bytes = await session.read(stream);
+          if (bytes.length === 0) {
+            decoder.end();
+            finish();
+            break;
+          }
+          pushRaw(bytes);
+        }
+      } catch (err) {
+        done = true;
+        session.closeStream(stream);
+        controller.error(err);
+        return;
+      }
+      if (queue.length > 0) controller.enqueue(queue.shift());
+      if (done && queue.length === 0) controller.close();
+    },
+    cancel() {
+      finish();
+    },
+  });
+}

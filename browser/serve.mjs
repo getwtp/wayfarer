@@ -1,0 +1,61 @@
+// Serves the harness page, the service worker and the translator module on
+// http://127.0.0.1:<port> — loopback is a secure context, so service workers
+// are allowed without TLS.
+//
+//   node browser/serve.mjs [--port 8090]
+//   open http://127.0.0.1:8090/?relay=127.0.0.1:8081&target=http://example.com/
+
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, "..");
+const WASM = path.join(ROOT, "translator", "target", "wasm32-unknown-unknown", "release", "wtp.wasm");
+
+const FILES = {
+  "/": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8" },
+  "/index.html": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8" },
+  "/sw.js": { file: path.join(HERE, "sw.js"), type: "text/javascript; charset=utf-8" },
+  "/wtp.js": { file: path.join(HERE, "wtp.js"), type: "text/javascript; charset=utf-8" },
+  "/body.js": { file: path.join(HERE, "body.js"), type: "text/javascript; charset=utf-8" },
+  "/wtp.wasm": { file: WASM, type: "application/wasm" },
+};
+
+export function startServer(port = 0) {
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    const entry = FILES[url.pathname];
+    if (!entry) {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("not found\n");
+      return;
+    }
+    fs.readFile(entry.file, (err, bytes) => {
+      if (err) {
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end(`missing ${path.basename(entry.file)}: build the translator first (relay's npm run build:wasm)\n`);
+        return;
+      }
+      res.writeHead(200, { "content-type": entry.type, "cache-control": "no-store" });
+      res.end(bytes);
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(port, "127.0.0.1", () => resolve({ server, port: server.address().port }));
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const flag = (name, fallback) => {
+    const i = args.indexOf(name);
+    return i >= 0 ? args[i + 1] : fallback;
+  };
+  const port = Number(flag("--port", 8090));
+  const relay = flag("--relay", "127.0.0.1:8081");
+  const target = flag("--target", "http://example.com/");
+  const { port: actual } = await startServer(port);
+  console.log(`harness: http://127.0.0.1:${actual}/?relay=${relay}&target=${encodeURIComponent(target)}`);
+}

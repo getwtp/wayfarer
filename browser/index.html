@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>wayfarer harness</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 1rem; }
+  iframe { width: 100%; height: 70vh; border: 1px solid #ccc; }
+</style>
+<p id="status">starting…</p>
+<script type="module">
+  const params = new URLSearchParams(location.search);
+  const relay = params.get("relay") ?? "ws://127.0.0.1:8081";
+  const target = params.get("target") ?? "http://example.com/";
+  const status = document.getElementById("status");
+  try {
+    const script = new URL("/sw.js", location.origin);
+    script.searchParams.set("relay", relay);
+    await navigator.serviceWorker.register(script, { scope: "/", type: "module" });
+    await navigator.serviceWorker.ready;
+    status.textContent = "service worker ready";
+    const frame = document.createElement("iframe");
+    frame.id = "page";
+    frame.src = "/sw/" + target;
+    document.body.append(frame);
+    window.harnessReady = true;
+  } catch (err) {
+    status.textContent = "failed: " + err.message;
+  }
+</script>
