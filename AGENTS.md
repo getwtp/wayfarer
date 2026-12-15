@@ -27,6 +27,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | `relay/` | Reference relay: WebSocket in, TCP out. Nothing parsed. | TypeScript/JS (Node) |
 | `translator/` | WTP core, crate `wtp`. Compiled to WASM later. | Rust |
 | `client/` | TLS + HTTP/1.1 + the `wayfarer fetch` binary, crate `wayfarer`. | Rust |
+| `c/` | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` C ABI, and its Node host. | C + JS |
 | `relay/test/client.mjs` | Minimal WTP client used only by tests. | JS |
 | `docs/` | Research, design, protocol, guides. | Markdown |
 
@@ -38,8 +39,11 @@ cd translator && cargo test
 cd translator && cargo clippy --all-targets   # must be clean; clippy::all is denied
 cd translator && cargo fmt
 
-# Relay (22 tests)
+# Relay (24 tests)
 cd relay && npm install && npm test
+
+# C client: clang -> WASM, then fetch local + a real page through the relay
+node c/build.mjs && node c/test.mjs
 
 # Client: TLS and HTTP over the relay (unit + e2e, the e2e spawns node)
 cd client && cargo test

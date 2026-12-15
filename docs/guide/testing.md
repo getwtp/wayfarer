@@ -5,7 +5,8 @@ Two suites, one shared source of truth. Both must be green before any commit.
 ```sh
 cd translator && cargo test        # 27 tests: 20 core, 3 fuzz, 4 vectors
 cd translator && cargo clippy --all-targets
-cd relay && npm test               # 22 tests: 7 codec, 12 relay, 3 shared vectors
+cd relay && npm test               # 24 tests: 7 codec, 14 relay, 3 shared vectors
+node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
 cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
 cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
@@ -56,8 +57,23 @@ cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 - private destinations blocked by literal IP **and** by a name that resolves to one
 - frames coalesced into one message all handled
 - the queue for a slow client stays bounded (the relay pauses the origin socket)
+- a response bigger than the client's window arrives whole and FIN comes last
+- a paused origin resumes once its queue drains
 - a stalled stream does not slow the others: an origin that accepts and never reads drives one stream to its queue cap and zero credit, and twenty round trips on a sibling stream in the same session still finish in well under a second
 - a session byte quota ends the session with `THROTTLED`
+
+## The C client
+
+`c/` holds `wayfetch`, a hand-written C HTTP/1.1 client compiled with clang to
+WASM against the `waf_*` ABI. `node c/build.mjs` compiles it; `node c/test.mjs`
+runs six checks through the real translator and relay, ending with a real page
+(`http://example.com/`) through a relay with default policy. See
+[Using the C ABI](c-client.md).
+
+Building it found two relay bugs in the first hour, both now tested: the relay
+sent `FIN` when the origin ended even with unsent bytes still queued (which
+truncated any response bigger than the client's window), and a paused origin
+socket was never resumed when its queue drained.
 
 `relay/test/client.mjs` is a test-only client. It is not the translator and must never grow into one: if it starts implementing behaviour the Rust core has, delete it and test through the core instead.
 
