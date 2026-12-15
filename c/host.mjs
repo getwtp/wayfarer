@@ -16,14 +16,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
-export const WTP_WASM = path.join(
-  ROOT,
-  "translator",
-  "target",
-  "wasm32-unknown-unknown",
-  "release",
-  "wtp.wasm",
-);
+// The pinned release asset, downloaded by browser/fetch-wtp.mjs.
+export const WTP_WASM = path.join(ROOT, "browser", "wtp.wasm");
 export const C_WASM = path.join(HERE, "build", "wayfetch.wasm");
 const SCRATCH = 1 << 20;
 const URL_CAP = 512;

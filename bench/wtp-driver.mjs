@@ -7,15 +7,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const WASM = path.join(
-  HERE,
-  "..",
-  "translator",
-  "target",
-  "wasm32-unknown-unknown",
-  "release",
-  "wtp.wasm",
-);
+const WASM = path.join(HERE, "..", "browser", "wtp.wasm");
 const BUF = 1 << 20;
 const CHUNK = 64 << 10;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

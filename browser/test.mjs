@@ -17,15 +17,7 @@ import { createRelay } from "../relay/src/relay.mjs";
 import { startServer } from "./serve.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const WASM = path.join(
-  HERE,
-  "..",
-  "translator",
-  "target",
-  "wasm32-unknown-unknown",
-  "release",
-  "wtp.wasm",
-);
+const WASM = path.join(HERE, "wtp.wasm");
 if (!fs.existsSync(WASM)) {
   console.error("build the translator first: (cd relay && npm run build:wasm)");
   process.exit(2);

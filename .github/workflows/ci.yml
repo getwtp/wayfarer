@@ -15,22 +15,15 @@ env:
   NODE_VERSION: "22"
 
 jobs:
-  translator:
-    name: translator — protocol core
+  vectors-parity:
+    name: vectors — the crate's copy is the contract's
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: translator
     steps:
       - uses: actions/checkout@v4
-      - name: Add clippy, rustfmt and the wasm target
-        run: rustup component add clippy rustfmt && rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: translator
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - name: The translator's vendored vectors match spec/vectors.json
+        run: |
+          curl -sSL https://raw.githubusercontent.com/getwtp/translator/v1.1.0/tests/vectors.json \
+            | diff -u spec/vectors.json -
 
   relay:
     name: relay — Node reference

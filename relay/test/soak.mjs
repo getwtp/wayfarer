@@ -28,10 +28,7 @@ let debugDump = null;
 const CHUNK = 64 * 1024;
 const BUF = 1 << 20;
 
-const WASM_PATH = new URL(
-  "../../translator/target/wasm32-unknown-unknown/release/wtp.wasm",
-  import.meta.url,
-);
+const WASM_PATH = new URL("../../browser/wtp.wasm", import.meta.url);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

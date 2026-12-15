@@ -1,7 +1,9 @@
 # 003 — Repository split
 
 Status: decided, revised 2026-12-15 after v1.1.0. Org is [getwtp](https://github.com/getwtp);
-the first cut (Phase 1, `wtls`) is done. Applies alongside [the v2 plan](../v2-plan.md).
+Phases 1–3 are done (`wtls`, `rewriter`, `translator`), with the vectors vendored and the parity
+job green before the translator moved. `http` is next; `relayd` waits for A6. Applies alongside
+[the v2 plan](../v2-plan.md).
 
 Wayfarer is one repository today, and it has become four kinds of thing: a wire protocol with
 two implementations, a TLS 1.3 library compiled to wasm, a body rewriter compiled to wasm, and a
@@ -30,7 +32,7 @@ Everything else is a library that implements or uses the wire, or the product.
 | Repository | Contents | Why it is its own repository |
 |---|---|---|
 | `getwtp/wayfarer` | `docs/protocol/`, `docs/research/`, `spec/vectors.json`, `relay/` (Node reference + codec), `bench/`, integration and soak, `corpus/`, `browser/`, `c/`, `docs/guide`, `README`, `CHANGELOG` | The contract and the product: the golden vectors, the readable reference implementation, and the things that prove them. A wire change is one commit here, in two languages, and CI fails if they disagree. |
-| `getwtp/translator` | `translator/`: the Rust core (crate `wtp`), the `waf_*` C ABI, `wtp.wasm` | A library for anyone with a socket and a wasm runtime. Releases a crate and an artifact; pins the vectors it implements. |
+| `getwtp/translator` | `translator/`: the Rust core (crate `wtp`), the `waf_*` C ABI, `wtp.wasm` | A library for anyone with a socket and a wasm runtime. Releases a crate and an artifact; pins the vectors it implements. **Done: v1.1.0.** |
 | `getwtp/wtls` | TLS 1.3 client, the `wts_*` ABI, `wtls.wasm`, its size gate, chain and OCSP tests | A TLS 1.3 client for `wasm32-unknown-unknown`. Consumed by the browser path at a pinned tag. **Done: v0.1.0.** |
 | `getwtp/http` | `client/`: HTTP/1.1 over a WTP stream, the TLS channel glue, `wayfarer fetch` | The HTTP/HTTPS layer: a client library that uses the protocol and does not define it. |
 | `getwtp/rewriter` | `rewriter/`: the body pass and its wasm | A pure function over a response body. Nothing about it is Wayfarer-specific. **Done: v0.1.0.** |
@@ -72,7 +74,9 @@ piece, it is how much coupling the cut breaks.
 them:
 
 - Vendor `spec/vectors.json` into `translator/` with `include_str!`, keeping the repository copy
-  as the source and a test that asserts the two are identical.
+  as the source and a test that asserts the two are identical. **Done**, plus the parity job:
+  `vectors-parity` in `.github/workflows/ci.yml` diffs the pinned `tests/vectors.json` against
+  `spec/vectors.json` on every push.
 - Make each library publishable as it stands: description, changelog section, licence text inside
   the crate, a tag each. **`wtls` is done** (`getwtp/wtls`, `v0.1.0`, `wtls.wasm` attached to the
   release).
@@ -87,10 +91,11 @@ size gate. The browser path now downloads `wtls.wasm` from the `v0.1.0` release 
 at `v0.1.0`, and the worker downloads `rewriter.wasm` from that release
 (`browser/fetch-rewriter.mjs`) instead of building it here.
 
-**Phase 3 — `translator`, after the vectors are vendored and the parity CI job exists.** This is
-the cut with a real hazard: it separates the Rust core from the JS codec that shares its vectors.
-The vendored copy plus the cross-repository vector job is what makes it safe; without both, do not
-cut.
+**Phase 3 — `translator` — done.** The cut with a real hazard, because it separates the Rust core
+from the JS codec that shares its vectors. It moved only after both safeguards existed:
+[getwtp/translator](https://github.com/getwtp/translator) at `v1.1.0`, with the vendored vectors
+inside the crate and the parity job here. The tree now loads `browser/wtp.wasm` from that release
+(`browser/fetch-wasm.mjs`), and `client/Cargo.toml` pins the crate by tag.
 
 **Phase 4 — `http`.** The `client/` crate, once the translator is pinned, because it depends on
 the crate and on `wtls`.

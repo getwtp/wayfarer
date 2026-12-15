@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
-const WASM = path.join(ROOT, "translator", "target", "wasm32-unknown-unknown", "release", "wtp.wasm");
+// Downloaded from getwtp/translator by fetch-wtp.mjs.
+const WASM = path.join(HERE, "wtp.wasm");
 // Downloaded from getwtp/rewriter by fetch-rewriter.mjs.
 const REWRITER = path.join(HERE, "rewriter.wasm");
 // Downloaded from getwtp/wtls by fetch-wtls.mjs; the crate lives there now.

@@ -11,10 +11,7 @@ import net from "node:net";
 import { WebSocket } from "ws";
 import { createRelay } from "../src/relay.mjs";
 
-const WASM_PATH = new URL(
-  "../../translator/target/wasm32-unknown-unknown/release/wtp.wasm",
-  import.meta.url,
-);
+const WASM_PATH = new URL("../../browser/wtp.wasm", import.meta.url);
 
 const BUF = 1 << 20;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
