@@ -123,6 +123,9 @@ async function launchBrowser() {
     exe,
     [
       "--headless=new",
+      // CI runners restrict unprivileged user namespaces, so Chrome's own
+      // sandbox cannot start there; locally we keep it.
+      ...(process.env.CI ? ["--no-sandbox"] : []),
       "--disable-gpu",
       "--no-first-run",
       "--no-default-browser-check",
