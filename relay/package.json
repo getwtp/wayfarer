@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "start": "node src/relay.mjs",
     "test": "node --test test/*.test.mjs",

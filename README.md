@@ -133,6 +133,7 @@ manual run.
 - [Design](docs/design/000-stack.md) — the full stack, security model and build order.
 - [Research](docs/research/000-the-stack-and-its-history.md) — thirty years of proxy stacks,
   and where the current one is still weak.
+- [Security](SECURITY.md) — how to report a bug, and what counts as one.
 
 ## Not in v1
 
@@ -144,4 +145,13 @@ wait.
 
 ## License
 
-AGPL-3.0-only, as declared in both crate manifests.
+Two licenses, on purpose:
+
+- **Code** — `translator/`, `relay/`, `client/`, `c/`, `browser/`, `bench/` and
+  everything else: [AGPL-3.0-only](LICENSE). Run a modified relay as a service and
+  you publish your changes.
+- **The protocol** — [docs/protocol/draft-01.md](docs/protocol/draft-01.md) and
+  [spec/vectors.json](spec/vectors.json): [CC BY 4.0](LICENSE-spec). Implement
+  WTP in any language, ship it, keep your implementation closed if you like; the
+  only requirement is attribution. A protocol nobody can implement freely is not
+  a protocol.

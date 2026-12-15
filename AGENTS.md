@@ -33,6 +33,8 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | `relay/test/client.mjs` | Minimal WTP client used only by tests. | JS |
 | `.github/workflows/ci.yml` | Every suite, on every push and pull request. | YAML |
 | `rust-toolchain.toml` | Stable Rust with clippy, rustfmt and the wasm target, for CI and local alike. | TOML |
+| `LICENSE`, `LICENSE-spec` | Code is AGPL-3.0-only; the protocol and its vectors are CC BY 4.0. | text |
+| `SECURITY.md` | How to report a vulnerability, and what is in scope. | Markdown |
 | `docs/` | Research, design, protocol, guides. | Markdown |
 
 ## Commands

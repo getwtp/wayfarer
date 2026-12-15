@@ -1,6 +1,7 @@
 # Wayfarer Transport Protocol — draft 01
 
 Status: draft, 2026-12-15. Normative. Name is provisional.
+License: CC BY 4.0. Implement this protocol in any language, freely.
 Purpose: carry TCP streams between a client and a relay, so that a full networking stack can be built above it — in the browser, or in a WASM runtime with no network at all.
 
 ---

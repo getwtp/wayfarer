@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "description": "Lossy-link benchmark: WTP against the reference Wisp implementation.",
   "scripts": {
     "bench": "node bench.mjs"
