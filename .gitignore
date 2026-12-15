@@ -3,3 +3,4 @@ node_modules/
 c/build/
 corpus/.out/
 browser/wtls.wasm
+browser/rewriter.wasm

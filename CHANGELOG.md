@@ -13,6 +13,10 @@ All notable changes to Wayfarer are documented here. The format follows
   and its size gate. The browser path consumes the release asset instead of a crate in this tree:
   `node browser/fetch-wtls.mjs` downloads the pinned `wtls.wasm`, and `relay build:wasm` calls
   it. Nothing about the protocol, the relay or a page changed.
+- **`rewriter` moved to its own repository.** [getwtp/rewriter](https://github.com/getwtp/rewriter) is the
+  body pass now, at `v0.1.0`, with its grammar corpus and its history.
+  `browser/fetch-rewriter.mjs` downloads the pinned `rewriter.wasm`, and `relay build:wasm`
+  calls it the same way it calls the wtls one.
 
 ## [1.1.0] - 2026-12-15
 

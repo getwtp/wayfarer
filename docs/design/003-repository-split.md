@@ -33,7 +33,7 @@ Everything else is a library that implements or uses the wire, or the product.
 | `getwtp/translator` | `translator/`: the Rust core (crate `wtp`), the `waf_*` C ABI, `wtp.wasm` | A library for anyone with a socket and a wasm runtime. Releases a crate and an artifact; pins the vectors it implements. |
 | `getwtp/wtls` | TLS 1.3 client, the `wts_*` ABI, `wtls.wasm`, its size gate, chain and OCSP tests | A TLS 1.3 client for `wasm32-unknown-unknown`. Consumed by the browser path at a pinned tag. **Done: v0.1.0.** |
 | `getwtp/http` | `client/`: HTTP/1.1 over a WTP stream, the TLS channel glue, `wayfarer fetch` | The HTTP/HTTPS layer: a client library that uses the protocol and does not define it. |
-| `getwtp/rewriter` | `rewriter/`: the body pass and its wasm | A pure function over a response body. Nothing about it is Wayfarer-specific. |
+| `getwtp/rewriter` | `rewriter/`: the body pass and its wasm | A pure function over a response body. Nothing about it is Wayfarer-specific. **Done: v0.1.0.** |
 | `getwtp/relayd` | Native relay, WebTransport/QUIC server, policy, soak | A deployable service with its own ops surface. Created at milestone A6, not before. |
 
 Five details that matter more than the table:
@@ -83,7 +83,9 @@ them:
 size gate. The browser path now downloads `wtls.wasm` from the `v0.1.0` release asset
 (`browser/fetch-wtls.mjs`) instead of building a crate from this tree.
 
-**Phase 2 — `rewriter`.** The same shape, smaller, and it proves the pattern a second time.
+**Phase 2 — `rewriter` — done.** Extracted the same way, smaller: [getwtp/rewriter](https://github.com/getwtp/rewriter)
+at `v0.1.0`, and the worker downloads `rewriter.wasm` from that release
+(`browser/fetch-rewriter.mjs`) instead of building it here.
 
 **Phase 3 — `translator`, after the vectors are vendored and the parity CI job exists.** This is
 the cut with a real hazard: it separates the Rust core from the JS codec that shares its vectors.
