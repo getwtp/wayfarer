@@ -270,7 +270,8 @@ The plan assumed `rustls`; `rustls` with `ring` does not compile for
 the module import wasm-bindgen glue, and the pure-Rust providers are pre-release.
 So the protocol is ours and the primitives are RustCrypto, which also hands us
 the ClientHello that the fingerprint profiles below need. Chain validation
-against webpki roots is the remaining piece before a page can load over TLS.
+against `webpki-roots` is in; what remains before a page loads over TLS is the
+`wts_*` ABI and the worker channel that carries records over a WTP stream.
 
 Move the proxy engine off HTTP/1.1-only and finish the seam already present in `client/`:
 

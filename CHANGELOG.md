@@ -8,6 +8,11 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **Chain validation** — `wtls` verifies the server's certificate path against the Mozilla root
+  store: DNS and IP name matching with one-label wildcards, expiry against the host clock,
+  `basicConstraints`/`keyUsage` CA checks, and signatures in RSA PKCS#1, RSA-PSS, ECDSA P-256/P-384
+  and Ed25519. 15 chain cases pin their own root and cover the refusals as loudly as the
+  acceptances. The permissive test verifier is gone.
 - **wtls/** — a TLS 1.3 client written from scratch over RustCrypto primitives (SHA-256,
   HKDF, AES-128-GCM, ChaCha20-Poly1305, X25519, ECDSA/RSA-PSS/Ed25519 verification),
   because `rustls` with `ring` does not compile for `wasm32-unknown-unknown`. Handshake, key
