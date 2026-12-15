@@ -33,7 +33,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 ## Commands
 
 ```sh
-# Rust core (23 tests)
+# Rust core (27 tests: 20 core, 3 fuzz, 4 vectors)
 cd translator && cargo test
 cd translator && cargo clippy --all-targets   # must be clean; clippy::all is denied
 cd translator && cargo fmt
@@ -47,6 +47,9 @@ cd client && cargo clippy --all-targets
 
 # Everything, including the end-to-end run: real WASM core -> real relay -> real TCP
 cd relay && npm run test:all
+
+# Soak: 1 GiB byte-identical transfer, then N streams for a while (minutes, not ms)
+cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 
 # Everything, from the repo root
 cd translator && cargo test && cd ../relay && npm test && cd ../relay && npm run test:integration && cd ../client && cargo test

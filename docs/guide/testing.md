@@ -3,11 +3,12 @@
 Two suites, one shared source of truth. Both must be green before any commit.
 
 ```sh
-cd translator && cargo test        # 23 tests: 19 core, 4 vectors
+cd translator && cargo test        # 27 tests: 20 core, 3 fuzz, 4 vectors
 cd translator && cargo clippy --all-targets
 cd relay && npm test               # 21 tests: 7 codec, 11 relay, 3 shared vectors
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
 cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
+cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 ```
 
 `client/tests/e2e.rs` spawns the real Node relay and a local HTTP server, then fetches through the whole stack. It covers a plain body, a redirect chain, and a truncated response — which must be an error, not a short read.
@@ -41,6 +42,8 @@ cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
 | Resolution | RESOLVE/RESOLVED round trip |
 
 `translator/tests/vectors.rs` covers varints, invalid varints, frames, and coalescing against the JSON.
+
+`translator/tests/fuzz.rs` feeds the decoder mutated and truncated frames (every prefix of a valid frame, random bit flips with a fixed seed, oversized varints, unknown frame types) and asserts it never panics and never returns a stream id it was not given. A protocol decoder is the one place where "it should not crash on hostile bytes" is a testable claim.
 
 ## What the Node tests cover
 
@@ -87,3 +90,34 @@ Two things this test caught that the unit tests could not:
 **A lost handshake.** The relay sends its preface and `HELLO` the instant the socket opens. A listener attached after `open` drops them and the handshake hangs with no error. The driver buffers first and replays.
 
 Write and read concurrently in any test bigger than the window. A peer that writes a whole buffer before reading anything stalls at its own window, exactly as TCP would — that is flow control working, not a bug.
+
+## Soak: the bugs that need minutes
+
+```sh
+cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
+```
+
+`relay/test/soak.mjs` is the gate for the capacity claims in `docs/design/000-stack.md`. It runs three checks against a real relay and a local echo server:
+
+| Check | Gate |
+|---|---|
+| 1 GiB one direction, byte-identical | v1's documented capacity, and no deadlock past many windows |
+| N streams for T seconds, all echoing | multiplexing holds under sustained concurrency |
+| relay queue under `N * 4 MiB + 8 MiB` | per-stream caps bound memory; a slow client cannot grow the relay without limit |
+
+It is not part of `npm test` because it takes tens of seconds to minutes. Run it after touching flow control, windows, credit, or the queues.
+
+Both of the flow-control bugs this project has found were **the same mistake in two places**, and neither was visible below one window of data:
+
+1. The **stream** window's top-up threshold was half of everything ever granted, so the threshold climbed past what the peer could hold. Fixed to half of the *remaining* window; `window_credits_are_not_lost_over_a_long_transfer` guards it.
+2. The **session** window had two faults: the client never granted back connection credit at all, and its `session_recv_window` was never decremented on receive, so the same cumulative threshold crept past the relay's budget and deadlocked after ~12 MiB. Fixed by charging arrivals against the window and granting half of what remains; `connection_credit_is_topped_up_too` guards the credit path, and the 1 GiB soak is the test that catches a regression in either.
+
+Proof from the last run:
+
+```
+PASS  transfer: 1024 MiB byte-identical  (56.5 MiB/s one direction, 18.1s)
+PASS  concurrency: 100 streams for 30s  (2637 MiB, peak queue 384 KiB, 0 stalls)
+PASS  memory: relay queue stayed within the per-stream caps
+```
+
+The 10-minute variant (`--seconds=600`) is the same command; nothing in the script is time-limited.
