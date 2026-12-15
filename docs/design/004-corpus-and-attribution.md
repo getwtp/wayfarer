@@ -26,15 +26,27 @@ image, a script and a `fetch`.
 Answers a different question: *does the outside world work?* Network-dependent, flaky by nature,
 never required for merge.
 
+`corpus/origins.json` holds the slots: fifty-one origins, every channel covered at least three times,
+each with the channel it is there to prove and an empty `observed` list to be filled by a run.
+
+One constraint decides how it runs. The service worker refuses any target that is not `http://`, because
+TLS is not linked into the browser build, and every real origin is `https://`. So the live tier is
+measured through the Rust `wayfarer fetch` client, which has TLS and HTTP/1.1, and its assertions are
+over bytes, statuses and timings rather than the DOM. Real origins inside the browser are a B4
+milestone, not a corpus feature: until the worker can do TLS, DOM assertions belong to tier 1, where
+we own the pages.
+
 Keeping them apart matters. Mixed together they produce a suite that goes red for reasons nobody
 in the repository can fix, and that suite gets ignored within a month.
 
 ## The corpus
 
-`corpus/origins.json`, one record per origin: id, channels, entry URL, assertion names, and the
-expected result class. Selection is stratified by channel, not by popularity — roughly three
-origins per channel in the B3 list, plus a control group of origin-bound sites (OAuth, CAPTCHA,
-DRM) whose expected result is a clear refusal rather than a loaded page.
+`corpus/origins.json`, one record per origin: `id`, `channels`, the entry `url`, `expect` (load or
+refusal), `available` (reachable, endpoint, or unverified), the `check` a run should observe, one
+line of `why` it earned the slot, and `observed` left empty until a run fills it. Selection is
+stratified by channel, not by popularity — at least three origins per channel in the B3 list, plus a
+control group of origin-bound sites (OAuth, CAPTCHA, DRM) whose expected result is a clear refusal
+rather than a loaded page.
 
 | Channel | What the origin has to exercise |
 |---|---|
@@ -95,8 +107,8 @@ into a hand-maintained list of excuses.
 
 - Every origin in the manifest produces a row.
 - Zero unattributed failures.
-- Two consecutive runs agree on at least 40 of 50 origins (the flake budget, stated so that
-  "flaky" is measurable rather than an excuse).
+- Through the Rust client: two consecutive runs agree on at least 40 of 51 origins (the flake
+  budget, stated so that "flaky" is measurable rather than an excuse).
 - One recorded baseline: how many origins load with zero rewriting. It is 1 today
   (`example.com`), and it only has to go up.
 - Every failure that is not `origin-bound` names its B2 or B3 owner.

@@ -1,0 +1,529 @@
+{
+  "version": 1,
+  "retrieved": "2026-12-15",
+  "note": "Candidate origins for the live tier (see docs/design/004-corpus-and-attribution.md). Every entry has a URL that answered when checked, or is a known endpoint whose mechanism a document fetch cannot show. `observed` starts empty on purpose: it is filled in after a run proves the channel, never from belief. `available` is reachable (a document fetch returned content), endpoint (answers, but consumes the connection or is not HTML: SSE, m3u8, binaries), or unverified (candidate not yet checked).",
+  "origins": [
+    {
+      "id": "doc-example",
+      "channels": ["documents"],
+      "url": "https://example.com/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "title, one paragraph, no subresources",
+      "why": "the minimal document: a baseline with nothing else to blame",
+      "observed": []
+    },
+    {
+      "id": "doc-gnu",
+      "channels": ["documents"],
+      "url": "https://www.gnu.org/philosophy/free-sw.html",
+      "expect": "load",
+      "available": "reachable",
+      "check": "text renders, root-absolute links present",
+      "why": "plain HTML with root-absolute internal links, the shape that escapes the worker prefix",
+      "observed": []
+    },
+    {
+      "id": "doc-berkshire",
+      "channels": ["documents"],
+      "url": "https://www.berkshirehathaway.com/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "text and a PDF link render",
+      "why": "1990s table layout, no CSS framework: proves we are not relying on modern page shape",
+      "observed": []
+    },
+    {
+      "id": "doc-govuk",
+      "channels": ["documents"],
+      "url": "https://www.gov.uk/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "stylesheet applied, fonts load, navigation renders",
+      "why": "government service page: relative URLs, self-hosted fonts, strict CSP",
+      "observed": []
+    },
+    {
+      "id": "doc-wikipedia-article",
+      "channels": ["documents", "cookies"],
+      "url": "https://en.wikipedia.org/wiki/Wayback_Machine",
+      "expect": "load",
+      "available": "reachable",
+      "check": "article text, infobox images, citations render",
+      "why": "large real article with many relative subresources and cookie-set sessions",
+      "observed": []
+    },
+    {
+      "id": "doc-mdn",
+      "channels": ["documents", "fetch"],
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP",
+      "expect": "load",
+      "available": "reachable",
+      "check": "nav, content, syntax highlighting, search box render",
+      "why": "JS-driven docs site with a client-side router and same-origin XHR",
+      "observed": []
+    },
+
+    {
+      "id": "api-httpbingo-json",
+      "channels": ["fetch"],
+      "url": "https://httpbingo.org/get",
+      "expect": "load",
+      "available": "reachable",
+      "check": "page script reads JSON and prints a field",
+      "why": "JSON API with permissive CORS, the canonical echo target",
+      "observed": []
+    },
+    {
+      "id": "api-jsonplaceholder",
+      "channels": ["fetch"],
+      "url": "https://jsonplaceholder.typicode.com/todos/1",
+      "expect": "load",
+      "available": "reachable",
+      "check": "JSON body with a fixed id and title",
+      "why": "stable fake API: response bytes do not change, so a diff means us",
+      "observed": []
+    },
+    {
+      "id": "api-github",
+      "channels": ["fetch", "headers"],
+      "url": "https://api.github.com/repos/sectersion/wayfarer",
+      "expect": "load",
+      "available": "reachable",
+      "check": "JSON with full_name, CORS headers present",
+      "why": "a real API with CORS, rate limits and a JSON contract",
+      "observed": []
+    },
+    {
+      "id": "api-httpbingo-404",
+      "channels": ["fetch"],
+      "url": "https://httpbingo.org/status/404",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the page sees a 404 status, not a thrown network error",
+      "why": "error statuses must stay distinguishable from transport failures",
+      "observed": []
+    },
+
+    {
+      "id": "stream-wikimedia-sse",
+      "channels": ["streaming"],
+      "url": "https://stream.wikimedia.org/v2/stream/recentchange",
+      "expect": "load",
+      "available": "endpoint",
+      "check": "EventSource receives two messages, the second after the first",
+      "why": "real SSE at scale, one event every few milliseconds",
+      "observed": []
+    },
+    {
+      "id": "stream-echo-sse",
+      "channels": ["streaming"],
+      "url": "https://echo.websocket.org/.sse",
+      "expect": "load",
+      "available": "endpoint",
+      "check": "EventSource onmessage fires",
+      "why": "an SSE endpoint that answers predictably, for when the live stream is quiet",
+      "observed": []
+    },
+    {
+      "id": "stream-httpbingo-drip",
+      "channels": ["streaming", "spread"],
+      "url": "https://httpbingo.org/drip?duration=5&numbytes=20&delay=1",
+      "expect": "load",
+      "available": "reachable",
+      "check": "bytes arrive in more than one read, over about five seconds",
+      "why": "chunked transfer with a known arrival schedule: the timing case",
+      "observed": []
+    },
+    {
+      "id": "stream-httpbingo-chunks",
+      "channels": ["streaming"],
+      "url": "https://httpbingo.org/stream/3",
+      "expect": "load",
+      "available": "reachable",
+      "check": "three JSON lines arrive as the connection stays open",
+      "why": "newline-delimited streaming without SSE framing",
+      "observed": []
+    },
+
+    {
+      "id": "socket-echo",
+      "channels": ["sockets"],
+      "url": "https://echo.websocket.org/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the upgrade succeeds and an echoed ping returns",
+      "why": "the reference WebSocket echo, same host that serves the SSE case",
+      "observed": []
+    },
+    {
+      "id": "socket-tools-page",
+      "channels": ["sockets", "documents"],
+      "url": "https://websocket.org/tools/websocket-echo-server/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "page renders and its own client connects",
+      "why": "a page that visibly degrades when a socket is blocked: the failure is user-facing",
+      "observed": []
+    },
+    {
+      "id": "socket-bistamp-ticker",
+      "channels": ["sockets"],
+      "url": "https://www.bitstamp.net/",
+      "expect": "load",
+      "available": "unverified",
+      "check": "ticker updates without a page reload",
+      "why": "a real trading UI whose price feed is a WebSocket: real-world socket shape, and a candidate to replace if it is geo-flaky",
+      "observed": []
+    },
+
+    {
+      "id": "form-httpbingo",
+      "channels": ["forms"],
+      "url": "https://httpbingo.org/forms/post",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the form is submitted and the echoed fields come back",
+      "why": "a form page that posts and shows what arrived, including multipart",
+      "observed": []
+    },
+    {
+      "id": "form-w3schools",
+      "channels": ["forms"],
+      "url": "https://www.w3schools.com/html/html_forms.asp",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the example form submits",
+      "why": "a page whose whole purpose is a working form, on a plain static host",
+      "observed": []
+    },
+    {
+      "id": "form-wikipedia-search",
+      "channels": ["forms", "spread"],
+      "url": "https://en.wikipedia.org/w/index.php?search=wayfarer",
+      "expect": "load",
+      "available": "reachable",
+      "check": "search results render, including the redirect to a canonical URL",
+      "why": "GET form submission plus a redirect, on a site that also runs a strict CSP",
+      "observed": []
+    },
+    {
+      "id": "form-hn-login",
+      "channels": ["forms"],
+      "url": "https://news.ycombinator.com/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the page renders and its login form posts",
+      "why": "form-post login page with no JS at all: isolates form handling from script",
+      "observed": []
+    },
+
+    {
+      "id": "range-httpbingo",
+      "channels": ["downloads"],
+      "url": "https://httpbingo.org/range/1024",
+      "expect": "load",
+      "available": "reachable",
+      "check": "a Range request returns 206 with the demanded slice",
+      "why": "the only origin here whose range behaviour is intentional and documented",
+      "observed": []
+    },
+    {
+      "id": "download-gpl",
+      "channels": ["downloads"],
+      "url": "https://www.gnu.org/licenses/gpl-3.0.txt",
+      "expect": "load",
+      "available": "reachable",
+      "check": "full text arrives; a range request returns a matching prefix",
+      "why": "a large stable text file, the realistic bulk-download shape",
+      "observed": []
+    },
+    {
+      "id": "download-pdf",
+      "channels": ["downloads"],
+      "url": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+      "expect": "load",
+      "available": "reachable",
+      "check": "bytes are byte-identical to the origin and the type is application/pdf",
+      "why": "binary download: catches any text-mode corruption in the pipeline",
+      "observed": []
+    },
+    {
+      "id": "download-1mb",
+      "channels": ["downloads"],
+      "url": "https://proof.ovh.net/files/1Mb.dat",
+      "expect": "load",
+      "available": "reachable",
+      "check": "exactly one mebibyte arrives, hash matches",
+      "why": "a fixed-size binary for byte-exactness and rate measurement",
+      "observed": []
+    },
+
+    {
+      "id": "media-hlsjs",
+      "channels": ["media", "workers"],
+      "url": "https://hlsjs.video-dev.org/demo/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the stream plays: MSE appends segments and the video advances",
+      "why": "HLS through hls.js is the most common MSE deployment on the web",
+      "observed": []
+    },
+    {
+      "id": "media-shaka",
+      "channels": ["media"],
+      "url": "https://shaka-project.github.io/shaka-player-release/demo/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the default asset plays and the player reports no media errors",
+      "why": "second MSE implementation with a different segment layout, so a codec or range bug shows up in one of the two",
+      "observed": []
+    },
+    {
+      "id": "media-hls-playlist",
+      "channels": ["media"],
+      "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+      "expect": "load",
+      "available": "endpoint",
+      "check": "playlist and segment requests both succeed",
+      "why": "the bare playlist the hls.js demo points at, without the player around it",
+      "observed": []
+    },
+    {
+      "id": "media-progressive-mp4",
+      "channels": ["media", "downloads"],
+      "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+      "expect": "load",
+      "available": "reachable",
+      "check": "video plays without MSE and seeking works",
+      "why": "progressive media with range seeking: the case that needs a real 206",
+      "observed": []
+    },
+
+    {
+      "id": "cookie-httpbingo",
+      "channels": ["cookies"],
+      "url": "https://httpbingo.org/cookies",
+      "expect": "load",
+      "available": "reachable",
+      "check": "a cookie set by the origin comes back on the next request",
+      "why": "the minimum cookie round trip, with no consent wall in front of it",
+      "observed": []
+    },
+    {
+      "id": "cookie-wikipedia-portal",
+      "channels": ["cookies", "documents"],
+      "url": "https://www.wikipedia.org/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "session cookies are set and language links render",
+      "why": "cookies plus a large static portal, on an origin that does not fight scrapers",
+      "observed": []
+    },
+    {
+      "id": "cookie-bbc-news",
+      "channels": ["cookies", "headers"],
+      "url": "https://www.bbc.com/news",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the article list renders, the consent banner appears once",
+      "why": "a news front page: third-party scripts, consent storage, strict CSP",
+      "observed": []
+    },
+    {
+      "id": "cookie-youtube",
+      "channels": ["cookies", "media"],
+      "url": "https://www.youtube.com/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the home page renders and thumbnails load",
+      "why": "third-party cookie and cross-origin media hosts, the case most proxies break on",
+      "observed": []
+    },
+
+    {
+      "id": "header-squoosh",
+      "channels": ["headers", "workers"],
+      "url": "https://squoosh.app/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the app loads and can compress an image, which requires cross-origin isolation",
+      "why": "COOP/COEP plus SharedArrayBuffer: it simply does not run unless the headers survive",
+      "observed": []
+    },
+    {
+      "id": "header-scotthelme",
+      "channels": ["headers"],
+      "url": "https://scotthelme.co.uk/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the page renders under its own CSP and SRI",
+      "why": "written by a security-headers author: CSP and SRI are the point of the site",
+      "observed": []
+    },
+    {
+      "id": "header-mozilla",
+      "channels": ["headers", "documents"],
+      "url": "https://www.mozilla.org/en-US/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "hero, fonts and nav render",
+      "why": "marketing page with CSP, SRI and a CDN asset host",
+      "observed": []
+    },
+    {
+      "id": "header-github",
+      "channels": ["headers", "documents"],
+      "url": "https://github.com/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the landing page renders with its nonce-based CSP",
+      "why": "a CSP with per-request nonces: a proxy that rewrites scripts breaks it instantly",
+      "observed": []
+    },
+
+    {
+      "id": "env-webglreport",
+      "channels": ["environment"],
+      "url": "https://webglreport.com/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the report table fills in, GPU lines included",
+      "why": "feature detection that prints what the environment claims to support",
+      "observed": []
+    },
+    {
+      "id": "env-whatismybrowser",
+      "channels": ["environment"],
+      "url": "https://www.whatismybrowser.com/detect/what-is-my-user-agent/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the reported UA and platform match the engine we are driving",
+      "why": "an origin that displays the values a sandbox has to keep consistent",
+      "observed": []
+    },
+    {
+      "id": "env-webgl-availability",
+      "channels": ["environment"],
+      "url": "https://get.webgl.org/",
+      "expect": "load",
+      "available": "unverified",
+      "check": "the page reports WebGL support and renders a cube",
+      "why": "the simplest capability check, with a visible pass or fail",
+      "observed": []
+    },
+
+    {
+      "id": "worker-mdn-simple",
+      "channels": ["workers"],
+      "url": "https://mdn.github.io/dom-examples/web-workers/simple-web-worker/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "two numbers multiply and the result appears without blocking",
+      "why": "a dedicated worker with no other dependency, so a failure is the worker path",
+      "observed": []
+    },
+    {
+      "id": "worker-mdn-spawn",
+      "channels": ["workers"],
+      "url": "https://mdn.github.io/dom-examples/web-workers/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the index lists examples and at least one runs",
+      "why": "the collection itself, so a moved example does not silently empty this slot",
+      "observed": []
+    },
+    {
+      "id": "worker-squoosh",
+      "channels": ["workers", "headers"],
+      "url": "https://squoosh.app/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "image compression runs, which is WASM in a worker",
+      "why": "worker plus WASM plus cross-origin isolation in one real app",
+      "observed": []
+    },
+
+    {
+      "id": "spread-redirect-chain",
+      "channels": ["spread"],
+      "url": "https://httpbingo.org/links/10/0",
+      "expect": "load",
+      "available": "reachable",
+      "check": "ten hops are followed and the final page is a link list",
+      "why": "a redirect chain longer than anything a normal site runs",
+      "observed": []
+    },
+    {
+      "id": "spread-react-history",
+      "channels": ["spread", "documents"],
+      "url": "https://react.dev/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "in-page navigation changes the URL, reload keeps the page",
+      "why": "client-side routing and history state: the reload case",
+      "observed": []
+    },
+    {
+      "id": "spread-slow-ttfb",
+      "channels": ["spread", "streaming"],
+      "url": "https://httpbingo.org/delay/2",
+      "expect": "load",
+      "available": "reachable",
+      "check": "first byte arrives after about two seconds, not before",
+      "why": "server think-time separated from transfer time, so a stall is attributable",
+      "observed": []
+    },
+    {
+      "id": "spread-web-dev",
+      "channels": ["spread", "documents", "headers"],
+      "url": "https://web.dev/",
+      "expect": "load",
+      "available": "reachable",
+      "check": "the page renders and its preloads fire before first paint",
+      "why": "a site about web performance: preload, prefetch and speculation rules in the wild",
+      "observed": []
+    },
+
+    {
+      "id": "refuse-accounts",
+      "channels": ["origin-bound"],
+      "url": "https://accounts.google.com/",
+      "expect": "refusal",
+      "available": "reachable",
+      "check": "the login form renders and the proxy refuses to complete a sign-in",
+      "why": "OAuth and account login: the refusal path must be legible, not a broken page",
+      "observed": []
+    },
+    {
+      "id": "refuse-captcha",
+      "channels": ["origin-bound"],
+      "url": "https://www.google.com/recaptcha/api2/demo",
+      "expect": "refusal",
+      "available": "reachable",
+      "check": "the challenge loads and is never solved by the proxy",
+      "why": "CAPTCHA: the proxy reports that it will not proceed, and does not try",
+      "observed": []
+    },
+    {
+      "id": "refuse-drm",
+      "channels": ["origin-bound"],
+      "url": "https://bitmovin.com/demos/drm",
+      "expect": "refusal",
+      "available": "reachable",
+      "check": "the DRM demo page loads and a licence request fails cleanly",
+      "why": "Widevine licence exchange: must fail as a refusal with a reason",
+      "observed": []
+    },
+    {
+      "id": "refuse-webauthn",
+      "channels": ["origin-bound"],
+      "url": "https://webauthn.io/",
+      "expect": "refusal",
+      "available": "reachable",
+      "check": "the page loads and a credential request is refused with a message",
+      "why": "WebAuthn needs a real secure context and authenticator: a clean refusal is the correct result",
+      "observed": []
+    }
+  ]
+}
