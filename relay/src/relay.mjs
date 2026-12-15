@@ -105,6 +105,26 @@ export function createRelay({
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
   }
 
+  /// Per-stream state, for diagnosing a stall. Not used in production paths.
+  function debug() {
+    const out = [];
+    for (const s of sessions) {
+      for (const st of s.streams.values()) {
+        out.push({
+          id: st.id,
+          pending: st.pendingBytes,
+          sendWindow: st.sendWindow,
+          recvWindow: st.recvWindow,
+          paused: st.paused,
+          backpressured: st.backpressured,
+          finSent: st.finSent,
+          finRecv: st.finReceived,
+        });
+      }
+    }
+    return { sessionSendWindow: [...sessions][0]?.sessionSendWindow ?? 0, streams: out };
+  }
+
   function stats() {
     let streams = 0;
     let pendingBytes = 0;
@@ -127,6 +147,7 @@ export function createRelay({
       this.bytesOut = 0;
       this.streams = new Map();
       this.sessionSendWindow = 0;
+      this.sessionRecvWindow = initSessionWindow;
       this.sessionRecvConsumed = 0;
       this.hellod = false;
       this.lastStreamId = 0;
@@ -376,9 +397,14 @@ export function createRelay({
       if (len > stream.recvWindow) {
         return this.fail(CODE.FLOW_CONTROL_ERROR, "stream window exceeded");
       }
+      if (len > this.sessionRecvWindow) {
+        return this.fail(CODE.FLOW_CONTROL_ERROR, "session window exceeded");
+      }
       stream.recvWindow -= len;
       stream.recvConsumed += len;
+      this.sessionRecvWindow -= len;
       this.sessionRecvConsumed += len;
+      this.grantSession();
       this.bytesIn += len;
       if (sessionByteLimit > 0 && this.bytesIn > sessionByteLimit) {
         return this.fail(CODE.THROTTLED, "retry-after=60 session quota exceeded");
@@ -401,6 +427,16 @@ export function createRelay({
 
       this.grant(stream);
       if (f.flags & 0x01) this.onFin(f.stream);
+    }
+
+    /// Connection-level credit, in bytes, on stream 0.
+    grantSession() {
+      const half = Math.max(1, Math.floor(this.sessionRecvWindow / 2));
+      if (this.sessionRecvConsumed >= half) {
+        this.send(windowFrame(0, this.sessionRecvConsumed));
+        this.sessionRecvWindow += this.sessionRecvConsumed;
+        this.sessionRecvConsumed = 0;
+      }
     }
 
     grant(stream) {
@@ -504,7 +540,7 @@ export function createRelay({
     }
   }
 
-  return { wss, handleUpgrade, stats };
+  return { wss, handleUpgrade, stats, debug };
 }
 
 function ipv6ToBytes(addr) {
