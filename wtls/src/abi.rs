@@ -136,6 +136,10 @@ pub extern "C" fn wts_alloc(len: usize) -> *mut u8 {
     unsafe { std::alloc::alloc(std::alloc::Layout::from_size_align_unchecked(len, 1)) }
 }
 
+/// # Safety
+///
+/// `ptr` and `len` have to be the pair `wts_alloc` returned: this is the
+/// layout the allocator is given back, and the wrong one corrupts the heap.
 #[no_mangle]
 pub unsafe extern "C" fn wts_dealloc(ptr: *mut u8, len: usize) {
     if ptr.is_null() || len == 0 {
