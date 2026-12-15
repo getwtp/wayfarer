@@ -208,6 +208,79 @@ test("the queue for a slow client stays bounded", async () => {
   origin.close();
 });
 
+test("a stalled stream does not slow the others", async () => {
+  // An origin that accepts and never reads. Its receive buffer fills, the
+  // relay's queue for that stream hits the cap, and it stops earning credit:
+  // the stream is stalled on purpose while the session carries on.
+  const holes = [];
+  const blackhole = net.createServer((socket) => {
+    holes.push(socket);
+    socket.pause();
+  });
+  await new Promise((r) => blackhole.listen(0, "127.0.0.1", r));
+  const echo = await echoServer();
+  const h = await harness();
+  const client = await TestClient.connect(h.port);
+  const stalled = client.open("127.0.0.1", blackhole.address().port);
+  const live = client.open("127.0.0.1", echo.port);
+
+  const CHUNK = 65536;
+  let credit = client.serverHello.initStreamWindow;
+  let lastGrant = Date.now();
+  let pushed = 0;
+  const drain = () => {
+    for (let i = client.frames.length - 1; i >= 0; i--) {
+      const f = client.frames[i];
+      if (f.type === P.T.WINDOW && f.stream === stalled) {
+        client.frames.splice(i, 1);
+        credit += P.decodeWindow(f.payload);
+        lastGrant = Date.now();
+      }
+    }
+  };
+  const pump = setInterval(() => {
+    drain();
+    while (credit >= CHUNK) {
+      client.write(stalled, Buffer.alloc(CHUNK, 7));
+      credit -= CHUNK;
+      pushed += CHUNK;
+    }
+  }, 5);
+
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline && (credit >= CHUNK || Date.now() - lastGrant < 400)) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  drain();
+  assert.ok(
+    credit < CHUNK && pushed >= (client.serverHello.initStreamWindow ?? 0),
+    `stalled stream did not stall: pushed ${pushed}, credit left ${credit}`,
+  );
+
+  const started = Date.now();
+  for (let i = 0; i < 20; i++) {
+    const payload = Buffer.alloc(4096, i);
+    client.write(live, payload);
+    const back = await client.collect(live, payload.length, 2000);
+    assert.ok(back.equals(payload), `round trip ${i} was corrupted`);
+  }
+  const elapsed = Date.now() - started;
+
+  const stats = h.relay.stats();
+  assert.ok(
+    stats.pendingBytes <= 4 * 1024 * 1024 + 8 * 1024 * 1024,
+    `relay queued ${stats.pendingBytes} bytes for a stuck origin`,
+  );
+  assert.ok(elapsed < 2000, `20 round trips on the healthy stream took ${elapsed} ms`);
+
+  clearInterval(pump);
+  for (const s of holes) s.destroy();
+  client.close();
+  blackhole.close();
+  echo.server.close();
+  h.server.close();
+});
+
 test("a session byte quota ends the session with THROTTLED", async () => {
   const echo = await echoServer();
   const h = await harness({ sessionByteLimit: 1024 });

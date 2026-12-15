@@ -5,7 +5,7 @@ Two suites, one shared source of truth. Both must be green before any commit.
 ```sh
 cd translator && cargo test        # 27 tests: 20 core, 3 fuzz, 4 vectors
 cd translator && cargo clippy --all-targets
-cd relay && npm test               # 21 tests: 7 codec, 11 relay, 3 shared vectors
+cd relay && npm test               # 22 tests: 7 codec, 12 relay, 3 shared vectors
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
 cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
 cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
@@ -56,6 +56,7 @@ cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 - private destinations blocked by literal IP **and** by a name that resolves to one
 - frames coalesced into one message all handled
 - the queue for a slow client stays bounded (the relay pauses the origin socket)
+- a stalled stream does not slow the others: an origin that accepts and never reads drives one stream to its queue cap and zero credit, and twenty round trips on a sibling stream in the same session still finish in well under a second
 - a session byte quota ends the session with `THROTTLED`
 
 `relay/test/client.mjs` is a test-only client. It is not the translator and must never grow into one: if it starts implementing behaviour the Rust core has, delete it and test through the core instead.

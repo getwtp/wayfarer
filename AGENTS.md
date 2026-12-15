@@ -38,7 +38,7 @@ cd translator && cargo test
 cd translator && cargo clippy --all-targets   # must be clean; clippy::all is denied
 cd translator && cargo fmt
 
-# Relay (21 tests)
+# Relay (22 tests)
 cd relay && npm install && npm test
 
 # Client: TLS and HTTP over the relay (unit + e2e, the e2e spawns node)
