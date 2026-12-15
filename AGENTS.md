@@ -27,7 +27,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 |---|---|---|
 | `spec/vectors.json` | Golden frames and varints. The single source of truth for the wire format. | data |
 | `rewriter/` | Prefix mapping for a response body: HTML attributes and CSS `url()`. The second WASM crate. | Rust |
-| `wtls/` | TLS 1.3 for the browser path, written here over RustCrypto. `rustls` is a dev-dependency, used only as a test oracle. | Rust |
+| [getwtp/wtls](https://github.com/getwtp/wtls) | TLS 1.3 for the browser path, written here over RustCrypto; its own repository since 0.1.0, consumed as a pinned release asset (`node browser/fetch-wtls.mjs`). | Rust |
 | `relay/` | Reference relay: WebSocket in, TCP out. Nothing parsed. | TypeScript/JS (Node) |
 | `translator/` | WTP core, crate `wtp`. Compiled to WASM later. | Rust |
 | `client/` | TLS + HTTP/1.1 + the `wayfarer fetch` binary, crate `wayfarer`. | Rust |
@@ -62,7 +62,7 @@ cd rewriter && cargo test && cargo clippy --all-targets && cargo fmt
 cd rewriter && cargo build --release --target wasm32-unknown-unknown
 
 # TLS 1.3 for the browser path (rustls is the test server, not the client)
-cd wtls && cargo test && cargo clippy --all-targets && cargo fmt
+node browser/fetch-wtls.mjs   # the pinned wtls.wasm; the crate is getwtp/wtls now
 
 # Browser path: headless Chrome loads a page through the service worker (needs Chrome or Edge)
 node browser/test.mjs

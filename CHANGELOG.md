@@ -6,6 +6,14 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **`wtls` moved to its own repository.** [getwtp/wtls](https://github.com/getwtp/wtls) is the
+  TLS 1.3 client now, at `v0.1.0`, extracted with its history, its `wts_*` ABI, its wasm build
+  and its size gate. The browser path consumes the release asset instead of a crate in this tree:
+  `node browser/fetch-wtls.mjs` downloads the pinned `wtls.wasm`, and `relay build:wasm` calls
+  it. Nothing about the protocol, the relay or a page changed.
+
 ## [1.1.0] - 2026-12-15
 
 The release where a page over `https://` loads through the proxy. The transport did not
