@@ -4,7 +4,7 @@ WTP v1 relay: one WebSocket in, one TCP socket out, bytes forwarded, nothing par
 
 ```sh
 npm install
-npm test          # 13 tests: protocol vectors, echo, flow control, policy
+npm test          # 26 tests: protocol vectors, echo, flow control, policy
 node src/relay.mjs 8081
 ```
 
