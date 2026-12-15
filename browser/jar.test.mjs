@@ -1,0 +1,69 @@
+// The jar is small enough to be obvious and fiddly enough to be wrong: path
+// matching, expiry and domain rejection are all places a cookie quietly stops
+// being sent, which the corpus sees only as an unexplained missing login.
+//
+//   node --test browser/jar.test.mjs
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createJar } from "./jar.js";
+
+const at = (ms) => () => ms;
+
+test("a cookie comes back for the host that set it", () => {
+  const jar = createJar(at(1000));
+  jar.store("example.com", ["sid=abc; Path=/"]);
+  assert.equal(jar.headerFor("example.com", "/"), "sid=abc");
+});
+
+test("a cookie never crosses to another host", () => {
+  const jar = createJar(at(1000));
+  jar.store("example.com", ["sid=abc; Path=/"]);
+  assert.equal(jar.headerFor("other.test", "/"), null);
+  assert.equal(jar.headerFor("sub.example.com", "/"), null);
+});
+
+test("path scoping decides which requests carry it", () => {
+  const jar = createJar(at(1000));
+  jar.store("example.com", ["scoped=1; Path=/app"]);
+  assert.equal(jar.headerFor("example.com", "/app"), "scoped=1");
+  assert.equal(jar.headerFor("example.com", "/app/page"), "scoped=1");
+  assert.equal(jar.headerFor("example.com", "/apple"), null);
+  assert.equal(jar.headerFor("example.com", "/"), null);
+});
+
+test("the longest path wins when two cookies share a name", () => {
+  const jar = createJar(at(1000));
+  jar.store("example.com", ["who=root; Path=/", "who=app; Path=/app"]);
+  assert.equal(jar.headerFor("example.com", "/app/x"), "who=app; who=root");
+});
+
+test("an expired cookie is dropped and never sent", () => {
+  let clock = 10_000;
+  const jar = createJar(() => clock);
+  jar.store("example.com", ["gone=1; Path=/; Max-Age=0"]);
+  assert.equal(jar.headerFor("example.com", "/"), null);
+
+  jar.store("example.com", ["later=1; Path=/; Max-Age=60"]);
+  assert.equal(jar.headerFor("example.com", "/"), "later=1");
+
+  clock += 61_000;
+  assert.equal(jar.headerFor("example.com", "/"), null);
+});
+
+test("a Domain that is not this host is refused", () => {
+  const jar = createJar(at(1000));
+  jar.store("example.com", ["evil=1; Path=/; Domain=other.test"]);
+  assert.equal(jar.headerFor("example.com", "/"), null);
+  jar.store("www.example.com", ["fine=1; Path=/; Domain=.example.com"]);
+  assert.equal(jar.headerFor("www.example.com", "/"), "fine=1");
+});
+
+test("the jar stays bounded per host", () => {
+  const jar = createJar(at(1000));
+  const many = Array.from({ length: 200 }, (_, i) => `c${i}=v; Path=/`);
+  jar.store("example.com", many);
+  assert.ok(jar.size("example.com") <= 64, `kept ${jar.size("example.com")}`);
+  const header = jar.headerFor("example.com", "/");
+  assert.ok(header.length <= 8 * 1024);
+});

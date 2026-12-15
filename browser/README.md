@@ -11,6 +11,7 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `sw.js` | The service worker. A request under `/sw/<absolute target url>` is decoded back to a target, carried over a WTP stream, and answered with the origin's response, streamed. |
 | `wtp.js` | The browser's JS face over `wtp.wasm`: one WebSocket to the relay, one WTP client, one stream per request. Knows no frames — only `waf_*`. |
 | `body.js` | Incremental body decoders: fixed length, chunked, close-delimited. |
+| `jar.js` | Target origins' cookies: `Set-Cookie` is filed here instead of on the `Response`, and matched back onto upstream requests. |
 | `index.html` | The harness: registers the worker and points an iframe at `/sw/<target>`. |
 | `serve.mjs` | Static server for the harness, the worker and `wtp.wasm` on `http://127.0.0.1` (loopback is a secure context, so service workers are allowed without TLS). |
 | `test.mjs` | Headless Chrome (or Edge) over CDP, no dependencies. |

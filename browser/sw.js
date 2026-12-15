@@ -8,12 +8,14 @@
 
 import { RelaySession } from "./wtp.js";
 import { makeBodyDecoder } from "./body.js";
+import { createJar } from "./jar.js";
 
 const PREFIX = "/sw/";
 const params = new URL(self.location.href).searchParams;
 const RELAY = params.get("relay") ?? "ws://127.0.0.1:8081";
 const session = new RelaySession(RELAY, "/wtp.wasm");
 const encoder = new TextEncoder();
+const jar = createJar();
 
 const HOP_BY_HOP = new Set([
   "connection",
@@ -62,7 +64,8 @@ async function proxy(request, url) {
   try {
     const head = requestHead(request, target);
     await session.write(stream, encoder.encode(head));
-    const { status, statusText, headers, framing, first } = await readHead(session, stream);
+    const { status, statusText, headers, framing, cookies, first } = await readHead(session, stream);
+    jar.store(target.hostname, cookies);
     if (status === 204 || status === 304) {
       session.closeStream(stream);
       return new Response(null, { status, statusText });
@@ -79,7 +82,7 @@ async function proxy(request, url) {
 //   host, connection and the rest of hop-by-hop: rebuilt below or meaningless
 //   user-agent: the corpus tells traffic the worker carried from traffic that
 //     escaped to the origin by this exact value, so it stays ours
-//   cookie: the harness's cookies are not the target origin's (see the cookie jar)
+//   cookie: the jar supplies the target origin's; the harness's are never forwarded
 //   accept-encoding: there is no decompressor here, so ask for identity and pass
 //     the bytes through as they arrive
 const NOT_FORWARDED = new Set([...HOP_BY_HOP, "host", "user-agent", "cookie", "accept-encoding", "content-length"]);
@@ -91,6 +94,8 @@ function requestHead(request, target) {
     `User-Agent: wayfarer-browser/0.1`,
     `Connection: close`,
   ];
+  const cookie = jar.headerFor(target.hostname, target.pathname);
+  if (cookie) lines.push(`Cookie: ${cookie}`);
   for (const [name, value] of request.headers) {
     if (NOT_FORWARDED.has(name.toLowerCase())) continue;
     lines.push(`${name}: ${value}`);
@@ -140,6 +145,9 @@ function parseHead(text) {
   // Framing is read before hop-by-hop headers are dropped: transfer-encoding is
   // hop-by-hop on the wire but it is exactly what tells us how to read the body.
   const framing = { chunked: false, contentLength: null };
+  // Set-Cookie belongs to the target origin's jar, never to the Response: the
+  // browser would either ignore it or file it under the harness's origin.
+  const cookies = [];
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
@@ -147,12 +155,16 @@ function parseHead(text) {
     if (colon <= 0) continue;
     const name = line.slice(0, colon).trim().toLowerCase();
     const value = line.slice(colon + 1).trim();
+    if (name === "set-cookie") {
+      cookies.push(value);
+      continue;
+    }
     if (name === "transfer-encoding" && value.toLowerCase().includes("chunked")) framing.chunked = true;
     if (name === "content-length" && /^\d+$/.test(value)) framing.contentLength = Number(value);
     if (HOP_BY_HOP.has(name)) continue;
     headers.append(name, value);
   }
-  return { status, statusText, headers, framing };
+  return { status, statusText, headers, framing, cookies };
 }
 
 function streamBody(session, stream, framing, first) {

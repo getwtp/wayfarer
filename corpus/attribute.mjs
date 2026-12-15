@@ -13,11 +13,6 @@ const RULES = [
   },
   {
     owner: "sandbox",
-    why: "the worker has no cookie jar: Set-Cookie on a constructed response never lands",
-    when: (a) => a.check === "cookie-visible",
-  },
-  {
-    owner: "sandbox",
     why: "no Cookie header goes upstream, because the jar never saw one",
     when: (a) => a.check === "origin-header" && a.header === "cookie",
   },

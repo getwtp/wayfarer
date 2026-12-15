@@ -74,11 +74,15 @@ For each GET under `/sw/`:
 3. Read until `\r\n\r\n`. Parse the status line and headers. Framing
    (`transfer-encoding: chunked` / `content-length`) is noted **before**
    hop-by-hop headers are stripped for the `Response`.
-4. Stream the body through `body.js` (chunked decoded, fixed-length bounded,
+4. `Set-Cookie` never reaches the `Response`: it is filed into `jar.js` under the target
+   hostname, and the next request to that host carries it back as `Cookie`. The page
+   cannot see those cookies — it lives on the harness origin, and that separation is the
+   point.
+5. Stream the body through `body.js` (chunked decoded, fixed-length bounded,
    close-delimited passed through) into a `ReadableStream`, pulling from the
    session only when the browser asks, so backpressure reaches the wire as WTP
    window grants. A truncated body errors the stream rather than closing early.
-5. Close the stream once the response is complete.
+6. Close the stream once the response is complete.
 
 Do not send `FIN` immediately after the request: some origins (Cloudflare) treat
 a half-closed client as gone and drop the connection instead of answering.

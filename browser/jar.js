@@ -1,0 +1,114 @@
+// A cookie jar for the worker.
+//
+// The pages the worker serves live on the harness origin, so the browser's own
+// jar is the wrong one: a target origin's cookie must never look like a harness
+// cookie, and a harness cookie must never go upstream. This jar holds target
+// origins' cookies, keyed by hostname, and nothing else.
+//
+// Scope is deliberate: name, value, Path, Domain (same-site only), Max-Age or
+// Expires, and Secure. `HttpOnly` is recorded and ignored because there is no
+// page script on the target origin to hide a cookie from yet, and `SameSite` is
+// not modelled because every request here goes to the origin the page already
+// came from. `Secure` is recorded but not enforced: this build cannot speak TLS
+// to an origin, so requiring it would silently drop most real cookies. That
+// trade belongs to the cookie model, not to this module, and is named here
+// rather than hidden.
+
+const MAX_PER_HOST = 64;
+const MAX_BYTES = 8 * 1024;
+
+const keyOf = (cookie) => `${cookie.name}\u0000${cookie.path}`;
+
+function pathMatches(cookiePath, requestPath) {
+  if (cookiePath === "/") return true;
+  if (requestPath === cookiePath) return true;
+  const prefix = cookiePath.endsWith("/") ? cookiePath : `${cookiePath}/`;
+  return requestPath.startsWith(prefix);
+}
+
+export function createJar(now = () => Date.now()) {
+  const hosts = new Map();
+
+  function parse(header, host) {
+    const [pair, ...attrs] = header.split(";").map((part) => part.trim());
+    const at = pair.indexOf("=");
+    if (at <= 0) return null;
+    const cookie = {
+      name: pair.slice(0, at),
+      value: pair.slice(at + 1),
+      path: "/",
+      expires: null,
+      secure: false,
+    };
+    for (const attr of attrs) {
+      const split = attr.indexOf("=");
+      const name = (split < 0 ? attr : attr.slice(0, split)).toLowerCase();
+      const value = split < 0 ? "" : attr.slice(split + 1);
+      if (name === "path" && value.startsWith("/")) {
+        cookie.path = value;
+      } else if (name === "domain" && value) {
+        const domain = value.replace(/^\./, "").toLowerCase();
+        if (host !== domain && !host.endsWith(`.${domain}`)) return null;
+      } else if (name === "max-age" && /^-?\d+$/.test(value)) {
+        cookie.expires = now() + Number(value) * 1000;
+      } else if (name === "expires" && cookie.expires === null) {
+        const when = Date.parse(value);
+        if (!Number.isNaN(when)) cookie.expires = when;
+      } else if (name === "secure") {
+        cookie.secure = true;
+      }
+    }
+    return cookie;
+  }
+
+  function trim(jar) {
+    while (jar.size > MAX_PER_HOST) jar.delete(jar.keys().next().value);
+    let bytes = 0;
+    for (const cookie of jar.values()) bytes += cookie.name.length + cookie.value.length;
+    while (bytes > MAX_BYTES && jar.size > 0) {
+      const first = jar.keys().next().value;
+      const cookie = jar.get(first);
+      bytes -= cookie.name.length + cookie.value.length;
+      jar.delete(first);
+    }
+  }
+
+  return {
+    store(host, headers) {
+      if (!headers || headers.length === 0) return;
+      const jar = hosts.get(host) ?? new Map();
+      for (const header of headers) {
+        const cookie = parse(header, host.toLowerCase());
+        if (!cookie) continue;
+        const key = keyOf(cookie);
+        if (cookie.expires !== null && cookie.expires <= now()) {
+          jar.delete(key);
+          continue;
+        }
+        jar.set(key, cookie);
+      }
+      trim(jar);
+      hosts.set(host, jar);
+    },
+
+    headerFor(host, path) {
+      const jar = hosts.get(host);
+      if (!jar) return null;
+      const live = [];
+      for (const [key, cookie] of jar) {
+        if (cookie.expires !== null && cookie.expires <= now()) {
+          jar.delete(key);
+          continue;
+        }
+        if (pathMatches(cookie.path, path)) live.push(cookie);
+      }
+      if (live.length === 0) return null;
+      live.sort((a, b) => b.path.length - a.path.length);
+      return live.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
+    },
+
+    size(host) {
+      return hosts.get(host)?.size ?? 0;
+    },
+  };
+}

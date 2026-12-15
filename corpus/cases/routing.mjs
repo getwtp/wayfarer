@@ -94,16 +94,23 @@ export default [
   {
     id: "set-cookie-roundtrip",
     channels: ["cookies"],
-    settle: { fact: "whoami" },
+    settle: { fact: "second" },
     page: () => ({
       "/": page(
         "corpus cookies",
-        `<p data-wf="whoami">pending</p>
+        `<p data-wf="first">pending</p><p data-wf="second">pending</p>
          <script>
-           fetch("whoami").then((r) => r.text()).then((body) => {
-             document.querySelector('[data-wf="whoami"]').textContent = body.trim();
-             window.__wf = { whoami: body.trim() };
-           });
+           // Two requests in order: the first is what sets the cookie, the second
+           // is the only proof the jar handed it back. The page cannot see the
+           // target origin's cookies itself — it lives on the harness origin, and
+           // that separation is the point.
+           (async () => {
+             const first = (await (await fetch("whoami")).text()).trim();
+             const second = (await (await fetch("whoami")).text()).trim();
+             document.querySelector('[data-wf="first"]').textContent = first;
+             document.querySelector('[data-wf="second"]').textContent = second;
+             window.__wf = { first, second };
+           })();
          </script>`,
       ),
       "/whoami": (req, res) => {
@@ -116,18 +123,9 @@ export default [
       },
     }),
     assertions: [
-      {
-        check: "cookie-visible",
-        name: "sid",
-        known: { owner: "sandbox", why: "Set-Cookie on a response the worker constructs never reaches the jar" },
-      },
-      {
-        check: "origin-header",
-        path: "/whoami",
-        header: "cookie",
-        matches: "sid=abc",
-        known: { owner: "sandbox", why: "nothing to send upstream: the jar never saw the cookie" },
-      },
+      { check: "element-text", key: "first", value: "no-cookie" },
+      { check: "element-text", key: "second", value: "sid=abc" },
+      { check: "origin-header", path: "/whoami", header: "cookie", matches: "sid=abc" },
     ],
   },
 ];
