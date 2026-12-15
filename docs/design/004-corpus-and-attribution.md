@@ -1,7 +1,7 @@
 # 004 — Corpus and attribution
 
-Status: tier 1 landed — ten cases, 29 checks, no known gaps, three engines; recorded replay
-(issue 7) and the live tier proposed. 2026-12-15.
+Status: tier 1 landed — ten cases, 29 checks, no known gaps, three engines. Tier 2, the live corpus in
+the browser, is unblocked as of v1.1.0 and not built. 2026-12-15.
 Details [v2-plan](../v2-plan.md) §B1.
 
 B1 exists because v2 names a rewriter, a sandbox and a channel checklist with no evidence about
@@ -30,23 +30,22 @@ never required for merge.
 `corpus/origins.json` holds the slots: fifty-one origins, every channel covered at least three times,
 each with the channel it is there to prove and an empty `observed` list to be filled by a run.
 
-One constraint decides how it runs. The service worker refuses any target that is not `http://`, because
-TLS is not linked into the browser build, and every real origin is `https://`. So the live tier is
-measured through the Rust `wayfarer fetch` client, which has TLS and HTTP/1.1, and its assertions are
-over bytes, statuses and timings rather than the DOM. Real origins inside the browser are a B4
-milestone, not a corpus feature: until the worker can do TLS, DOM assertions belong to tier 1, where
-we own the pages.
+The constraint that used to decide how it runs is gone. Until v1.1.0 the service worker refused any
+target that was not `http://`, because TLS was not linked into the browser build, so the live tier had
+to be measured through the Rust `wayfarer fetch` client — bytes, statuses and timings rather than the
+DOM. `wtls` now does TLS 1.3 inside the worker, so a real `https://` origin can be loaded and
+asserted on in the browser, which is the shape this tier was always for. The Rust client stays as the
+path for a channel the browser cannot express, not as the only way to see a real origin.
 
 Keeping them apart matters. Mixed together they produce a suite that goes red for reasons nobody
 in the repository can fix, and that suite gets ignored within a month.
 
-**Recorded replay (issue 7, not built).** The other way to get real page shape into a browser:
-capture each origin's responses once into fixtures under `corpus/recorded/`, replay them over plain
-HTTP through a local mirror, and the harness, the worker and the DOM checks run unchanged against a
-snapshot. It buys absolute URLs, CSP headers and script order without WASM TLS, and it is not a
-substitute for a live run: the report labels a recorded result as recorded and every fixture carries
-its capture date, so a snapshot is never read as a nightly. Until the worker can do TLS, the browser
-tier is synthetic or recorded; only the Rust client sees a live origin.
+**Recorded replay (dropped).** The plan was to capture each origin's responses into fixtures under
+`corpus/recorded/` and replay them through a local mirror, because the browser could not reach a real
+origin at all. That was a workaround for missing TLS, and TLS arrived in v1.1.0, so the workaround is
+not worth building: a snapshot still cannot answer the only question tier 2 exists for — does the
+outside world work *today*. If a frozen snapshot is ever wanted for reproducibility, it is a new note,
+not this one.
 
 ## The corpus
 
