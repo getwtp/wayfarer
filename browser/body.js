@@ -171,7 +171,7 @@ export function bodyType(headers) {
 // Buffers a body up to BODY_CAP so the pass sees whole attributes. Past the cap it
 // stops and hands the decoder back, so the caller can stream exactly what was
 // read plus everything still on the wire.
-export async function readBody(session, stream, framing, first) {
+export async function readBody(channel, framing, first) {
   const decoder = decoderFor(framing);
   const queue = [];
   let done = false;
@@ -187,7 +187,7 @@ export async function readBody(session, stream, framing, first) {
   };
   if (first.length > 0) push(first);
   while (!done && total <= BODY_CAP) {
-    const bytes = await session.read(stream);
+    const bytes = await channel.read();
     if (bytes.length === 0) {
       decoder.end();
       done = true;

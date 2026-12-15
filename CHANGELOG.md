@@ -33,10 +33,28 @@ All notable changes to Wayfarer are documented here. The format follows
   as sent. Unit-tested in `browser/rewrite.test.mjs`; `redirect-root-absolute` is a corpus guard
   now, on all three engines.
 
+- **TLS in the service worker** — `wtls` compiles to `wtls.wasm` and the worker drives
+  it through a `wts_*` ABI in the translator's shape: allocate a buffer, take ciphertext, feed
+  ciphertext, read plaintext, never a socket or a clock of its own; randomness and time are the
+  host's two imports. `browser/channel.js` gives the worker one shape for both schemes — a plain
+  channel over a WTP stream, and a secure one that wraps it — so an `https://` page takes the same
+  path as an `http://` one. `node browser/test.mjs` loads a real `https://example.com/` in headless
+  Chrome.
+
 ### Changed
 
 - The corpus reports **ten cases, 29 checks, no known gaps** on Chromium, Firefox and WebKit.
   `root-absolute-url` is a guard now, and `stylesheet-root-absolute-url` is new.
+
+### Fixed
+
+- **A chain that ends at a root the store ships** — `webpki-roots` ships the *contents* of a name
+  and of a subjectPublicKeyInfo, without their SEQUENCE headers, so the exact comparison against a
+  certificate could never match and every real chain failed with "no trusted root for this chain",
+  `example.com` included. Anchors are whole DER values now, in both constructors.
+- **A polite close is not a failure** — an alert's level byte was read as its description, so the
+  warning-level `close_notify` a server sends when it is finished failed the session instead of
+  ending it.
 
 ## [1.0.0] - 2026-12-15
 

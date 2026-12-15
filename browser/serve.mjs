@@ -14,6 +14,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const WASM = path.join(ROOT, "translator", "target", "wasm32-unknown-unknown", "release", "wtp.wasm");
 const REWRITER = path.join(ROOT, "rewriter", "target", "wasm32-unknown-unknown", "release", "rewriter.wasm");
+const WTLS = path.join(ROOT, "wtls", "target", "wasm32-unknown-unknown", "release", "wtls.wasm");
 
 const FILES = {
   "/": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8" },
@@ -25,6 +26,9 @@ const FILES = {
   "/rewrite.js": { file: path.join(HERE, "rewrite.js"), type: "text/javascript; charset=utf-8" },
   "/wtp.wasm": { file: WASM, type: "application/wasm" },
   "/rewriter.wasm": { file: REWRITER, type: "application/wasm" },
+  "/wtls.wasm": { file: WTLS, type: "application/wasm" },
+  "/tls.js": { file: path.join(HERE, "tls.js"), type: "text/javascript; charset=utf-8" },
+  "/channel.js": { file: path.join(HERE, "channel.js"), type: "text/javascript; charset=utf-8" },
 };
 
 export function startServer(port = 0) {
