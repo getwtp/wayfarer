@@ -3,8 +3,8 @@
 The most advanced web proxy on Earth.
 
 ```sh
-cd translator && cargo test          # 28 tests: the protocol
-cd relay && npm install && npm test  # 24 tests: the relay
+cd translator && cargo test          # 29 tests: the protocol
+cd relay && npm install && npm test  # 26 tests: the relay
 cd relay && npm run test:all         # builds the WASM and runs everything end to end
 cd client && cargo test              # 10 tests: TLS and HTTP through a real relay
 node c/build.mjs && node c/test.mjs  # 6 checks: the C client in WASM, incl. a real page

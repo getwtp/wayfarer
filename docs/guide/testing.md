@@ -3,9 +3,9 @@
 Two suites, one shared source of truth. Both must be green before any commit.
 
 ```sh
-cd translator && cargo test        # 28 tests: 21 core, 3 fuzz, 4 vectors
+cd translator && cargo test        # 29 tests: 22 core, 3 fuzz, 4 vectors
 cd translator && cargo clippy --all-targets
-cd relay && npm test               # 24 tests: 7 codec, 14 relay, 3 shared vectors
+cd relay && npm test               # 26 tests: 7 codec, 16 relay, 3 shared vectors
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
 node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
@@ -40,7 +40,7 @@ cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 | Credit | writes bounded by peer window, resume on `WINDOW`, connection window, `max_frame` splitting |
 | Receive | read grants credit at half consumed, peer exceeding the window is an error, partial frames buffered |
 | Lifecycle | FIN gives EOF, RESET is reported and blocks writes, write after FIN refused |
-| Control | PING answered with PONG, ERROR sets the connection error, unknown frames ignored |
+| Control | PING answered with PONG, ERROR sets the connection error, GOAWAY sets it, resets streams past `last_stream` and refuses new ones, unknown frames ignored |
 | Resolution | RESOLVE/RESOLVED round trip |
 
 `translator/tests/vectors.rs` covers varints, invalid varints, frames, and coalescing against the JSON.
@@ -62,6 +62,7 @@ cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 - a paused origin resumes once its queue drains
 - a stalled stream does not slow the others: an origin that accepts and never reads drives one stream to its queue cap and zero credit, and twenty round trips on a sibling stream in the same session still finish in well under a second
 - a session byte quota ends the session with `THROTTLED`
+- an idle session is ended with `GOAWAY` and `THROTTLED`, the carrier closes, and a peer `GOAWAY` is answered with `GOAWAY`
 
 ## The C client
 

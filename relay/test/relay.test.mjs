@@ -350,6 +350,29 @@ test("a stalled stream does not slow the others", async () => {
   h.server.close();
 });
 
+test("an idle session is ended with GOAWAY and THROTTLED", async () => {
+  const h = await harness({ idleTimeoutMs: 150 });
+  const client = await TestClient.connect(h.port);
+  const frame = await client.next((f) => f.type === P.T.GOAWAY, 3000);
+  const goaway = P.decodeGoaway(frame.payload);
+  assert.equal(frame.stream, 0);
+  assert.equal(goaway.code, P.CODE.THROTTLED);
+  assert.equal(goaway.reason, "idle timeout");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(client.closed, "the relay closes the carrier after GOAWAY");
+  h.server.close();
+});
+
+test("a GOAWAY from the client closes the session with GOAWAY", async () => {
+  const h = await harness();
+  const client = await TestClient.connect(h.port);
+  client.send(P.goawayFrame(0, P.CODE.THROTTLED, "bye"));
+  const frame = await client.next((f) => f.type === P.T.GOAWAY, 3000);
+  const goaway = P.decodeGoaway(frame.payload);
+  assert.equal(goaway.code, P.CODE.PROTOCOL_VIOLATION);
+  h.server.close();
+});
+
 test("a session byte quota ends the session with THROTTLED", async () => {
   const echo = await echoServer();
   const h = await harness({ sessionByteLimit: 1024 });

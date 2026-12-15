@@ -35,12 +35,12 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 ## Commands
 
 ```sh
-# Rust core (28 tests: 21 core, 3 fuzz, 4 vectors)
+# Rust core (29 tests: 22 core, 3 fuzz, 4 vectors)
 cd translator && cargo test
 cd translator && cargo clippy --all-targets   # must be clean; clippy::all is denied
 cd translator && cargo fmt
 
-# Relay (24 tests)
+# Relay (26 tests)
 cd relay && npm install && npm test
 
 # C client: clang -> WASM, then fetch local + a real page through the relay
