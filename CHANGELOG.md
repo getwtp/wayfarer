@@ -8,16 +8,12 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
-- **Prefix mapping for redirects** — the service worker rewrites a `Location` or `Refresh` value
-  that points at the target origin back inside `/sw/`, so a root-absolute redirect reaches the
-  origin instead of the harness's 404. Response bodies are untouched and a cross-origin URL is left
-  as sent. Unit-tested in `browser/rewrite.test.mjs`; `redirect-root-absolute` is a corpus guard
-  now, on all three engines.
-
-## [Unreleased]
-
-### Added
-
+- **wtls/** — a TLS 1.3 client written from scratch over RustCrypto primitives (SHA-256,
+  HKDF, AES-128-GCM, ChaCha20-Poly1305, X25519, ECDSA/RSA-PSS/Ed25519 verification),
+  because `rustls` with `ring` does not compile for `wasm32-unknown-unknown`. Handshake, key
+  schedule, record layer and application data both ways; 15 tests, six of them a full handshake
+  against a real `rustls` server in the test process, including records split into single
+  bytes. No C toolchain and no JavaScript glue. Not yet wired into the service worker.
 - **Rewriter (`rewriter/`)** — a Rust crate compiled to WASM that maps the URLs in a response body
   back inside `/sw/`: `href`, `src`, `srcset`, `action`, `poster`, `formaction`, and CSS `url()` in a
   `style` attribute, a `<style>` block or a CSS response body. A mapping pass, not a DOM: a relative
@@ -26,6 +22,11 @@ All notable changes to Wayfarer are documented here. The format follows
 - **Body rewriting in the service worker** — `text/html` and `text/css` responses are buffered up to
   2 MiB, rewritten, and served with a corrected `content-length`; past the cap the response streams
   unrewritten rather than growing memory.
+- **Prefix mapping for redirects** — the service worker rewrites a `Location` or `Refresh` value
+  that points at the target origin back inside `/sw/`, so a root-absolute redirect reaches the
+  origin instead of the harness's 404. Response bodies are untouched and a cross-origin URL is left
+  as sent. Unit-tested in `browser/rewrite.test.mjs`; `redirect-root-absolute` is a corpus guard
+  now, on all three engines.
 
 ### Changed
 
