@@ -161,6 +161,7 @@ jobs:
           workspaces: translator
       - run: npm ci --prefix relay
       - run: npm run build:wasm --prefix relay
+      - run: node browser/size.mjs
       - run: node --test browser/jar.test.mjs browser/rewrite.test.mjs
       - run: node browser/test.mjs
 
