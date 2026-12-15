@@ -16,6 +16,7 @@ How to work with Wayfarer, from the outside in.
 Reference material:
 
 - [Protocol draft](../protocol/draft-01.md) — the wire format, normative.
+- [v2 plan](../v2-plan.md) — the next transport and product release.
 - [Translator API](../design/002-translator-api.md) — the Rust surface in detail.
 - [Stack design](../design/000-stack.md) — where this fits in a whole proxy.
 - [v1 scope](../v1-scope.md) — what we are and are not building yet.

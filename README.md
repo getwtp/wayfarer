@@ -124,6 +124,8 @@ manual run.
 - [How it works](docs/guide/how-it-works.md) — the whole picture in one page.
 - [Protocol draft 01](docs/protocol/draft-01.md) — frames, flow control, errors, and the
   POSIX socket mapping.
+- [v2 plan](docs/v2-plan.md) — WebTransport, UDP and datagrams, resumption, multipath,
+  priorities, the Rust relay, and the proxy stack that sits on top.
 - [Using the crate](docs/guide/using-the-crate.md) — writing something on top of `wtp`.
 - [Writing a relay](docs/guide/writing-a-relay.md) — implementing the other end, in any language.
 - [The C ABI](docs/guide/c-client.md) — programs compiled to WASM on the wire.
