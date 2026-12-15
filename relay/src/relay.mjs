@@ -219,7 +219,7 @@ export function createRelay({
         socket: null,
         pending: [],
         sendWindow: this.client.initStreamWindow,
-        recvGranted: initStreamWindow,
+        recvWindow: initStreamWindow,
         recvConsumed: 0,
         sendConsumed: 0,
         connected: false,
@@ -289,9 +289,10 @@ export function createRelay({
       if (stream.finReceived) throw new ProtocolError("DATA after FIN");
 
       const len = f.payload.length;
-      if (len > stream.recvGranted - stream.recvConsumed) {
+      if (len > stream.recvWindow) {
         return this.fail(CODE.FLOW_CONTROL_ERROR, "stream window exceeded");
       }
+      stream.recvWindow -= len;
       stream.recvConsumed += len;
       this.sessionRecvConsumed += len;
 
@@ -299,8 +300,10 @@ export function createRelay({
         const ok = stream.socket.write(f.payload);
         if (!ok) {
           stream.backpressured = true;
+          log("backpressure", { id: stream.id, consumed: stream.recvConsumed });
           stream.socket.once("drain", () => {
             stream.backpressured = false;
+            log("drain", { id: stream.id });
             this.grant(stream);
           });
         }
@@ -314,10 +317,14 @@ export function createRelay({
 
     grant(stream) {
       if (stream.backpressured) return;
-      const half = stream.recvGranted / 2;
+      // Half of what is *left*, never half of everything ever granted: a
+      // cumulative threshold outgrows what the peer can hold and deadlocks both
+      // ends. See docs/guide/testing.md.
+      const half = Math.max(1, Math.floor(stream.recvWindow / 2));
       if (stream.recvConsumed >= half) {
+        log("grant", { id: stream.id, inc: stream.recvConsumed });
         this.send(windowFrame(stream.id, stream.recvConsumed));
-        stream.recvGranted += stream.recvConsumed;
+        stream.recvWindow += stream.recvConsumed;
         stream.recvConsumed = 0;
       }
     }

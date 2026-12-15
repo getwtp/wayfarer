@@ -40,11 +40,14 @@ cd translator && cargo fmt
 # Relay (16 tests)
 cd relay && npm install && npm test
 
+# Everything, including the end-to-end run: real WASM core -> real relay -> real TCP
+cd relay && npm run test:all
+
 # Everything, from the repo root
 cd translator && cargo test && cd ../relay && npm test
 ```
 
-Both suites must be green before any commit. There is no CI yet; treat these commands as CI.
+All three must be green before any commit. There is no CI yet; treat these commands as CI. Run `npm run test:all` after touching anything in flow control, window arithmetic, or the handshake: the bugs that matter there only show up past one window's worth of data.
 
 ## Rules
 

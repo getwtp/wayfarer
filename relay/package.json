@@ -5,7 +5,10 @@
   "version": "0.1.0",
   "scripts": {
     "start": "node src/relay.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "build:wasm": "cargo build --release --target wasm32-unknown-unknown --manifest-path ../translator/Cargo.toml",
+    "test:integration": "node test/integration.mjs",
+    "test:all": "npm run build:wasm && npm test && npm run test:integration"
   },
   "dependencies": {
     "ws": "^8.18.0"

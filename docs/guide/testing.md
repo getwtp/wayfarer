@@ -3,9 +3,10 @@
 Two suites, one shared source of truth. Both must be green before any commit.
 
 ```sh
-cd translator && cargo test        # 22 tests: 18 core, 4 vectors
+cd translator && cargo test        # 23 tests: 19 core, 4 vectors
 cd translator && cargo clippy --all-targets
 cd relay && npm test               # 16 tests: 13 relay/protocol, 3 vectors
+cd relay && npm run test:all       # builds the WASM and runs everything, including integration
 ```
 
 ## The shared vectors
@@ -53,6 +54,26 @@ cd relay && npm test               # 16 tests: 13 relay/protocol, 3 vectors
 - Test the error path as often as the happy path. Every protocol bug we have hit so far was an error path.
 - Prefer the smallest fixture that exercises the rule. Two frames beat a whole session.
 
-## The gap in M1
+## Integration: all three components at once
 
-The Rust core is tested against a fake peer, not against the actual Node relay, because that needs a WebSocket client in Rust. The `wasm-bindgen` JS face closes it: JS owns the socket, WASM owns the protocol, and the two run against the real relay. Until then, "the two implementations agree" rests on the vectors alone — which is stronger than nothing and weaker than an integration test.
+```sh
+cd relay && npm run test:all
+```
+
+`relay/test/integration.mjs` loads the real `wtp.wasm` built from `translator/`, drives it through the `waf_*` C ABI, and talks the real protocol over a real WebSocket to the real relay, which dials a real TCP server. Nothing is mocked, and there is no WebSocket client in Rust: JS owns the socket, WASM owns the protocol.
+
+| Test | Proves |
+|---|---|
+| 100 KB echo, byte-identical | the whole path preserves bytes exactly |
+| same stream reused | credit refills and a stream survives successive transfers |
+| plain HTTP GET | real request/response semantics through the stack, including `FIN` |
+| 32 streams at once | multiplexing and per-stream isolation |
+| 4 MB round trip (~90 MB/s) | sustained throughput, not just correctness |
+
+Two things this test caught that the unit tests could not:
+
+**A flow-control deadlock.** The window top-up threshold was half of everything *ever granted*, so as credit accumulated the threshold climbed past what the peer could hold and both ends waited forever — the sender for credit, the receiver for data. It only appeared after about 768 KB. The threshold is now half of the *remaining* window, in both implementations, and `window_credits_are_not_lost_over_a_long_transfer` is the regression test.
+
+**A lost handshake.** The relay sends its preface and `HELLO` the instant the socket opens. A listener attached after `open` drops them and the handshake hangs with no error. The driver buffers first and replays.
+
+Write and read concurrently in any test bigger than the window. A peer that writes a whole buffer before reading anything stalls at its own window, exactly as TCP would — that is flow control working, not a bug.
