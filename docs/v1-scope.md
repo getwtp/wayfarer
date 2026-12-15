@@ -47,5 +47,6 @@ If a change is proposed mid-build, the question is one question: **is this v1?**
 |---|---|---|
 | protobuf / IDL for control frames | v2 at the earliest | data path must stay raw bytes; TLV already covers schema growth |
 | QUIC carrier, real datagrams | v2 | reserved in the frame table |
+| Rust production relay | after v1 | Node stays the reference; a Rust relay can reuse the `wtp` crate, so there is still one implementation per language. Faster per core and far less memory per Gbps (see stack doc §9). |
 | remote browser / auth transplant | v3, maybe never | cost is 100–1000× a relay session |
 | site quirk table | after v1 product | supply-chain surface, needs governance |
