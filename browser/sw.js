@@ -3,14 +3,15 @@
 // It owns the network. A request under /sw/<absolute target url> is decoded
 // back to a target, carried over a WTP stream through the relay, and answered
 // with the origin's response, streamed. Nothing here sees a page: no HTML is
-// rewritten, no origin URL is touched. A page whose subresources are relative
-// works as-is because relative URLs resolve inside /sw/, straight back here.
+// rewritten, and the only URLs touched are the Location and Refresh values that
+// point back at the target origin (see rewrite.js). A page whose subresources
+// are relative works as-is: relative URLs resolve inside /sw/, straight back here.
 
 import { RelaySession } from "./wtp.js";
 import { makeBodyDecoder } from "./body.js";
 import { createJar } from "./jar.js";
+import { PREFIX, mapUrl, mapRefresh } from "./rewrite.js";
 
-const PREFIX = "/sw/";
 const params = new URL(self.location.href).searchParams;
 const RELAY = params.get("relay") ?? "ws://127.0.0.1:8081";
 const session = new RelaySession(RELAY, "/wtp.wasm");
@@ -64,7 +65,7 @@ async function proxy(request, url) {
   try {
     const head = requestHead(request, target);
     await session.write(stream, encoder.encode(head));
-    const { status, statusText, headers, framing, cookies, first } = await readHead(session, stream);
+    const { status, statusText, headers, framing, cookies, first } = await readHead(session, stream, target);
     jar.store(target.hostname, cookies);
     if (status === 204 || status === 304) {
       session.closeStream(stream);
@@ -120,7 +121,7 @@ function concat(a, b) {
   return out;
 }
 
-async function readHead(session, stream) {
+async function readHead(session, stream, target) {
   let buf = new Uint8Array(0);
   for (;;) {
     const chunk = await session.read(stream);
@@ -129,13 +130,13 @@ async function readHead(session, stream) {
     const at = findHeadEnd(buf);
     if (at >= 0) {
       const text = new TextDecoder("latin1").decode(buf.subarray(0, at));
-      return { ...parseHead(text), first: buf.subarray(at + 4) };
+      return { ...parseHead(text, target), first: buf.subarray(at + 4) };
     }
     if (buf.length > 65_536) throw new Error("response headers too large");
   }
 }
 
-function parseHead(text) {
+function parseHead(text, target) {
   const lines = text.split("\r\n");
   const m = /^HTTP\/1\.[01] (\d{3})(?: (.*))?$/.exec(lines[0]);
   if (!m) throw new Error("bad status line");
@@ -164,6 +165,14 @@ function parseHead(text) {
     if (HOP_BY_HOP.has(name)) continue;
     headers.append(name, value);
   }
+  // A redirect is resolved by the browser against this harness origin, so a
+  // root-absolute Location leaves /sw/ and lands on our own 404. Map URLs that
+  // point at the target back inside the prefix; everything else stays as sent.
+  const location = headers.get("location");
+  if (location !== null) headers.set("location", mapUrl(location, target));
+  const refresh = headers.get("refresh");
+  if (refresh !== null) headers.set("refresh", mapRefresh(refresh, target));
+
   return { status, statusText, headers, framing, cookies };
 }
 

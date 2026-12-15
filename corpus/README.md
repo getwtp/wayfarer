@@ -37,16 +37,19 @@ and the browser console. A verdict is reproducible from that file alone.
 
 ## What it reports today
 
-Eight cases, 26 checks: 24 pass, 2 known gaps, both `routing`.
+Nine cases, 27 checks: 26 pass, one known gap — the same result on Chromium, Firefox and WebKit.
 
 - **`root-absolute-url`** — a `http://host/path` subresource leaves the worker prefix entirely and
   lands on the harness 404. Relative URLs stay inside it.
-- **`redirect-root-absolute`** — a `Location: /b` does the same thing.
 
-Those two are the rewriter's requirements list, in the order the corpus found them, which is exactly
-what this suite is for. Two former gaps are guards now: `Range` comes back as a real 206 because the
-worker forwards the page's request headers, and the cookie round trip works because the worker keeps
-its own jar for target origins (`browser/jar.js`, unit-tested in `browser/jar.test.mjs`).
+That case is the attribute half of the rewriter's requirements list, in the order the corpus found
+it, which is exactly what this suite is for. Three former gaps are guards now: `Range` comes back as
+a real 206 because the worker forwards the page's request headers, the cookie round trip works
+because the worker keeps its own jar for target origins (`browser/jar.js`, unit-tested in
+`browser/jar.test.mjs`), and `redirect-root-absolute` passes because the worker maps a `Location` or
+`Refresh` that points at the target back inside the prefix (`browser/rewrite.js`, unit-tested in
+`browser/rewrite.test.mjs`). The response body is still the origin's; only those two headers are
+mapped, and a URL that leaves the target is left exactly as sent.
 
 ## Adding a case
 

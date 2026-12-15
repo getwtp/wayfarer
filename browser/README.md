@@ -12,6 +12,7 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `wtp.js` | The browser's JS face over `wtp.wasm`: one WebSocket to the relay, one WTP client, one stream per request. Knows no frames — only `waf_*`. |
 | `body.js` | Incremental body decoders: fixed length, chunked, close-delimited. |
 | `jar.js` | Target origins' cookies: `Set-Cookie` is filed here instead of on the `Response`, and matched back onto upstream requests. |
+| `rewrite.js` | Prefix mapping: a `Location` or `Refresh` that points at the target origin is expressed back inside `/sw/`. Nothing else is read, and a URL that leaves the target is left as sent. |
 | `index.html` | The harness: registers the worker and points an iframe at `/sw/<target>`. |
 | `serve.mjs` | Static server for the harness, the worker and `wtp.wasm` on `http://127.0.0.1` (loopback is a secure context, so service workers are allowed without TLS). |
 | `test.mjs` | Headless Chrome (or Edge) over CDP, no dependencies. |
@@ -40,10 +41,16 @@ in the worker. That is enough for a page whose subresources are relative —
 HTML arrives through us) and the test origin page (CSS, image and a script
 `fetch("api")`, all relative and all through us).
 
-What escapes without rewriting: **cross-origin or root-absolute** URLs
-(`/s.js`, `https://cdn.example.com/…`) resolve against the harness origin, not
+What still escapes: **root-absolute or absolute URLs in a response body** —
+`<img src="/logo.png">`, `url(/bg.png)` — resolve against the harness origin, not
 the target, so they never carry a target URL for the worker to decode. That is
 the boundary where a rewriter and a client sandbox (Scramjet's layers) start.
+
+Response headers are the exception, because a redirect the browser cannot
+resolve leaves the prefix entirely: a `Location` or `Refresh` value that points
+at the target (root-absolute, or absolute on the same origin) is mapped back to
+`/sw/<target url>` in `rewrite.js`. A cross-origin one is left as the origin sent
+it, so traffic that was going direct still goes direct.
 
 ## Limits in v1
 
