@@ -66,6 +66,7 @@ cd wtls && cargo test && cargo clippy --all-targets && cargo fmt
 
 # Browser path: headless Chrome loads a page through the service worker (needs Chrome or Edge)
 node browser/test.mjs
+node browser/size.mjs    # the TLS wasm against its 640 KiB budget
 node --test browser/jar.test.mjs browser/rewrite.test.mjs
 
 # Corpus: every channel through the service worker, in Chromium, Firefox and WebKit

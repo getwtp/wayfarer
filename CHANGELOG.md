@@ -43,6 +43,11 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Changed
 
+- **A size budget for `wtls.wasm`** — a release profile built for a tab rather than a benchmark
+  (`opt-level = "z"`, fat LTO, one codegen unit, abort panics, stripped) takes the wasm from
+  879,928 bytes to 610,803, and `node browser/size.mjs` fails the browser job past 640 KiB so growth
+  is a decision rather than a drift. The Mozilla store is 52 KiB of what is left; the rest is the
+  verifiers.
 - The corpus reports **ten cases, 29 checks, no known gaps** on Chromium, Firefox and WebKit.
   `root-absolute-url` is a guard now, and `stylesheet-root-absolute-url` is new.
 
