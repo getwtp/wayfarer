@@ -1,12 +1,20 @@
 // Everything that decides whether a request stays inside the worker prefix:
-// root-absolute URLs, redirects and cookies. These are the failures the
-// rewriter exists to fix, so the baseline records them instead of hiding them.
+// root-absolute URLs, redirects and cookies. Root-absolute URLs and a redirect
+// were the rewriter's first two requirements; both are mapped now, so these
+// cases guard the pass instead of recording it.
 
 import { page, text } from "../fixtures.mjs";
 
+// A real 1x1 PNG: an image check on a body the browser cannot decode proves
+// nothing about routing.
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 const png = (req, res) => {
-  res.writeHead(200, { "content-type": "image/png", "content-length": 1 });
-  res.end(Buffer.from([0]));
+  res.writeHead(200, { "content-type": "image/png", "content-length": PIXEL.length });
+  res.end(PIXEL);
 };
 
 export default [
@@ -25,11 +33,44 @@ export default [
     }),
     assertions: [
       { check: "origin-saw", path: "/rel.png", via: "worker" },
-      { check: "origin-saw", path: "/abs.png", via: "direct" },
-      {
-        check: "images-loaded",
-        known: { owner: "routing", why: "the absolute URL left the worker prefix and 404ed at the harness" },
-      },
+      { check: "origin-saw", path: "/abs.png", via: "worker" },
+      { check: "images-loaded" },
+    ],
+  },
+
+  {
+    id: "stylesheet-root-absolute-url",
+    channels: ["documents"],
+    settle: { fact: "url" },
+    page: () => ({
+      "/": page(
+        "corpus stylesheet root-absolute",
+        `<p data-wf="url">pending</p>
+         <script>
+           fetch("style.css")
+             .then((r) => r.text())
+             .then((css) => {
+               const at = css.indexOf("url(") + 4;
+               const url = css.slice(at, css.indexOf(")", at));
+               document.querySelector('[data-wf="url"]').textContent = url;
+               window.__wf = { url };
+             });
+         </script>`,
+        `<link rel="stylesheet" href="style.css">`,
+      ),
+      // A CSS body is its own pass: a url() there escapes the prefix the way
+      // an attribute does. The page reports the url() it was served, which is
+      // the mapping itself; whether the engine then fetches the image is the
+      // engine's business, so this case does not depend on it.
+      "/style.css": text(
+        "text/css",
+        "body { background-color: rgb(4, 5, 6); background-image: url(/bg.png); }",
+      ),
+      "/bg.png": png,
+    }),
+    assertions: [
+      { check: "background-color", value: "rgb(4, 5, 6)" },
+      { check: "element-matches", key: "url", pattern: "^/sw/http://127[.]0[.]0[.]1:" },
     ],
   },
 

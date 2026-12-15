@@ -1,7 +1,7 @@
 # 004 — Corpus and attribution
 
-Status: tier 1 landed — nine cases, 27 checks, three engines; recorded replay (issue 7) and the
-live tier proposed. 2026-12-15.
+Status: tier 1 landed — ten cases, 29 checks, no known gaps, three engines; recorded replay
+(issue 7) and the live tier proposed. 2026-12-15.
 Details [v2-plan](../v2-plan.md) §B1.
 
 B1 exists because v2 names a rewriter, a sandbox and a channel checklist with no evidence about

@@ -14,6 +14,24 @@ All notable changes to Wayfarer are documented here. The format follows
   as sent. Unit-tested in `browser/rewrite.test.mjs`; `redirect-root-absolute` is a corpus guard
   now, on all three engines.
 
+## [Unreleased]
+
+### Added
+
+- **Rewriter (`rewriter/`)** — a Rust crate compiled to WASM that maps the URLs in a response body
+  back inside `/sw/`: `href`, `src`, `srcset`, `action`, `poster`, `formaction`, and CSS `url()` in a
+  `style` attribute, a `<style>` block or a CSS response body. A mapping pass, not a DOM: a relative
+  URL, a cross-origin URL and a non-network URL are left exactly as the origin sent them, and a
+  `<script>` body is never read. 26 grammar cases in `rewriter/tests/grammar.rs`.
+- **Body rewriting in the service worker** — `text/html` and `text/css` responses are buffered up to
+  2 MiB, rewritten, and served with a corrected `content-length`; past the cap the response streams
+  unrewritten rather than growing memory.
+
+### Changed
+
+- The corpus reports **ten cases, 29 checks, no known gaps** on Chromium, Firefox and WebKit.
+  `root-absolute-url` is a guard now, and `stylesheet-root-absolute-url` is new.
+
 ## [1.0.0] - 2026-12-15
 
 First stable release. Every gate in the frozen [v1 scope](docs/v1-scope.md) is met and

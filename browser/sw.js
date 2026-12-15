@@ -2,15 +2,16 @@
 //
 // It owns the network. A request under /sw/<absolute target url> is decoded
 // back to a target, carried over a WTP stream through the relay, and answered
-// with the origin's response, streamed. Nothing here sees a page: no HTML is
-// rewritten, and the only URLs touched are the Location and Refresh values that
-// point back at the target origin (see rewrite.js). A page whose subresources
-// are relative works as-is: relative URLs resolve inside /sw/, straight back here.
+// with the origin's response, streamed. Nothing in this file reads a page: the
+// URLs that point at the target are mapped instead of copied — Location and
+// Refresh here, and a body by the rewriter crate, which rewrite.js calls. A page
+// whose subresources are relative works as-is: relative URLs resolve inside
+// /sw/, straight back here.
 
 import { RelaySession } from "./wtp.js";
-import { makeBodyDecoder } from "./body.js";
+import { decoderFor, bodyType, readBody, concatAll } from "./body.js";
 import { createJar } from "./jar.js";
-import { PREFIX, mapUrl, mapRefresh } from "./rewrite.js";
+import { PREFIX, mapUrl, mapRefresh, mapBody } from "./rewrite.js";
 
 const params = new URL(self.location.href).searchParams;
 const RELAY = params.get("relay") ?? "ws://127.0.0.1:8081";
@@ -70,6 +71,28 @@ async function proxy(request, url) {
     if (status === 204 || status === 304) {
       session.closeStream(stream);
       return new Response(null, { status, statusText });
+    }
+    const type = status === 200 ? bodyType(headers) : null;
+    if (type) {
+      const body = await readBody(session, stream, framing, first);
+      if (body.done) {
+        // A pass that cannot run — an unbuilt rewriter.wasm, or output past the
+        // room reserved — serves the origin's bytes instead of failing the page.
+        const mapped = await mapBody(type, concatAll(body.queue), target).catch(() => null);
+        if (mapped) {
+          // The bytes are ours now, so the origin's validators no longer
+          // describe them.
+          headers.delete("etag");
+          headers.delete("content-md5");
+          headers.set("content-length", String(mapped.length));
+          return new Response(mapped, { status, statusText, headers });
+        }
+      }
+      return new Response(streamBody(session, stream, framing, first, body), {
+        status,
+        statusText,
+        headers,
+      });
     }
     return new Response(streamBody(session, stream, framing, first), { status, statusText, headers });
   } catch (err) {
@@ -176,14 +199,10 @@ function parseHead(text, target) {
   return { status, statusText, headers, framing, cookies };
 }
 
-function streamBody(session, stream, framing, first) {
-  let decoder;
-  if (framing.chunked) decoder = makeBodyDecoder("chunked");
-  else if (framing.contentLength !== null) decoder = makeBodyDecoder("length", framing.contentLength);
-  else decoder = makeBodyDecoder("close");
-
-  const queue = [];
-  let done = false;
+function streamBody(session, stream, framing, first, pre) {
+  const decoder = pre ? pre.decoder : decoderFor(framing);
+  const queue = pre ? pre.queue : [];
+  let done = pre ? pre.done : false;
 
   const finish = () => {
     if (done) return;
@@ -197,7 +216,7 @@ function streamBody(session, stream, framing, first) {
     if (r.done) finish();
   };
 
-  pushRaw(first);
+  if (!pre) pushRaw(first);
 
   return new ReadableStream({
     async pull(controller) {
