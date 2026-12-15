@@ -108,6 +108,7 @@ Every behaviour gets a test in the same commit. Prefer tests that would fail lou
 - Body explains *why*, not what the diff shows.
 - Scope prefix by area: `protocol:`, `relay:`, `translator:`, `docs:`, `spec:`.
 - Commit often, push to `wtp-v1`. Merge to `main` only when explicitly asked.
+- **Always push after every commit.** A commit is not finished until it is pushed to the current branch's remote; never leave commits local-only.
 
 ### 8. Do not commit
 
