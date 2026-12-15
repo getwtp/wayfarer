@@ -6,6 +6,15 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
+The release where a page over `https://` loads through the proxy. The transport did not
+change — WTP still carries bytes, and the relay still never parses them. What changed is above
+it: TLS 1.3 written from scratch in `wtls/`, compiled to wasm and driven by the service worker
+through an ABI in the translator's shape, with the server's chain checked against the Mozilla
+store and a stapled OCSP response checked when the server sends one. `node browser/test.mjs`
+loads a real `https://example.com/` in headless Chrome.
+
 ### Added
 
 - **Chain validation** — `wtls` verifies the server's certificate path against the Mozilla root
@@ -18,7 +27,8 @@ All notable changes to Wayfarer are documented here. The format follows
   because `rustls` with `ring` does not compile for `wasm32-unknown-unknown`. Handshake, key
   schedule, record layer and application data both ways; 15 tests, six of them a full handshake
   against a real `rustls` server in the test process, including records split into single
-  bytes. No C toolchain and no JavaScript glue. Not yet wired into the service worker.
+  bytes. No C toolchain and no JavaScript glue; the service worker drives it through the `wts_*` ABI
+  below.
 - **Rewriter (`rewriter/`)** — a Rust crate compiled to WASM that maps the URLs in a response body
   back inside `/sw/`: `href`, `src`, `srcset`, `action`, `poster`, `formaction`, and CSS `url()` in a
   `style` attribute, a `<style>` block or a CSS response body. A mapping pass, not a DOM: a relative
@@ -32,7 +42,6 @@ All notable changes to Wayfarer are documented here. The format follows
   origin instead of the harness's 404. Response bodies are untouched and a cross-origin URL is left
   as sent. Unit-tested in `browser/rewrite.test.mjs`; `redirect-root-absolute` is a corpus guard
   now, on all three engines.
-
 - **TLS in the service worker** — `wtls` compiles to `wtls.wasm` and the worker drives
   it through a `wts_*` ABI in the translator's shape: allocate a buffer, take ciphertext, feed
   ciphertext, read plaintext, never a socket or a clock of its own; randomness and time are the
@@ -52,7 +61,7 @@ All notable changes to Wayfarer are documented here. The format follows
 
 - **A size budget for `wtls.wasm`** — a release profile built for a tab rather than a benchmark
   (`opt-level = "z"`, fat LTO, one codegen unit, abort panics, stripped) takes the wasm from
-  879,928 bytes to 610,803, and `node browser/size.mjs` fails the browser job past 640 KiB so growth
+  879,928 bytes to 620,594, and `node browser/size.mjs` fails the browser job past 640 KiB so growth
   is a decision rather than a drift. The Mozilla store is 52 KiB of what is left; the rest is the
   verifiers.
 - The corpus reports **ten cases, 29 checks, no known gaps** on Chromium, Firefox and WebKit.
