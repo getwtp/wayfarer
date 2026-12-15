@@ -21,6 +21,7 @@ const FILES = {
   "/wtp.js": { file: path.join(HERE, "wtp.js"), type: "text/javascript; charset=utf-8" },
   "/body.js": { file: path.join(HERE, "body.js"), type: "text/javascript; charset=utf-8" },
   "/jar.js": { file: path.join(HERE, "jar.js"), type: "text/javascript; charset=utf-8" },
+  "/rewrite.js": { file: path.join(HERE, "rewrite.js"), type: "text/javascript; charset=utf-8" },
   "/wtp.wasm": { file: WASM, type: "application/wasm" },
 };
 

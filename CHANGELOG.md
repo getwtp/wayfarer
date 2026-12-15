@@ -4,6 +4,16 @@ All notable changes to Wayfarer are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Prefix mapping for redirects** — the service worker rewrites a `Location` or `Refresh` value
+  that points at the target origin back inside `/sw/`, so a root-absolute redirect reaches the
+  origin instead of the harness's 404. Response bodies are untouched and a cross-origin URL is left
+  as sent. Unit-tested in `browser/rewrite.test.mjs`; `redirect-root-absolute` is a corpus guard
+  now, on all three engines.
+
 ## [1.0.0] - 2026-12-15
 
 First stable release. Every gate in the frozen [v1 scope](docs/v1-scope.md) is met and
@@ -55,4 +65,5 @@ beyond the advisory weight byte, HTTP/2, HTTP/3, rewriting, sandboxing, site pat
 caching, accounts and remote browsers are not part of v1. They are tracked in the
 [v2 plan](docs/v2-plan.md) or remain deliberately out of scope.
 
+[Unreleased]: https://github.com/sectersion/wayfarer/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/sectersion/wayfarer/releases/tag/v1.0.0

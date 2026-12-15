@@ -82,12 +82,7 @@ export default [
       "/b": text("text/plain", "redirect-landed"),
     }),
     assertions: [
-      {
-        check: "element-text",
-        key: "landed",
-        value: "redirect-landed",
-        known: { owner: "routing", why: "a root-absolute Location escapes the prefix and lands on the harness 404" },
-      },
+      { check: "element-text", key: "landed", value: "redirect-landed" },
     ],
   },
 
