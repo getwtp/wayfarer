@@ -4,3 +4,4 @@ c/build/
 corpus/.out/
 browser/wtls.wasm
 browser/rewriter.wasm
+browser/wtp.wasm

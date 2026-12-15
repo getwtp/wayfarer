@@ -17,6 +17,11 @@ All notable changes to Wayfarer are documented here. The format follows
   body pass now, at `v0.1.0`, with its grammar corpus and its history.
   `browser/fetch-rewriter.mjs` downloads the pinned `rewriter.wasm`, and `relay build:wasm`
   calls it the same way it calls the wtls one.
+- **`translator` moved to its own repository.** [getwtp/translator](https://github.com/getwtp/translator) is
+  crate `wtp` at `v1.1.0`, with the golden vectors vendored inside it and a parity job here that
+  fails when its copy drifts from `spec/vectors.json`. Every host in this tree — the worker, the C
+  client's host, the relay's integration and soak tests, the bench driver — loads
+  `browser/wtp.wasm` from the release, and `client/` pins the crate by tag instead of by path.
 
 ## [1.1.0] - 2026-12-15
 

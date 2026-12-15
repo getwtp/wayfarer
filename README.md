@@ -61,7 +61,7 @@ The harness at `http://127.0.0.1:8090/` loads a target page — relative-URL sit
 | Path | What | Language |
 |---|---|---|
 | [`spec/vectors.json`](spec/vectors.json) | Golden frames and varints. The single source of truth. | data |
-| [`translator/`](translator/) | WTP core, crate `wtp`: frames, flow control, session state, the C ABI, the JS face. | Rust → WASM |
+| [`getwtp/translator`](https://github.com/getwtp/translator) | WTP core, crate `wtp`: frames, flow control, session state, the C ABI. Its own repository; this tree loads its release asset and keeps only the JS face (`browser/wtp.js`). | Rust → WASM |
 | [`getwtp/rewriter`](https://github.com/getwtp/rewriter) | Prefix mapping for a response body: URL-bearing HTML attributes and CSS `url()` values. Its own repository; the worker loads its release asset. | Rust → WASM |
 | [`getwtp/wtls`](https://github.com/getwtp/wtls) | TLS 1.3 for the browser path, in its own repository; the worker loads its release asset. | Rust → WASM |
 | [`relay/`](relay/) | Reference relay: WebSocket in, TCP out, bytes forwarded, nothing parsed. | JS (Node) |
@@ -81,7 +81,7 @@ Every gate in [docs/v1-scope.md](docs/v1-scope.md) is met and measured.
 | 1 GiB transfer, byte-identical | 1024 MiB, 37.1 MiB/s, 27.6 s |
 | 100 streams for ten minutes, memory bounded | 59,760 MiB moved, 0 stalls, peak relay queue 1.3 MiB of 408 MiB budget |
 | One stalled stream does not slow the others | verified in `relay/test/relay.test.mjs` |
-| `FIN`, `RESET`, `GOAWAY`, window accounting, fuzzing | 29 translator tests, 3 fuzz targets, 4 vector suites |
+| `FIN`, `RESET`, `GOAWAY`, window accounting, fuzzing | 29 `wtp` tests, 3 fuzz targets, 5 vector cases |
 | `wayfarer fetch` beats a curl baseline on byte-exactness, and streams | 10 client tests, 3 end-to-end |
 | A hand-written C client in WASM fetches a real page | 6 checks, including `http://example.com/` |
 | One real page loads in a browser with no rewriting | 2 checks in headless Chrome, including `example.com` |
@@ -108,7 +108,7 @@ under loss the carrier's own TCP sets the ceiling. Details and caveats in
 ## Tests
 
 ```sh
-cd translator && cargo test && cargo clippy --all-targets && cargo fmt --check  # 29
+node browser/fetch-wtp.mjs                                                         # the pinned wtp.wasm
 cd relay && npm install && npm test                                             # 26
 cd relay && npm run test:all                                                    # 5 end-to-end
 node browser/fetch-rewriter.mjs                                                    # the pinned rewriter.wasm
@@ -156,7 +156,7 @@ wait.
 
 Two licenses, on purpose:
 
-- **Code** — `translator/`, `relay/`, `client/`, `c/`, `browser/`, `bench/` and
+- **Code** — `relay/`, `client/`, `c/`, `browser/`, `bench/` and
   everything else: [AGPL-3.0-only](LICENSE). Run a modified relay as a service and
   you publish your changes.
 - **The protocol** — [docs/protocol/draft-01.md](docs/protocol/draft-01.md) and

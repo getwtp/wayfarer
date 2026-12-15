@@ -29,7 +29,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | [getwtp/rewriter](https://github.com/getwtp/rewriter) | Prefix mapping for a response body: HTML attributes and CSS `url()`; its own repository since 0.1.0, consumed as a pinned release asset. | Rust |
 | [getwtp/wtls](https://github.com/getwtp/wtls) | TLS 1.3 for the browser path, written here over RustCrypto; its own repository since 0.1.0, consumed as a pinned release asset (`node browser/fetch-wtls.mjs`). | Rust |
 | `relay/` | Reference relay: WebSocket in, TCP out. Nothing parsed. | TypeScript/JS (Node) |
-| `translator/` | WTP core, crate `wtp`. Compiled to WASM later. | Rust |
+| [getwtp/translator](https://github.com/getwtp/translator) | WTP core, crate `wtp`, compiled to WASM. Its own repository since 1.1.0; this tree loads the pinned release asset (`node browser/fetch-wtp.mjs`) and keeps the JS face. | Rust |
 | `client/` | TLS + HTTP/1.1 + the `wayfarer fetch` binary, crate `wayfarer`. | Rust |
 | `c/` | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` C ABI, and its Node host. | C + JS |
 | `browser/` | Service worker, harness page, JS face over `wtp.wasm`, and the headless-browser test. | JS + HTML |
@@ -47,9 +47,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 
 ```sh
 # Rust core (29 tests: 22 core, 3 fuzz, 4 vectors)
-cd translator && cargo test
-cd translator && cargo clippy --all-targets   # must be clean; clippy::all is denied
-cd translator && cargo fmt
+node browser/fetch-wtp.mjs     # the pinned wtp.wasm; the crate is getwtp/translator now
 
 # Relay (26 tests)
 cd relay && npm install && npm test
@@ -85,10 +83,10 @@ cd relay && npm run test:all
 cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 
 # Everything, from the repo root
-cd translator && cargo test && cd ../relay && npm test && cd ../relay && npm run test:integration && cd ../client && cargo test
+node browser/fetch-wasm.mjs && cd relay && npm test && npm run test:integration && cd ../client && cargo test
 ```
 
-All three must be green before any commit, and [.github/workflows/ci.yml](.github/workflows/ci.yml) runs them on every push and pull request: translator, relay, integration, client, the C client, the browser check, the corpus on all three engines, a short soak and one benchmark trial. The ten-minute soak stays manual. Run `npm run test:all` after touching anything in flow control, window arithmetic, or the handshake: the bugs that matter there only show up past one window's worth of data.
+All three must be green before any commit, and [.github/workflows/ci.yml](.github/workflows/ci.yml) runs them on every push and pull request: the vectors parity check against the pinned `wtp`, relay, integration, client, the C client, the browser check, the corpus on all three engines, a short soak and one benchmark trial. The ten-minute soak stays manual. Run `npm run test:all` after touching anything in flow control, window arithmetic, or the handshake: the bugs that matter there only show up past one window's worth of data.
 
 ## Rules
 
@@ -102,7 +100,7 @@ The order is always: spec → `spec/vectors.json` → both implementations. Neve
 
 ### 3. One implementation per language, and they must agree
 
-`spec/vectors.json` is read by `translator/tests/vectors.rs` and `relay/test/protocol.test.mjs`. Adding a frame type or a field means adding a vector first. If one side passes and the other fails, the vector is right and one implementation is wrong.
+`spec/vectors.json` is read by `relay/test/protocol.test.mjs` here, and vendored into the `wtp` crate upstream (`tests/vectors.json`, `include_str!`). Adding a frame type or a field means adding a vector first. If one side passes and the other fails, the vector is right and one implementation is wrong, and the `vectors-parity` CI job is what keeps the vendored copy from drifting.
 
 ### 4. Small files, no spaghetti
 
@@ -135,7 +133,7 @@ Every behaviour gets a test in the same commit. Prefer tests that would fail lou
 
 1. Add it to `docs/protocol/draft-01.md` with its payload layout and rules.
 2. Add a vector to `spec/vectors.json`.
-3. Implement decoding in `translator/src/frame.rs` (constants) and handling in `translator/src/client/inbound.rs`.
+3. Implement decoding in `getwtp/translator`'s `src/frame.rs` (constants) and handling in `src/client/inbound.rs`, in the commit that copies the new vector into that crate.
 4. Implement it in `relay/src/protocol.mjs` and `relay/src/relay.mjs`.
 5. Tests on both sides, and an error path for peers that cannot handle it.
 
