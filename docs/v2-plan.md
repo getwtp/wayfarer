@@ -264,6 +264,14 @@ forwarded, never terminated.
 
 ### B4. Engine and HTTP/2–3
 
+Landed first: TLS 1.3 in [`wtls/`](../wtls/), written here rather than linked.
+The plan assumed `rustls`; `rustls` with `ring` does not compile for
+`wasm32-unknown-unknown` (no `SecureRandom`, no clock), ring's wasm feature makes
+the module import wasm-bindgen glue, and the pure-Rust providers are pre-release.
+So the protocol is ours and the primitives are RustCrypto, which also hands us
+the ClientHello that the fingerprint profiles below need. Chain validation
+against webpki roots is the remaining piece before a page can load over TLS.
+
 Move the proxy engine off HTTP/1.1-only and finish the seam already present in `client/`:
 
 - HTTP/2 on the v1 WebSocket carrier; HTTP/3 and WebTransport destinations once WTP 2's
