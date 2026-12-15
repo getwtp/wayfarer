@@ -46,6 +46,10 @@ function isPrivateV4(addr) {
   });
 }
 
+function isPrivateAddr(addr) {
+  return addr.includes(":") ? isPrivateV6(addr) : isPrivateV4(addr);
+}
+
 function isPrivateV6(addr) {
   const a = addr.toLowerCase();
   return a === "::1" || a.startsWith("fc") || a.startsWith("fd") || a.startsWith("fe80");
@@ -60,24 +64,66 @@ export function createRelay({
   maxFrame = DEFAULTS.maxFrame,
   connectTimeoutMs = 10_000,
   idleTimeoutMs = 60_000,
+  maxPendingBytes = 4 << 20,
+  maxConnectionsPerIp = 32,
+  sessionByteLimit = 0,
   log = () => {},
 } = {}) {
   const wss = new WebSocketServer({
     noServer: true,
     handleProtocols: (protocols) =>
       protocols.has("wayfarer-transport") ? "wayfarer-transport" : false,
-    maxPayload: maxFrame * 4,
+    // Clients may coalesce many frames into one message, so this is not maxFrame.
+    maxPayload: Math.max(maxFrame * 32, 1 << 20),
   });
 
-  wss.on("connection", (ws) => new Session(ws).start());
+  const sessions = new Set();
+  const perIp = new Map();
+
+  wss.on("connection", (ws, req) => {
+    const ip = req.socket.remoteAddress ?? "unknown";
+    const session = new Session(ws, ip);
+    sessions.add(session);
+    perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
+    ws.on("close", () => {
+      sessions.delete(session);
+      const left = (perIp.get(ip) ?? 1) - 1;
+      if (left <= 0) perIp.delete(ip);
+      else perIp.set(ip, left);
+    });
+    session.start();
+  });
 
   function handleUpgrade(req, socket, head) {
+    const ip = socket.remoteAddress ?? "unknown";
+    if ((perIp.get(ip) ?? 0) >= maxConnectionsPerIp) {
+      socket.write("HTTP/1.1 429 Too Many Requests\r\nconnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
   }
 
+  function stats() {
+    let streams = 0;
+    let pendingBytes = 0;
+    let bytesIn = 0;
+    let bytesOut = 0;
+    for (const s of sessions) {
+      streams += s.streams.size;
+      bytesIn += s.bytesIn;
+      bytesOut += s.bytesOut;
+      for (const stream of s.streams.values()) pendingBytes += stream.pendingBytes;
+    }
+    return { sessions: sessions.size, streams, pendingBytes, bytesIn, bytesOut };
+  }
+
   class Session {
-    constructor(ws) {
+    constructor(ws, ip) {
       this.ws = ws;
+      this.ip = ip;
+      this.bytesIn = 0;
+      this.bytesOut = 0;
       this.streams = new Map();
       this.sessionSendWindow = 0;
       this.sessionRecvConsumed = 0;
@@ -226,11 +272,30 @@ export function createRelay({
         finSent: false,
         finReceived: false,
         backpressured: false,
-        queuedBytes: 0,
+        paused: false,
+        pendingBytes: 0,
+        bytesIn: 0,
+        bytesOut: 0,
       };
       this.streams.set(id, stream);
 
-      const socket = net.connect({ host: req.host, port: req.port });
+      // A client-supplied address wins: the relay must not resolve what the
+      // client already resolved.
+      const target = req.ip ?? req.host;
+      const literal = net.isIP(target) !== 0;
+      if (!allowPrivate && literal && isPrivateAddr(target)) {
+        this.streams.delete(id);
+        log("blocked", { id, address: target });
+        return this.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, "private address"));
+      }
+
+      let socket;
+      try {
+        socket = net.connect({ host: target, port: req.port });
+      } catch (err) {
+        this.streams.delete(id);
+        return this.send(resetFrame(id, CODE.DEST_INVALID, err.code || "bad destination"));
+      }
       stream.socket = socket;
       socket.setNoDelay(true);
       socket.setTimeout(connectTimeoutMs, () => {
@@ -246,7 +311,16 @@ export function createRelay({
       });
       socket.on("data", (chunk) => {
         stream.pending.push(chunk);
+        stream.pendingBytes += chunk.length;
+        stream.bytesOut += chunk.length;
         this.flush(stream);
+        // The client may be slower than the origin. Cap what we hold for it and
+        // stop reading the socket until the queue drains; flow control alone
+        // bounds the wire, not our memory.
+        if (stream.pendingBytes > maxPendingBytes && !stream.paused) {
+          stream.paused = true;
+          socket.pause();
+        }
       });
       socket.on("end", () => {
         if (!stream.finSent) {
@@ -268,19 +342,28 @@ export function createRelay({
         }
       });
 
-      if (!allowPrivate) {
-        const check = (addr) => {
-          const bad = addr.includes(":") ? isPrivateV6(addr) : isPrivateV4(addr);
-          if (bad) {
-            socket.destroy();
-            this.streams.delete(id);
-            this.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, "private address"));
-            return false;
-          }
-          return true;
-        };
-        stream.checkAddress = check;
-      }
+      // Re-check the address we are actually dialling. This is the SSRF defence
+      // and it has to run on the resolved address, not on the hostname.
+      // Hostnames are checked on the address they actually resolve to, which is
+      // also the address we dial, so a rebinding answer cannot slip through.
+      if (!allowPrivate && !literal) this.gate(socket, stream, id);
+    }
+
+    gate(socket, stream, id) {
+      socket.once("lookup", (err, address) => {
+        if (err) {
+          this.send(resetFrame(id, CODE.DNS_FAILURE, err.code || "lookup failed"));
+          socket.destroy();
+          this.streams.delete(id);
+          return;
+        }
+        if (isPrivateAddr(address)) {
+          log("blocked", { id, address });
+          socket.destroy();
+          this.streams.delete(id);
+          this.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, "private address"));
+        }
+      });
     }
 
     onData(f) {
@@ -295,6 +378,10 @@ export function createRelay({
       stream.recvWindow -= len;
       stream.recvConsumed += len;
       this.sessionRecvConsumed += len;
+      this.bytesIn += len;
+      if (sessionByteLimit > 0 && this.bytesIn > sessionByteLimit) {
+        return this.fail(CODE.THROTTLED, "retry-after=60 session quota exceeded");
+      }
 
       if (stream.socket && !stream.socket.destroyed) {
         const ok = stream.socket.write(f.payload);
@@ -351,6 +438,9 @@ export function createRelay({
         this.send(dataFrame(stream.id, piece));
         stream.sendWindow -= take;
         this.sessionSendWindow -= take;
+        stream.pendingBytes -= take;
+        stream.bytesIn += take;
+        this.bytesOut += take;
         if (take === chunk.length) stream.pending.shift();
         else stream.pending[0] = chunk.subarray(take);
       }
@@ -413,7 +503,7 @@ export function createRelay({
     }
   }
 
-  return { wss, handleUpgrade };
+  return { wss, handleUpgrade, stats };
 }
 
 function ipv6ToBytes(addr) {

@@ -132,3 +132,92 @@ test("RESOLVE returns addresses the client can then dial", async () => {
   h.server.close();
   echo.server.close();
 });
+
+// --- policy and limits ---------------------------------------------------
+
+test("private destinations are blocked by default", async () => {
+  const echo = await echoServer();
+  const h = await harness({ allowPorts: null, allowPrivate: false });
+  const client = await TestClient.connect(h.port);
+  const id = client.open("127.0.0.1", echo.port);
+  const reset = await client.next((f) => f.stream === id && f.type === P.T.RESET, 2000);
+  const { code } = P.decodeReset(reset.payload);
+  assert.equal(code, P.CODE.BLOCKED_BY_POLICY, "127.0.0.1 must be refused");
+  client.close();
+  h.server.close();
+  echo.server.close();
+});
+
+test("a name that resolves to a private address is blocked too", async () => {
+  const echo = await echoServer();
+  const h = await harness({ allowPorts: null, allowPrivate: false });
+  const client = await TestClient.connect(h.port);
+  const id = client.open("localhost", echo.port);
+  const reset = await client.next((f) => f.stream === id && f.type === P.T.RESET, 2000);
+  const { code } = P.decodeReset(reset.payload);
+  assert.equal(code, P.CODE.BLOCKED_BY_POLICY, "the check must run on the resolved address");
+  client.close();
+  h.server.close();
+  echo.server.close();
+});
+
+test("frames coalesced into one message are all handled", async () => {
+  const echo = await echoServer();
+  const h = await harness();
+  const client = await TestClient.connect(h.port);
+  const id = client.open("127.0.0.1", echo.port);
+
+  const parts = Array.from({ length: 40 }, (_, i) => `chunk-${i};`);
+  const frames = parts.map((p) => P.dataFrame(id, Buffer.from(p)));
+  client.send(Buffer.concat(frames));
+
+  const expected = parts.join("");
+  const back = await client.collect(id, expected.length, 3000);
+  assert.equal(back.toString(), expected);
+
+  client.close();
+  h.server.close();
+  echo.server.close();
+});
+
+test("the queue for a slow client stays bounded", async () => {
+  const big = Buffer.alloc(2 * 1024 * 1024, 7);
+  const sockets = new Set();
+  const origin = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => {});
+    socket.on("close", () => sockets.delete(socket));
+    socket.on("data", () => socket.write(big));
+  });
+  await new Promise((r) => origin.listen(0, "127.0.0.1", r));
+
+  const h = await harness({ maxPendingBytes: 64 * 1024 });
+  // A one-byte window means the relay can barely send anything, so without a
+  // cap it would hold the origin's megabyte in memory.
+  const client = await TestClient.connect(h.port, { initStreamWindow: 1 });
+  const id = client.open("127.0.0.1", origin.address().port);
+  client.write(id, Buffer.from("go"));
+
+  await new Promise((r) => setTimeout(r, 250));
+  const stats = h.relay.stats();
+  assert.ok(stats.pendingBytes <= 128 * 1024, `queue grew to ${stats.pendingBytes} bytes`);
+
+  client.close();
+  h.server.close();
+  for (const s of sockets) s.destroy();
+  origin.close();
+});
+
+test("a session byte quota ends the session with THROTTLED", async () => {
+  const echo = await echoServer();
+  const h = await harness({ sessionByteLimit: 1024 });
+  const client = await TestClient.connect(h.port);
+  const id = client.open("127.0.0.1", echo.port);
+  client.write(id, Buffer.alloc(4096, 1));
+  const err = await client.next((f) => f.type === P.T.ERROR, 2000);
+  const { code } = P.decodeError(err.payload);
+  assert.equal(code, P.CODE.THROTTLED);
+  client.close();
+  h.server.close();
+  echo.server.close();
+});

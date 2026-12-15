@@ -5,7 +5,7 @@ Two suites, one shared source of truth. Both must be green before any commit.
 ```sh
 cd translator && cargo test        # 23 tests: 19 core, 4 vectors
 cd translator && cargo clippy --all-targets
-cd relay && npm test               # 16 tests: 13 relay/protocol, 3 vectors
+cd relay && npm test               # 21 tests: 7 codec, 11 relay, 3 shared vectors
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
 ```
 
@@ -43,7 +43,14 @@ cd relay && npm run test:all       # builds the WASM and runs everything, includ
 
 `relay/test/protocol.test.mjs` — the codec: varints, frame vectors, coalescing, rejection cases, HELLO and CONNECT round trips.
 
-`relay/test/relay.test.mjs` — the server against a real WebSocket and a real TCP echo server: handshake, 100 KB byte-exact echo, a 4-byte window honoured and resumed, bad preface, `proto = udp` rejection, `RESOLVE`.
+`relay/test/relay.test.mjs` — the server against a real WebSocket and a real TCP echo server:
+
+- handshake, 100 KB byte-exact echo, a 4-byte window honoured and resumed
+- bad preface, `proto = udp` rejection, `RESOLVE`
+- private destinations blocked by literal IP **and** by a name that resolves to one
+- frames coalesced into one message all handled
+- the queue for a slow client stays bounded (the relay pauses the origin socket)
+- a session byte quota ends the session with `THROTTLED`
 
 `relay/test/client.mjs` is a test-only client. It is not the translator and must never grow into one: if it starts implementing behaviour the Rust core has, delete it and test through the core instead.
 

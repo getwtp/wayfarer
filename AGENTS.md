@@ -32,19 +32,19 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 ## Commands
 
 ```sh
-# Rust core (22 tests)
+# Rust core (23 tests)
 cd translator && cargo test
 cd translator && cargo clippy --all-targets   # must be clean; clippy::all is denied
 cd translator && cargo fmt
 
-# Relay (16 tests)
+# Relay (21 tests)
 cd relay && npm install && npm test
 
 # Everything, including the end-to-end run: real WASM core -> real relay -> real TCP
 cd relay && npm run test:all
 
 # Everything, from the repo root
-cd translator && cargo test && cd ../relay && npm test
+cd translator && cargo test && cd ../relay && npm test && cd ../relay && npm run test:integration
 ```
 
 All three must be green before any commit. There is no CI yet; treat these commands as CI. Run `npm run test:all` after touching anything in flow control, window arithmetic, or the handshake: the bugs that matter there only show up past one window's worth of data.
