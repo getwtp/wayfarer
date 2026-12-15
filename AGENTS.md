@@ -1,0 +1,102 @@
+# AGENTS.md
+
+Instructions for anyone — human or agent — working in this repository.
+
+## What this is
+
+Wayfarer is a web proxy built from the ground up. Three components and nothing else:
+
+```
+proxy app  →  WebSocket  →  WASM translator  →  POSIX API
+```
+
+The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carries TCP streams; TLS and HTTP live above it.
+
+## Read these first, in order
+
+1. [docs/v1-scope.md](docs/v1-scope.md) — what v1 is, what it is not. **This is a contract.**
+2. [docs/protocol/draft-01.md](docs/protocol/draft-01.md) — the wire format.
+3. [docs/design/002-translator-api.md](docs/design/002-translator-api.md) — the Rust API.
+4. [docs/guide/README.md](docs/guide/README.md) — how to use and extend it.
+
+## Layout
+
+| Path | What | Language |
+|---|---|---|
+| `spec/vectors.json` | Golden frames and varints. The single source of truth for the wire format. | data |
+| `relay/` | Reference relay: WebSocket in, TCP out. Nothing parsed. | TypeScript/JS (Node) |
+| `translator/` | WTP core, crate `wtp`. Compiled to WASM later. | Rust |
+| `relay/test/client.mjs` | Minimal WTP client used only by tests. | JS |
+| `docs/` | Research, design, protocol, guides. | Markdown |
+
+## Commands
+
+```sh
+# Rust core (22 tests)
+cd translator && cargo test
+cd translator && cargo clippy --all-targets   # must be clean; clippy::all is denied
+cd translator && cargo fmt
+
+# Relay (16 tests)
+cd relay && npm install && npm test
+
+# Everything, from the repo root
+cd translator && cargo test && cd ../relay && npm test
+```
+
+Both suites must be green before any commit. There is no CI yet; treat these commands as CI.
+
+## Rules
+
+### 1. v1 scope is frozen
+
+[docs/v1-scope.md](docs/v1-scope.md) lists what v1 is and what it is not. Ideas that are not v1 go in its parking lot, not into code. If a change cannot be justified by "this is v1", stop and ask.
+
+### 2. The spec comes first
+
+The order is always: spec → `spec/vectors.json` → both implementations. Never change an implementation to match a convenience, and never edit the spec to match the code. If the spec is wrong, change the spec, add a vector, then fix both sides.
+
+### 3. One implementation per language, and they must agree
+
+`spec/vectors.json` is read by `translator/tests/vectors.rs` and `relay/test/protocol.test.mjs`. Adding a frame type or a field means adding a vector first. If one side passes and the other fails, the vector is right and one implementation is wrong.
+
+### 4. Small files, no spaghetti
+
+- A module over ~250 lines is a smell. Split by responsibility, not by layer-of-the-week.
+- `client/` is split into `mod.rs` (state and public API), `stream.rs` (one stream's credit and buffers), `inbound.rs` (frame handling), `messages.rs` (payload encoding/decoding). Follow that pattern.
+- No module reaches across a boundary it does not own: the relay never learns HTTP, the translator never learns rewriting, the core never touches sockets or time.
+- One job per function. If a function needs a paragraph to explain, split it.
+
+### 5. No new dependencies without a reason
+
+The relay depends on `ws`. The crate depends on nothing at runtime (`serde_json` is a dev-dependency for vector tests). Adding a dependency to the data path is a design decision, not a convenience.
+
+### 6. Tests are part of the change
+
+Every behaviour gets a test in the same commit. Prefer tests that would fail loudly if the behaviour regressed, and name them for the behaviour, not the function.
+
+### 7. Commits
+
+- Imperative subject, under ~70 characters: `translator: bound writes by peer credit`.
+- Body explains *why*, not what the diff shows.
+- Scope prefix by area: `protocol:`, `relay:`, `translator:`, `docs:`, `spec:`.
+- Commit often, push to `wtp-v1`. Merge to `main` only when explicitly asked.
+
+### 8. Do not commit
+
+`node_modules/`, `target/`, editor state, secrets, or generated bundles. `.gitignore` covers the first two; do not weaken it.
+
+## Adding a frame type
+
+1. Add it to `docs/protocol/draft-01.md` with its payload layout and rules.
+2. Add a vector to `spec/vectors.json`.
+3. Implement decoding in `translator/src/frame.rs` (constants) and handling in `translator/src/client/inbound.rs`.
+4. Implement it in `relay/src/protocol.mjs` and `relay/src/relay.mjs`.
+5. Tests on both sides, and an error path for peers that cannot handle it.
+
+## Style notes
+
+- Rust: `#![deny(clippy::all)]`; prefer explicit types at boundaries; no `unwrap()` in library code (tests may use it).
+- JS: ESM only, no build step, no TypeScript compiler in the loop for the relay.
+- Errors carry a WTP code from `wtp::code` when they would go on the wire, and `0` when they are local.
+- Comments explain decisions, never syntax.

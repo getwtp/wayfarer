@@ -1,0 +1,103 @@
+# Writing a relay
+
+A relay is the server half of WTP. It accepts a WebSocket, opens TCP connections, and forwards bytes. That is the whole job.
+
+Reference implementation: [`relay/src/relay.mjs`](../../relay/src/relay.mjs) (~430 lines, Node). Read it alongside this guide.
+
+## What a relay must never do
+
+- Parse HTTP, TLS, or anything above the byte stream.
+- Keep a copy of what it forwards.
+- Trust the client about destinations.
+- Grow memory without a bound.
+
+If a relay needs to understand the payload, the design is wrong: TLS is terminated on the client, so the relay only ever sees ciphertext.
+
+## The shape
+
+```
+WebSocket connects
+  └─ send preface + HELLO                    (immediately)
+  └─ expect preface + HELLO from the client  (no other frame is legal before it)
+       └─ CONNECT  ──▶ dial TCP ──▶ stream
+            ├─ DATA (client) ──▶ socket.write
+            ├─ DATA (socket) ──▶ DATA (client)
+            ├─ WINDOW        ──▶ more credit
+            ├─ FIN           ──▶ socket.end
+            └─ RESET         ──▶ socket.destroy
+```
+
+## Ten rules that decide whether it works
+
+1. **Send your preface and `HELLO` immediately**, in the same message. A client that attaches its handler after `open` will otherwise miss them and hang.
+2. **Accept `DATA` right after `CONNECT`.** The spec allows the client to pipeline. Buffer into the socket only after it connects, up to the window.
+3. **Charge credit per stream and per connection, in bytes.** A `DATA` frame larger than the remaining window is a flow-control error, not something to buffer anyway.
+4. **Grant credit on consumption, not on receipt.** Send `WINDOW` when half the granted window has been consumed, and also when the client is blocked at zero.
+5. **Honour backpressure.** If `socket.write` returns false, stop granting credit until `drain`. This is the difference between a relay that survives a slow consumer and one that eats memory.
+6. **Never resolve what the client already resolved.** If `CONNECT` carries an `ip` option, dial that address.
+7. **Check the address you are about to dial.** After resolution, reject private, loopback, link-local and metadata ranges, and re-check after redirects happen above you. This is the SSRF defence and it is not optional.
+8. **Allowlist ports** (443 and 80 by default). An open relay that dials port 25 is a spam cannon with your name on it.
+9. **Report failures as `RESET` on the stream**, with a code from the spec, not as a connection `ERROR`. One bad destination must not kill the session.
+10. **Bound everything**: stream count, frame size, window size, idle time. A peer that violates a limit gets `RESET` or `GOAWAY`, never unbounded memory.
+
+## A minimal relay in pseudocode
+
+```js
+onConnection(ws) {
+  send(PREFACE + helloFrame({ version: 1, limits... }));
+
+  onMessage(msg) {
+    if (!helloSent && msg starts with PREFACE) {
+      frames = decode(msg.afterPreface);
+      if (frames[0].type !== HELLO) return error(EXPECTED_HELLO);
+      storePeerLimits(frames[0]);
+      drop(frames[0]);
+    }
+    for (frame of frames) handle(frame);
+  }
+
+  handle(frame) {
+    switch (frame.type) {
+      case CONNECT: openStream(frame.stream, frame.host, frame.port);
+      case DATA:    writeToSocket(frame.stream, frame.payload); grantCredit();
+      case WINDOW:  addCredit(frame.stream, frame.increment); flush(frame.stream);
+      case FIN:     endSocket(frame.stream);
+      case RESET:   destroySocket(frame.stream);
+      case PING:    send(PONG, frame.payload);
+      case RESOLVE: lookup(frame.host).then(reply);
+      default:      ignore;              // unknown frames are not errors
+    }
+  }
+}
+```
+
+## Ordering gotchas, learned the hard way
+
+- A client may send `HELLO` in the same WebSocket message as the preface. Strip the preface, then parse; do not assume one message per thing.
+- A client may split a frame across messages. Buffer and parse until the buffer holds a whole frame, or reject a truncated frame as a protocol violation. The reference relay assumes one frame per message for simplicity; the Rust core handles partials. If you want a relay that survives real networks, handle partials.
+- `WINDOW` for a closed stream is not an error. Ignore it.
+- A `FIN` followed by more `DATA` is an error. Enforce it.
+- Two streams can be open to the same host and port. Do not deduplicate them.
+
+## Testing a new relay
+
+You need a client. The simplest is `relay/test/client.mjs` in this repo: connect, send `HELLO`, `CONNECT` to a local echo server, send bytes, assert they come back identical.
+
+Minimum acceptance:
+
+- 100 KB echoed byte-for-byte through a local echo server.
+- A client that grants a 4-byte window receives exactly 4 bytes and resumes on `WINDOW`.
+- A bad preface gets `ERROR`/`PROTOCOL_VIOLATION` and the relay stays up.
+- `CONNECT` with `proto = 2` gets `RESET`/`BLOCKED_BY_POLICY` in v1.
+- `RESOLVE` returns addresses.
+- A frame larger than the negotiated `max_frame` is rejected without a crash.
+
+## Running the reference relay
+
+```sh
+cd relay && npm install
+node src/relay.mjs 8081
+# client connects to ws://127.0.0.1:8081/ with subprotocol wayfarer-transport
+```
+
+It allowlists ports 443 and 80 and refuses private addresses by default. Both are configurable in `createRelay(...)`, and both should stay on in production.

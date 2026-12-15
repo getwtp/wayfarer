@@ -2,15 +2,21 @@
 
 The most advanced web proxy on Earth.
 
-## Run
-
 ```sh
-cd relay && npm install && npm test
+cd translator && cargo test      # 22 tests
+cd relay && npm install && npm test  # 16 tests
 ```
+
+## Start here
+
+- [Guides](docs/guide/README.md) — how it works, how to use the crate, how to write a relay, how to test.
+- [AGENTS.md](AGENTS.md) — layout, rules, conventions for anyone working in the repo.
+- [v1 scope](docs/v1-scope.md) — what v1 is, and what it deliberately is not.
 
 ## Protocol
 
-- [Wayfarer Transport Protocol, draft 01](docs/protocol/draft-01.md) — the wire format: frames, flow control, datagrams, name resolution, errors, and the POSIX socket mapping that makes the same library usable by compiled-to-WASM apps.
+- [Wayfarer Transport Protocol, draft 01](docs/protocol/draft-01.md) — frames, flow control, datagrams, name resolution, errors, and the POSIX socket mapping that makes the same library usable by compiled-to-WASM apps.
+- [spec/vectors.json](spec/vectors.json) — the shared golden vectors both implementations test against.
 
 ## Design
 
