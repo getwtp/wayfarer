@@ -4,6 +4,9 @@ Status: proposed plan, 2026-12-15. Builds on the frozen [v1 scope](v1-scope.md),
 [v1 protocol](protocol/draft-01.md), the [stack design](design/000-stack.md), and the
 [v1 bring-up plan](design/001-bring-up.md).
 
+v1 is closed, so the work here is open but not yet a contract. Track A waits on draft 02 (A0,
+issue 8). Track B starts where the corpus points: the corpus and the prefix pass (issues 7 and 6).
+
 v2 is the release that finishes the transport the v1 scope deliberately left reserved, and
 then makes real pages work on roots the transport gives it. It has two tracks that ship
 under one version label:
