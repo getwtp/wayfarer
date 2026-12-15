@@ -8,11 +8,11 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 
 | File | What |
 |---|---|
-| `sw.js` | The service worker. A request under `/sw/<absolute target url>` is decoded back to a target, carried over a WTP stream, and answered with the origin's response, streamed. |
+| `sw.js` | The service worker. A request under `/sw/<absolute target url>` is decoded back to a target, carried over a WTP stream, and answered with the origin's response — streamed, or rewritten first when it is HTML or CSS. |
 | `wtp.js` | The browser's JS face over `wtp.wasm`: one WebSocket to the relay, one WTP client, one stream per request. Knows no frames — only `waf_*`. |
 | `body.js` | Incremental body decoders: fixed length, chunked, close-delimited. |
 | `jar.js` | Target origins' cookies: `Set-Cookie` is filed here instead of on the `Response`, and matched back onto upstream requests. |
-| `rewrite.js` | Prefix mapping: a `Location` or `Refresh` that points at the target origin is expressed back inside `/sw/`. Nothing else is read, and a URL that leaves the target is left as sent. |
+| `rewrite.js` | The mapping itself: `Location` and `Refresh` values in the head, and the `rewriter.wasm` call that maps URLs in a body. A URL that leaves the target origin is left as sent. |
 | `index.html` | The harness: registers the worker and points an iframe at `/sw/<target>`. |
 | `serve.mjs` | Static server for the harness, the worker and `wtp.wasm` on `http://127.0.0.1` (loopback is a secure context, so service workers are allowed without TLS). |
 | `test.mjs` | Headless Chrome (or Edge) over CDP, no dependencies. |
@@ -41,21 +41,25 @@ in the worker. That is enough for a page whose subresources are relative —
 HTML arrives through us) and the test origin page (CSS, image and a script
 `fetch("api")`, all relative and all through us).
 
-What still escapes: **root-absolute or absolute URLs in a response body** —
-`<img src="/logo.png">`, `url(/bg.png)` — resolve against the harness origin, not
-the target, so they never carry a target URL for the worker to decode. That is
-the boundary where a rewriter and a client sandbox (Scramjet's layers) start.
+Root-absolute and absolute URLs still resolve against the harness origin, so
+they have to be mapped: a `Location` or `Refresh` in the head by `rewrite.js`, and
+the URL-bearing attributes and CSS `url()` values in a body by the
+[`rewriter/`](../rewriter/) crate, which the worker calls through WASM.
 
-Response headers are the exception, because a redirect the browser cannot
-resolve leaves the prefix entirely: a `Location` or `Refresh` value that points
-at the target (root-absolute, or absolute on the same origin) is mapped back to
-`/sw/<target url>` in `rewrite.js`. A cross-origin one is left as the origin sent
-it, so traffic that was going direct still goes direct.
+What is still out of reach, and named rather than hidden:
+
+- A URL inside a **JavaScript string** (`fetch("/api")`) — the JS pass does not
+  exist yet, and guessing at JavaScript from outside is how programs get broken.
+- A body **past 2 MiB**, which streams unrewritten instead of being buffered.
+- A **cross-origin** URL, left exactly as the origin sent it, so traffic that was
+  going direct keeps going direct. Mapping it is a product decision, not a bug.
 
 ## Limits in v1
 
 - `http://` only: TLS sits above WTP and is not linked into the WASM translator.
 - `GET` only; one stream per request, closed when the response completes.
+- HTML and CSS bodies are rewritten up to 2 MiB; larger ones stream through
+  unrewritten, because memory is bounded before anything else.
 - The session lives in the worker; if the browser kills an idle worker the next
   request reconnects and redoes the handshake.
 

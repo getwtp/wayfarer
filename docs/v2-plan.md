@@ -238,6 +238,10 @@ actionable and does not enter the v2 gate.
 
 ### B2. Router, rewriter and sandbox
 
+Landed first: the prefix-mapping pass in [`rewriter/`](../rewriter/) (HTML attributes and CSS
+`url()`), which took the corpus from two known gaps to none. It is the narrow end of the rewriter:
+the sandbox, the JS and JSON passes, the grammar corpus at scale and streaming are still ahead.
+
 - **Router**: service-worker request classification, URL mapping with history/reload,
   routing to the engine and per-tab cache key (session, profile, rewrite version).
 - **Rewriter** (`Rust → WASM`): grammar-level HTML, CSS, JS and JSON rewrites; a grammar

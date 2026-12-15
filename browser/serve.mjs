@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 const WASM = path.join(ROOT, "translator", "target", "wasm32-unknown-unknown", "release", "wtp.wasm");
+const REWRITER = path.join(ROOT, "rewriter", "target", "wasm32-unknown-unknown", "release", "rewriter.wasm");
 
 const FILES = {
   "/": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8" },
@@ -23,6 +24,7 @@ const FILES = {
   "/jar.js": { file: path.join(HERE, "jar.js"), type: "text/javascript; charset=utf-8" },
   "/rewrite.js": { file: path.join(HERE, "rewrite.js"), type: "text/javascript; charset=utf-8" },
   "/wtp.wasm": { file: WASM, type: "application/wasm" },
+  "/rewriter.wasm": { file: REWRITER, type: "application/wasm" },
 };
 
 export function startServer(port = 0) {

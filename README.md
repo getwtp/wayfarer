@@ -62,6 +62,7 @@ The harness at `http://127.0.0.1:8090/` loads a target page — relative-URL sit
 |---|---|---|
 | [`spec/vectors.json`](spec/vectors.json) | Golden frames and varints. The single source of truth. | data |
 | [`translator/`](translator/) | WTP core, crate `wtp`: frames, flow control, session state, the C ABI, the JS face. | Rust → WASM |
+| [`rewriter/`](rewriter/) | Prefix mapping for a response body: URL-bearing HTML attributes and CSS `url()` values, in WASM. | Rust → WASM |
 | [`relay/`](relay/) | Reference relay: WebSocket in, TCP out, bytes forwarded, nothing parsed. | JS (Node) |
 | [`client/`](client/) | TLS (rustls) + HTTP/1.1 + the `wayfarer fetch` binary. | Rust |
 | [`c/`](c/) | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` ABI, and its Node host. | C + JS |
@@ -109,6 +110,7 @@ under loss the carrier's own TCP sets the ceiling. Details and caveats in
 cd translator && cargo test && cargo clippy --all-targets && cargo fmt --check  # 29
 cd relay && npm install && npm test                                             # 26
 cd relay && npm run test:all                                                    # 5 end-to-end
+cd rewriter && cargo test && cargo clippy --all-targets                          # 26
 cd client && cargo test                                                         # 10
 node c/build.mjs && node c/test.mjs                                             # 6
 node browser/test.mjs                                                           # 2
@@ -152,7 +154,7 @@ wait.
 
 Two licenses, on purpose:
 
-- **Code** — `translator/`, `relay/`, `client/`, `c/`, `browser/`, `bench/` and
+- **Code** — `translator/`, `rewriter/`, `relay/`, `client/`, `c/`, `browser/`, `bench/` and
   everything else: [AGPL-3.0-only](LICENSE). Run a modified relay as a service and
   you publish your changes.
 - **The protocol** — [docs/protocol/draft-01.md](docs/protocol/draft-01.md) and

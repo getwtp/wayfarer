@@ -37,19 +37,23 @@ and the browser console. A verdict is reproducible from that file alone.
 
 ## What it reports today
 
-Nine cases, 27 checks: 26 pass, one known gap — the same result on Chromium, Firefox and WebKit.
+Ten cases, 29 checks: every one passes, on Chromium, Firefox and WebKit.
 
-- **`root-absolute-url`** — a `http://host/path` subresource leaves the worker prefix entirely and
-  lands on the harness 404. Relative URLs stay inside it.
+No case carries a `known` marker any more, so a failure here is news. That is the state the suite was
+built to reach, and it took four passes over the same problem:
 
-That case is the attribute half of the rewriter's requirements list, in the order the corpus found
-it, which is exactly what this suite is for. Three former gaps are guards now: `Range` comes back as
-a real 206 because the worker forwards the page's request headers, the cookie round trip works
-because the worker keeps its own jar for target origins (`browser/jar.js`, unit-tested in
-`browser/jar.test.mjs`), and `redirect-root-absolute` passes because the worker maps a `Location` or
-`Refresh` that points at the target back inside the prefix (`browser/rewrite.js`, unit-tested in
-`browser/rewrite.test.mjs`). The response body is still the origin's; only those two headers are
-mapped, and a URL that leaves the target is left exactly as sent.
+- `Range` comes back as a real 206 because the worker forwards the page's request headers.
+- The cookie round trip works because the worker keeps its own jar for target origins
+  (`browser/jar.js`, unit-tested in `browser/jar.test.mjs`).
+- `redirect-root-absolute` passes because a `Location` or `Refresh` pointing at the target is mapped
+  back inside the prefix (`browser/rewrite.js`, unit-tested in `browser/rewrite.test.mjs`).
+- `root-absolute-url` and `stylesheet-root-absolute-url` pass because URL-bearing attributes and CSS
+  `url()` values in the body are mapped by the [`rewriter/`](../rewriter/) crate, whose grammar
+  corpus is `rewriter/tests/grammar.rs`.
+
+What the body pass does not cover, and what a future case should record as a gap rather than hide: a
+URL inside a JavaScript string, a page larger than the worker's 2 MiB rewrite cap, and a cross-origin
+URL (left alone on purpose, because that traffic was going direct).
 
 ## Adding a case
 

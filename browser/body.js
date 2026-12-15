@@ -2,6 +2,9 @@
 // chunked, and "until the connection closes". Each `push(bytes)` returns what
 // can be handed on now and whether the body is complete; `end()` decides
 // whether an early end of stream was a truncation.
+//
+// The rest of the body path lives here too: which bodies can be rewritten, and
+// the bounded buffering that decision needs before the pass runs.
 
 export function makeBodyDecoder(kind, length = 0) {
   if (kind === "length") return new LengthBody(length);
@@ -143,4 +146,66 @@ function hex(c) {
   if (c >= 0x61 && c <= 0x66) return c - 0x61 + 10;
   if (c >= 0x41 && c <= 0x46) return c - 0x41 + 10;
   return -1;
+}
+
+// How much of a rewritable body is held in memory. Past this the response
+// streams unrewritten: bounded memory first, rewriting when it fits.
+const BODY_CAP = 2 * 1024 * 1024;
+
+export function decoderFor(framing) {
+  if (framing.chunked) return makeBodyDecoder("chunked");
+  if (framing.contentLength !== null) return makeBodyDecoder("length", framing.contentLength);
+  return makeBodyDecoder("close");
+}
+
+// A body worth rewriting is markup or CSS, whole, with no encoding standing
+// between its bytes and the grammar the pass reads.
+export function bodyType(headers) {
+  if (headers.has("content-range") || headers.has("content-encoding")) return null;
+  const type = (headers.get("content-type") ?? "").toLowerCase();
+  if (type.startsWith("text/html")) return "html";
+  if (type.startsWith("text/css")) return "css";
+  return null;
+}
+
+// Buffers a body up to BODY_CAP so the pass sees whole attributes. Past the cap it
+// stops and hands the decoder back, so the caller can stream exactly what was
+// read plus everything still on the wire.
+export async function readBody(session, stream, framing, first) {
+  const decoder = decoderFor(framing);
+  const queue = [];
+  let done = false;
+  let total = 0;
+  const push = (bytes) => {
+    const r = decoder.push(bytes);
+    for (const piece of r.out) {
+      if (piece.length === 0) continue;
+      queue.push(piece);
+      total += piece.length;
+    }
+    if (r.done) done = true;
+  };
+  if (first.length > 0) push(first);
+  while (!done && total <= BODY_CAP) {
+    const bytes = await session.read(stream);
+    if (bytes.length === 0) {
+      decoder.end();
+      done = true;
+      break;
+    }
+    push(bytes);
+  }
+  return { decoder, queue, done };
+}
+
+export function concatAll(pieces) {
+  let total = 0;
+  for (const piece of pieces) total += piece.length;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const piece of pieces) {
+    out.set(piece, at);
+    at += piece.length;
+  }
+  return out;
 }
