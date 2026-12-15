@@ -132,6 +132,7 @@ manual run.
 - [The browser path](docs/guide/browser.md) — a service worker, a real page, no rewriting.
 - [Benchmark](docs/guide/benchmark.md) — how the comparison is built and what it means.
 - [Testing](docs/guide/testing.md) — what must pass before a commit.
+- [Changelog](CHANGELOG.md) — release history.
 - [Design](docs/design/000-stack.md) — the full stack, security model and build order.
 - [Research](docs/research/000-the-stack-and-its-history.md) — thirty years of proxy stacks,
   and where the current one is still weak.

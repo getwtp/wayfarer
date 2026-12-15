@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to Wayfarer are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-15
+
+First stable release. Every gate in the frozen [v1 scope](docs/v1-scope.md) is met and
+measured.
+
+### Added
+
+- **WTP v1 protocol** — normative [draft 01](docs/protocol/draft-01.md) and golden
+  [vectors](spec/vectors.json) for the handshake, frames, flow control, errors, name
+  resolution and stream lifecycle.
+- **Translator (`wtp`)** — the Rust core of WTP, compiled to WASM, with a synchronous
+  state machine, per-stream and session byte windows, half-close, `RESET`, `GOAWAY`,
+  `PING`/`PONG`, `RESOLVE`, a C ABI (`waf_*`) for compiled-to-WASM programs and a thin
+  JavaScript face.
+- **Reference relay** — Node WebSocket server that speaks WTP, dials TCP, forwards bytes,
+  enforces port and egress policy, quotas, stream limits, bounded queues and idle
+  timeouts, and never parses HTTP or TLS.
+- **Client (`wayfarer`)** — TLS via `rustls`, HTTP/1.1, and the `wayfarer fetch` command
+  with streaming timings and byte-exact checks.
+- **C client (`wayfetch`)** — hand-written HTTP/1.1 client compiled with clang to WASM
+  against `waf_*`, plus its Node host.
+- **Browser path** — service worker, harness page and JS face over `wtp.wasm`; a real
+  page loads in headless Chrome with no rewriting.
+- **Benchmark** — lossy-link comparison against the reference Wisp implementation over an
+  emulated TCP path in [bench/](bench/).
+- **Documentation** — [how it works](docs/guide/how-it-works.md), the protocol draft,
+  translator API, stack design, research notes, guides and the [v2 plan](docs/v2-plan.md).
+- **CI** — translator, relay, end-to-end integration, client, C client, browser, soak and
+  benchmark suites on every push and pull request.
+
+### Verified
+
+- 1 GiB transfer, byte-identical: 1024 MiB at 37.1 MiB/s in 27.6 s.
+- 100 streams for ten minutes: 59,760 MiB moved, zero stalls, peak relay queue 1.3 MiB
+  against a 408 MiB budget.
+- One stalled stream does not slow its neighbours.
+- `FIN`, `RESET`, `GOAWAY`, window accounting and decoder fuzzing covered by tests.
+- `wayfarer fetch` streams and matches reference bytes across plain, gzipped, chunked and
+  redirected responses.
+- A hand-written C client in WASM and a real page in headless Chrome both fetch through
+  the relay.
+- Lossy-link comparison: median small-request latency is 0.66–0.67x Wisp; bulk throughput
+  is at parity under 0–3% loss.
+
+### Limitations
+
+UDP, datagrams, WebTransport and other carriers, session and stream resumption, priorities
+beyond the advisory weight byte, HTTP/2, HTTP/3, rewriting, sandboxing, site patches,
+caching, accounts and remote browsers are not part of v1. They are tracked in the
+[v2 plan](docs/v2-plan.md) or remain deliberately out of scope.
+
+[1.0.0]: https://github.com/sectersion/wayfarer/releases/tag/v1.0.0
