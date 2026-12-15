@@ -15,7 +15,7 @@ https://example.com 200 OK
   Content-Type: text/html; charset=utf-8
   Transfer-Encoding: chunked
   Content-Encoding: gzip
-  body: 577 bytes, connect 2ms, tls 86ms, ttfb 0ms, total 115ms
+  body: 577 bytes, connect 3ms, tls 67ms, ttfb 94ms, total 94ms
 <!doctype html>...
 ```
 
