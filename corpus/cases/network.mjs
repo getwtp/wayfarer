@@ -56,13 +56,16 @@ export default [
                times.push(Math.round(performance.now() - started));
                text += decoder.decode(value, { stream: true });
              }
-             document.querySelector('[data-wf="chunks"]').textContent = String(times.length);
+             // The marker the corpus settles on has to be the last thing set:
+             // setting it first let a fast settle read __wf before it existed,
+             // which failed the case with "the document did not run".
              window.__wf = {
                chunks: times.length,
                first: times[0] ?? 0,
                last: times[times.length - 1] ?? 0,
                text,
              };
+             document.querySelector('[data-wf="chunks"]').textContent = String(times.length);
            })();
          </script>`,
       ),
