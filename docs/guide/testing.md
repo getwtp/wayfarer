@@ -7,6 +7,7 @@ cd translator && cargo test        # 28 tests: 21 core, 3 fuzz, 4 vectors
 cd translator && cargo clippy --all-targets
 cd relay && npm test               # 24 tests: 7 codec, 14 relay, 3 shared vectors
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
+node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
 cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
 cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
@@ -74,6 +75,16 @@ Building it found two relay bugs in the first hour, both now tested: the relay
 sent `FIN` when the origin ended even with unsent bytes still queued (which
 truncated any response bigger than the client's window), and a paused origin
 socket was never resumed when its queue drained.
+
+## The browser
+
+`node browser/test.mjs` starts a local origin page (HTML, stylesheet, PNG, a
+script's `fetch("api")`), the relay, and the harness server, then drives
+headless Chrome or Edge over CDP with Node's built-in WebSocket — no browser
+automation dependency. Two checks: the page's five requests all come through the
+relay and the browser really parses them (style applied, image decoded, JSON
+fetched); and `http://example.com/` loads through the service worker with no
+rewriting. See [The browser path](browser.md).
 
 `relay/test/client.mjs` is a test-only client. It is not the translator and must never grow into one: if it starts implementing behaviour the Rust core has, delete it and test through the core instead.
 

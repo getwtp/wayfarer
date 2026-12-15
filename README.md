@@ -8,6 +8,7 @@ cd relay && npm install && npm test  # 24 tests: the relay
 cd relay && npm run test:all         # builds the WASM and runs everything end to end
 cd client && cargo test              # 10 tests: TLS and HTTP through a real relay
 node c/build.mjs && node c/test.mjs  # 6 checks: the C client in WASM, incl. a real page
+node browser/test.mjs                # 2 checks: a page in headless Chrome via the service worker
 ```
 
 Fetch something:
@@ -25,7 +26,7 @@ node c/host.mjs http://example.com/ --relay 127.0.0.1:8081 --body
 | M1 transport: WTP core, relay, WASM ABI | done, 5 end-to-end checks |
 | M2 TLS + HTTP/1.1 + `wayfarer fetch` | done, byte-identical to curl |
 | M3 socket ABI for compiled-to-WASM programs | done: `c/wayfetch.c` linked against `waf_*`, fetches a real page |
-| M4 browser service worker | not started |
+| M4 browser service worker | done: a real page (example.com) and a full HTML/CSS/image/fetch page load through the worker |
 
 ## Start here
 

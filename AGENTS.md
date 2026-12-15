@@ -28,6 +28,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | `translator/` | WTP core, crate `wtp`. Compiled to WASM later. | Rust |
 | `client/` | TLS + HTTP/1.1 + the `wayfarer fetch` binary, crate `wayfarer`. | Rust |
 | `c/` | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` C ABI, and its Node host. | C + JS |
+| `browser/` | Service worker, harness page, JS face over `wtp.wasm`, and the headless-browser test. | JS + HTML |
 | `relay/test/client.mjs` | Minimal WTP client used only by tests. | JS |
 | `docs/` | Research, design, protocol, guides. | Markdown |
 
@@ -44,6 +45,9 @@ cd relay && npm install && npm test
 
 # C client: clang -> WASM, then fetch local + a real page through the relay
 node c/build.mjs && node c/test.mjs
+
+# Browser path: headless Chrome loads a page through the service worker (needs Chrome or Edge)
+node browser/test.mjs
 
 # Client: TLS and HTTP over the relay (unit + e2e, the e2e spawns node)
 cd client && cargo test
