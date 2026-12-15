@@ -22,6 +22,10 @@ All notable changes to Wayfarer are documented here. The format follows
   fails when its copy drifts from `spec/vectors.json`. Every host in this tree — the worker, the C
   client's host, the relay's integration and soak tests, the bench driver — loads
   `browser/wtp.wasm` from the release, and `client/` pins the crate by tag instead of by path.
+- **The HTTP/HTTPS layer moved to its own repository.** [getwtp/http](https://github.com/getwtp/http)
+  is `wayfarer-http` at `v1.1.0` — HTTP/1.1 and TLS over WTP, with the `wayfarer fetch` binary.
+  The package is renamed because it is one layer of the product and not the product; behaviour is
+  unchanged, and its end-to-end tests find the reference relay here through `WTP_RELAY_DIR`.
 
 ## [1.1.0] - 2026-12-15
 

@@ -18,7 +18,7 @@ cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
 cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 ```
 
-`client/tests/e2e.rs` spawns the real Node relay and a local HTTP server, then fetches through the whole stack. It covers a plain body, a redirect chain, and a truncated response — which must be an error, not a short read.
+The `wayfarer-http` end-to-end tests ([getwtp/http](https://github.com/getwtp/http)) spawn the real Node relay and a local HTTP server, then fetch through the whole stack. They cover a plain body, a redirect chain, and a truncated response — which must be an error, not a short read.
 
 ## The shared vectors
 

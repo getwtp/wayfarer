@@ -61,26 +61,6 @@ jobs:
       - run: npm ci
       - run: npm run test:all
 
-  client:
-    name: client — TLS and HTTP
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: client
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - run: rustup component add clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: client
-      - name: Install the relay the end-to-end test spawns
-        run: npm ci --prefix ../relay
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-
   c-client:
     name: c client — clang to WASM
     runs-on: ubuntu-latest
