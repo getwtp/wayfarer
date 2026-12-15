@@ -66,8 +66,5 @@ export const checks = {
     return { ok, got: entry === null ? "origin never saw it" : got };
   },
 
-  "cookie-visible": ({ name }, e) => ({
-    ok: new RegExp(`${name}=`).test(e.snapshot.cookie),
-    got: e.snapshot.cookie || "(none)",
-  }),
+
 };

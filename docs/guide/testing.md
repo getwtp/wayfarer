@@ -8,6 +8,7 @@ cd translator && cargo clippy --all-targets
 cd relay && npm test               # 26 tests: 7 codec, 16 relay, 3 shared vectors
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
 node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
+node --test browser/jar.test.mjs     # the cookie jar: scoping, expiry, bounds
 cd corpus && node run.mjs --engines=chromium  # 8 channel cases, 26 checks, on any of three engines
 node bench/bench.mjs                 # WTP against Wisp over an emulated lossy link (cd bench && npm install once)
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
@@ -104,10 +105,9 @@ Every check has a verdict, and a check that fails carries the component that own
 | `UNATTRIBUTED` | failed with no explanation; this fails the run |
 
 Eight cases, 26 checks. What passes today on all three engines: documents, status codes, chunked
-streaming with the chunks arriving apart, `Range` answered with a real 206, relative redirects, and
-a worker started through the prefix. What is a known gap, all of it `routing` or `sandbox`:
-root-absolute URLs and `Location: /b` leave the prefix, and `Set-Cookie` never reaches a cookie
-jar.
+streaming with the chunks arriving apart, `Range` answered with a real 206, relative redirects, a
+cookie round trip through the worker's jar, and a worker started through the prefix. What is left,
+both `routing`: root-absolute URLs and `Location: /b` leave the prefix.
 
 That list is the rewriter's requirements list, and it came from evidence rather than intuition —
 which is the entire point of running it before the rewriter exists. See

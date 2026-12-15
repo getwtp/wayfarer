@@ -55,6 +55,7 @@ node c/build.mjs && node c/test.mjs
 
 # Browser path: headless Chrome loads a page through the service worker (needs Chrome or Edge)
 node browser/test.mjs
+node --test browser/jar.test.mjs
 
 # Corpus: every channel through the service worker, in Chromium, Firefox and WebKit
 cd corpus && npm install && npx playwright install chromium && node run.mjs --engines=chromium
