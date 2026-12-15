@@ -10,6 +10,7 @@ How to work with Wayfarer, from the outside in.
 | [Fetching a URL](fetching-a-url.md) | you want to run the client and read its timings |
 | [Using the C ABI](c-client.md) | you want a C program in WASM to use the translator, or want to see how the `waf_*` boundary works |
 | [The browser path](browser.md) | you want a real page to load through a service worker, with no rewriting |
+| [Benchmark against Wisp](benchmark.md) | you want to know how WTP compares to Wisp on a lossy link |
 | [Testing](testing.md) | you are adding a feature and want to know what must pass |
 
 Reference material:

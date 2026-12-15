@@ -8,6 +8,7 @@ cd translator && cargo clippy --all-targets
 cd relay && npm test               # 26 tests: 7 codec, 16 relay, 3 shared vectors
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
 node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
+node bench/bench.mjs                 # WTP against Wisp over an emulated lossy link (cd bench && npm install once)
 cd relay && npm run test:all       # builds the WASM and runs everything, including integration
 cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
 cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
@@ -111,6 +112,15 @@ cd relay && npm run test:all
 | plain HTTP GET | real request/response semantics through the stack, including `FIN` |
 | 32 streams at once | multiplexing and per-stream isolation |
 | 4 MB round trip (~90 MB/s) | sustained throughput, not just correctness |
+
+## The lossy-link benchmark
+
+`bench/bench.mjs` is the v1 scope's stop-and-fix check: WTP and the reference
+Wisp implementation behind identical emulated bad TCP paths, fetching the same
+payloads. On 9 trials per point WTP is 0.66–0.67x Wisp's time for a small
+request in every loss configuration (its handshake is one round trip shorter)
+and 0.96–1.00x on bulk transfers, where the carrier's congestion window is the
+bottleneck. See [Benchmark against Wisp](benchmark.md).
 
 Two things this test caught that the unit tests could not:
 

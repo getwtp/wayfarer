@@ -9,6 +9,7 @@ cd relay && npm run test:all         # builds the WASM and runs everything end t
 cd client && cargo test              # 10 tests: TLS and HTTP through a real relay
 node c/build.mjs && node c/test.mjs  # 6 checks: the C client in WASM, incl. a real page
 node browser/test.mjs                # 2 checks: a page in headless Chrome via the service worker
+(cd bench && npm install) && node bench/bench.mjs  # WTP vs Wisp over a lossy link
 ```
 
 Fetch something:
