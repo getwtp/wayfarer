@@ -131,12 +131,12 @@ Both of the flow-control bugs this project has found were **the same mistake in 
 1. The **stream** window's top-up threshold was half of everything ever granted, so the threshold climbed past what the peer could hold. Fixed to half of the *remaining* window; `window_credits_are_not_lost_over_a_long_transfer` guards it.
 2. The **session** window had two faults: the client never granted back connection credit at all, and its `session_recv_window` was never decremented on receive, so the same cumulative threshold crept past the relay's budget and deadlocked after ~12 MiB. Fixed by charging arrivals against the window and granting half of what remains; `connection_credit_is_topped_up_too` guards the credit path, and the 1 GiB soak is the test that catches a regression in either.
 
-Proof from the last run:
+Proof from the full ten-minute run (`--bytes=1073741824 --seconds=600 --streams=100`):
 
 ```
-PASS  transfer: 1024 MiB byte-identical  (56.5 MiB/s one direction, 18.1s)
-PASS  concurrency: 100 streams for 30s  (2637 MiB, peak queue 384 KiB, 0 stalls)
-PASS  memory: relay queue stayed within the per-stream caps
+PASS  transfer: 1024 MiB byte-identical  (37.1 MiB/s one direction, 27.6s)
+PASS  concurrency: 100 streams for 600s  (59760 MiB, peak queue 1344 KiB, 0 stalls)
+PASS  memory: relay queue stayed within the per-stream caps  (peak 1.3 MiB of 408 MiB budget)
 ```
 
-The 10-minute variant (`--seconds=600`) is the same command; nothing in the script is time-limited.
+That run moved ~58 GiB across 100 concurrently active streams over ten minutes with zero stalls and a relay queue that never exceeded 1.3 MiB.
