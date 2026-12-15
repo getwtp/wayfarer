@@ -2,7 +2,7 @@
 
 **A web proxy built from scratch, protocol first.**
 
-[![CI](https://github.com/sectersion/wayfarer/actions/workflows/ci.yml/badge.svg?branch=wtp-v1)](https://github.com/sectersion/wayfarer/actions/workflows/ci.yml)
+[![CI](https://github.com/sectersion/wayfarer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sectersion/wayfarer/actions/workflows/ci.yml)
 
 Most web proxies are a proxy glued to a transport somebody else wrote. Wayfarer is the
 transport: **WTP** (Wayfarer Transport Protocol) carries TCP streams over a single
@@ -133,6 +133,7 @@ manual run.
 - [Benchmark](docs/guide/benchmark.md) — how the comparison is built and what it means.
 - [Testing](docs/guide/testing.md) — what must pass before a commit.
 - [Changelog](CHANGELOG.md) — release history.
+- [Contributing](CONTRIBUTING.md) — fork, branch, commit, pull request and merge workflow.
 - [Design](docs/design/000-stack.md) — the full stack, security model and build order.
 - [Research](docs/research/000-the-stack-and-its-history.md) — thirty years of proxy stacks,
   and where the current one is still weak.

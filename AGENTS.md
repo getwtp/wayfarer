@@ -35,6 +35,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | `rust-toolchain.toml` | Stable Rust with clippy, rustfmt and the wasm target, for CI and local alike. | TOML |
 | `LICENSE`, `LICENSE-spec` | Code is AGPL-3.0-only; the protocol and its vectors are CC BY 4.0. | text |
 | `SECURITY.md` | How to report a vulnerability, and what is in scope. | Markdown |
+| `CONTRIBUTING.md` | Fork, branch, commit, pull request and merge workflow. | Markdown |
 | `docs/` | Research, design, protocol, guides. | Markdown |
 
 ## Commands
@@ -107,7 +108,7 @@ Every behaviour gets a test in the same commit. Prefer tests that would fail lou
 - Imperative subject, under ~70 characters: `translator: bound writes by peer credit`.
 - Body explains *why*, not what the diff shows.
 - Scope prefix by area: `protocol:`, `relay:`, `translator:`, `docs:`, `spec:`.
-- Commit often, push to `wtp-v1`. Merge to `main` only when explicitly asked.
+- Work on a topic branch and open a pull request to `main`; see [CONTRIBUTING.md](CONTRIBUTING.md). Merge only after CI is green and review is complete.
 - **Always push after every commit.** A commit is not finished until it is pushed to the current branch's remote; never leave commits local-only.
 
 ### 8. Do not commit
