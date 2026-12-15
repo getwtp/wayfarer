@@ -26,7 +26,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | Path | What | Language |
 |---|---|---|
 | `spec/vectors.json` | Golden frames and varints. The single source of truth for the wire format. | data |
-| `rewriter/` | Prefix mapping for a response body: HTML attributes and CSS `url()`. The second WASM crate. | Rust |
+| [getwtp/rewriter](https://github.com/getwtp/rewriter) | Prefix mapping for a response body: HTML attributes and CSS `url()`; its own repository since 0.1.0, consumed as a pinned release asset. | Rust |
 | [getwtp/wtls](https://github.com/getwtp/wtls) | TLS 1.3 for the browser path, written here over RustCrypto; its own repository since 0.1.0, consumed as a pinned release asset (`node browser/fetch-wtls.mjs`). | Rust |
 | `relay/` | Reference relay: WebSocket in, TCP out. Nothing parsed. | TypeScript/JS (Node) |
 | `translator/` | WTP core, crate `wtp`. Compiled to WASM later. | Rust |
@@ -58,8 +58,7 @@ cd relay && npm install && npm test
 node c/build.mjs && node c/test.mjs
 
 # Rewriter: the body pass, and the WASM both browser paths load
-cd rewriter && cargo test && cargo clippy --all-targets && cargo fmt
-cd rewriter && cargo build --release --target wasm32-unknown-unknown
+node browser/fetch-rewriter.mjs   # the pinned rewriter.wasm; the crate is getwtp/rewriter now
 
 # TLS 1.3 for the browser path (rustls is the test server, not the client)
 node browser/fetch-wtls.mjs   # the pinned wtls.wasm; the crate is getwtp/wtls now
