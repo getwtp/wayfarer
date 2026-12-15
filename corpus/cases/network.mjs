@@ -120,19 +120,8 @@ export default [
       },
     }),
     assertions: [
-      {
-        check: "origin-header",
-        path: "/data",
-        header: "range",
-        matches: "^bytes=0-4$",
-        known: { owner: "routing", why: "the worker builds each request and drops its headers" },
-      },
-      {
-        check: "element-text",
-        key: "rangeStatus",
-        value: "206",
-        known: { owner: "routing", why: "no Range header means the origin answers 200 with the whole body" },
-      },
+      { check: "origin-header", path: "/data", header: "range", matches: "^bytes=0-4$" },
+      { check: "element-text", key: "rangeStatus", value: "206" },
     ],
   },
 ];
