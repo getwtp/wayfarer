@@ -131,7 +131,7 @@ The Rust libraries are their own repositories — [translator](https://github.co
 `cargo test && cargo clippy --all-targets` there, not here. This tree consumes them as pinned
 release assets and checks the pins agree. The pins are the tags that
 [`browser/fetch-wtp.mjs`](browser/fetch-wtp.mjs), [`fetch-wtls.mjs`](browser/fetch-wtls.mjs) and
-[`fetch-rewriter.mjs`](browser/fetch-rewriter.mjs) name — `v1.5.0`, `v0.1.1` and `v0.1.1` today —
+[`fetch-rewriter.mjs`](browser/fetch-rewriter.mjs) name — `v1.5.1`, `v0.1.1` and `v0.1.1` today —
 with the vectors-parity job curling the translator's `tests/vectors.json` from the same tag the
 core is pinned at, so the vendored copy checked is the one the worker runs.
 [getwtp/http](https://github.com/getwtp/http) has no pin here: `wayfarer fetch` is installed from
