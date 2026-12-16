@@ -105,6 +105,15 @@ export class StreamTable {
       id,
       carrier,
       socket: null,
+      // draft 02 §3.5: the client's scheduling metadata, honoured from the
+      // moment this stream has bytes to send.
+      weight: Math.max(1, req.weight ?? 16),
+      parent: req.parent ?? null,
+      // The pacing group until the dial settles it: the destination as asked
+      // for, so a stream has a group from the first byte it queues.
+      destKey: `${req.ip ?? req.host}:${req.port}`,
+      deficit: 0,
+      scheduled: null,
       pending: [],
       sendWindow: carrier.limits.initStreamWindow,
       recvWindow: this.config.initStreamWindow,
@@ -160,6 +169,9 @@ export class StreamTable {
     socket.on("connect", () => {
       socket.setTimeout(0);
       stream.connected = true;
+      // The pacing group is the resolved destination, not the name the client
+      // asked for: two names that land on one address share one budget.
+      carrier.schedule.rebind(stream, `${socket.remoteAddress}:${req.port}`);
       this.flush(stream);
     });
     socket.on("data", (chunk) => {
@@ -271,23 +283,17 @@ export class StreamTable {
     this.flush(stream);
   }
 
+  /// Queued bytes leave through the carrier's rotation, not from here: which
+  /// stream's bytes go out first is a scheduling decision (§9), and this is
+  /// where they become available for one.
   flush(stream) {
-    const carrier = stream.carrier;
-    while (stream.pending.length > 0) {
-      const allowed = Math.min(stream.sendWindow, carrier.sendWindow, this.config.maxFrame);
-      if (allowed <= 0) return;
-      const chunk = stream.pending[0];
-      const take = Math.min(allowed, chunk.length);
-      const piece = take === chunk.length ? chunk : chunk.subarray(0, take);
-      carrier.send(dataFrame(stream.id, piece));
-      stream.sendWindow -= take;
-      carrier.sendWindow -= take;
-      stream.pendingBytes -= take;
-      stream.bytesIn += take;
-      this.session.bytesOut += take;
-      if (take === chunk.length) stream.pending.shift();
-      else stream.pending[0] = chunk.subarray(take);
-    }
+    if (stream.pendingBytes > 0) stream.carrier.schedule.ready(stream);
+    else this.settle(stream);
+  }
+
+  /// A stream the rotation has emptied, or cannot serve right now: let its
+  /// origin run again if the queue drained, and end it if the origin is done.
+  settle(stream) {
     if (stream.paused && stream.pendingBytes <= this.config.maxPendingBytes / 2) {
       stream.paused = false;
       stream.socket?.resume();
@@ -365,6 +371,7 @@ export class StreamTable {
     if (this.streams.get(stream.id) !== stream) return;
     this.streams.delete(stream.id);
     stream.carrier.streamCount--;
+    stream.carrier.schedule.forget(stream);
   }
 
   /// A carrier is gone: its streams go with it (§8.3 — a stream is pinned to

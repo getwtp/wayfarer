@@ -23,6 +23,7 @@ import {
   resetFrame,
 } from "./protocol.mjs";
 import { selectVersion, offerCapsVersion, checkCaps, serverCaps } from "./negotiate.mjs";
+import { CarrierSchedule, DEFAULT_BURST, DEFAULT_QUANTUM } from "./schedule.mjs";
 
 export class Carrier {
   constructor({ ws, ip, config, sessions, log }) {
@@ -44,6 +45,18 @@ export class Carrier {
     this.recvConsumed = 0;
     this.streamCount = 0;
     this.lastStreamId = 0;
+    // draft 02 §3.5: the sender that advertises `priority = 1` is the sender
+    // that schedules by weight and parent, so the rotation lives here.
+    this.schedule = new CarrierSchedule(this, {
+      burstBytes: config.burstBytes ?? DEFAULT_BURST,
+      quantum: config.quantumBytes ?? DEFAULT_QUANTUM,
+    });
+  }
+
+  /// How many more bytes may be written into the WebSocket before its own buffer
+  /// is full enough to cost another stream latency: the burst window (§9).
+  burstRoom(cap) {
+    return cap - this.ws.bufferedAmount;
   }
 
   start() {
@@ -158,7 +171,7 @@ export class Carrier {
           initSessionWindow: this.config.initSessionWindow,
           maxFrame: this.config.maxFrame,
           maxDatagram: 0,
-          caps: serverCaps(version),
+          caps: serverCaps(version, { priority: this.config.priority }),
           // §3.4: the caps encoding follows the version this frame settles.
         capsVersion: version,
       }),
@@ -229,6 +242,7 @@ export class Carrier {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.idle);
+    this.schedule.stop();
     this.session?.detach(this);
   }
 }

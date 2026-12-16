@@ -83,6 +83,52 @@ All responses byte-identical in every run.
   lossy link; on what a user feels — time to first byte — we do, and on raw
   throughput we are not behind.
 
+## Carrier coupling and priority — `coupling.mjs` and `fairness.mjs`
+
+Draft 01 §16 and §17 issue 6 ask what one stalled stream costs its 63 neighbours,
+and `docs/v2-plan.md` A4 asks whether priorities and pacing earn their complexity.
+Both are answered here, on the same emulated path, with every response checked
+byte for byte.
+
+```sh
+node bench/coupling.mjs    # 64 streams, one stalled, 1% loss, 1 or 2 carriers
+node bench/fairness.mjs    # 64 bulk streams, then small requests behind them
+```
+
+**A stalled stream costs its neighbours nothing measurable.** 64 streams of
+512 KiB, 1% loss, 10 ms RTT, one stream reading 8 KiB and then stopping for good:
+the other 63 finished in 34.1 s against 34.3 s with no stalled stream (−0.6%,
+one trial). Per-stream flow control is what bounds it: an unread stream can hold
+one 256 KiB stream window, 3% of the 8 MiB session window, and nothing else.
+
+**What a second carrier recovers is capacity, not stall immunity.** The same 63
+streams finish in 17.3 s on two carriers (1.98x) and 35.7 s when the stalled
+stream has one carrier to itself — the stall was never the cost. That is A5's
+question, not A4's, and it is why carrier binding is worth doing.
+
+**What priorities fix is the queue behind bulk traffic.** A 1 KiB response opened
+700 ms into 64 bulk streams on a 1% loss carrier waited up to 27.6 s for its first
+byte from the unstyled relay, which writes every stream straight into the
+WebSocket. With bounded per-stream queues and weighted round-robin it waits up to
+5.1 s, and the relay holds 1.00 MiB instead of 7.81 MiB:
+
+| 64 bulk streams + 4 small requests, 1% loss | unstyled relay | scheduled relay |
+|---|---|---|
+| worst first byte, any small request | 27613 ms | 5106 ms |
+| median first byte | 4780 ms | 3748 ms |
+| peak bytes held in the carrier | 7.81 MiB | 1.00 MiB |
+| bulk completion (median of 3) | 35058 ms | 33124 ms |
+
+3 trials per column, 512 KiB per bulk stream, same origin, same link, all
+responses byte-identical. The remaining 3–5 s is the emulator's own queue on the
+path — a clean 2 ms link puts the same request at 32 ms — so what the relay
+removed is the part the relay was holding.
+
+The weight ratio itself is measured off the wire in `relay/test/priority.test.mjs`
+and `relayd/src/sched.rs`: with one carrier window of credit to spend, a stream
+weighted 8 gets more than three times the bytes of one weighted 1, and no child's
+bytes precede a live parent's.
+
 ## Caveats
 
 This is an emulation on one machine, not a field test across a real lossy

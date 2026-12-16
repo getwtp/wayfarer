@@ -40,6 +40,10 @@ WAF_IMPORT_X("waf", waf_last_error) uint32_t waf_last_error(uint32_t handle);
 /* Opens a stream to host:port. Returns the stream id, or a negative code. */
 WAF_IMPORT_X("waf", waf_open) int32_t waf_open(uint32_t handle, const char *host, uint32_t host_len, uint16_t port);
 
+/* The same, with draft 01 §9's scheduling metadata: weight 1..=255, and the
+   stream this one waits behind, or 0 for none. */
+WAF_IMPORT_X("waf", waf_open_ex) int32_t waf_open_ex(uint32_t handle, const char *host, uint32_t host_len, uint16_t port, uint8_t weight, uint32_t parent);
+
 /* Writes into a stream, bounded by peer credit. Returns bytes accepted. */
 WAF_IMPORT_X("waf", waf_write) int32_t waf_write(uint32_t handle, uint32_t stream, const uint8_t *buf, uint32_t len);
 
