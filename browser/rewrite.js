@@ -40,7 +40,6 @@ export function mapUrl(value, target) {
 // The body pass is the same rules over markup and CSS, run inside the rewriter
 // crate: the crate owns the grammar, the worker owns the bytes it hands over.
 const REWRITER = "/rewriter.wasm";
-const GROWTH = 9;
 let rewriter = null;
 
 function load() {
@@ -57,35 +56,68 @@ function load() {
   return rewriter;
 }
 
-// Returns the rewritten body, or null when the pass cannot run — no module, or
-// output larger than the room reserved — so the caller passes bytes through
-// rather than serving a page it cannot vouch for.
-export async function mapBody(kind, bytes, target) {
+// What the ABI's negative returns mean, from getwtp/rewriter's src/abi.rs: -1
+// the output did not fit, -2 a configuration the pass cannot use, -3 a span it
+// cannot read. One code for all three — which is what this call used to get —
+// cannot tell a retry from a bug, so a bad origin looked exactly like a full
+// buffer and the page was served unmapped with nothing saying why.
+const SHORT_OUTPUT = -1;
+const BAD_CONFIG = -2;
+const BAD_SPAN = -3;
+
+function why(code) {
+  if (code === BAD_CONFIG) return "the origin or prefix is not a configuration the pass can use";
+  if (code === BAD_SPAN) return "a span the pass needed was null";
+  return `the pass returned ${code}`;
+}
+
+// Returns the rewritten body, or null when there is nothing to rewrite, and
+// throws with the ABI's own reason when the pass refuses — so the caller can
+// pass bytes through rather than serving a page it cannot vouch for, and can
+// say why it did.
+//
+// `core` is the instantiated module. The worker passes nothing and the loader
+// supplies it, because a service worker cannot read a file; a test passes the
+// same wasm read from disk.
+export async function mapBody(kind, bytes, target, core) {
+  // A body of no bytes arrives as it left: the pass answers 0 for one whatever
+  // the configuration is, and loading the wasm to be told so is waste.
   if (bytes.length === 0) return null;
-  const core = await load();
+  const wasm = core ?? (await load());
   const encoder = new TextEncoder();
   const origin = encoder.encode(new URL(target).origin);
   const prefix = encoder.encode(PREFIX);
   const originLen = Math.max(origin.length, 1);
-  const cap = bytes.length * GROWTH + 4096;
-  const input = core.rwa_alloc(bytes.length);
-  const originPtr = core.rwa_alloc(originLen);
-  const prefixPtr = core.rwa_alloc(prefix.length);
-  const out = core.rwa_alloc(cap);
+  const input = wasm.rwa_alloc(bytes.length);
+  const originPtr = wasm.rwa_alloc(originLen);
+  const prefixPtr = wasm.rwa_alloc(prefix.length);
+  // rwa_bound is the rewriter's own worst case for a body this length, so one
+  // allocation covers it. `len * 9 + 4096` was a guess, and a dense body
+  // against a long origin is past it.
+  let cap = wasm.rwa_bound(bytes.length, origin.length, prefix.length);
+  let out = wasm.rwa_alloc(cap);
   try {
-    const mem = new Uint8Array(core.memory.buffer);
+    const mem = new Uint8Array(wasm.memory.buffer);
     mem.set(bytes, input);
     if (origin.length > 0) mem.set(origin, originPtr);
     mem.set(prefix, prefixPtr);
-    const rewrite = kind === "css" ? core.rwa_rewrite_css : core.rwa_rewrite_html;
-    const n = rewrite(input, bytes.length, originPtr, origin.length, prefixPtr, prefix.length, out, cap);
-    if (n < 0) return null;
-    return new Uint8Array(core.memory.buffer).slice(out, out + n);
+    const rewrite = kind === "css" ? wasm.rwa_rewrite_css : wasm.rwa_rewrite_html;
+    for (let attempt = 0; ; attempt += 1) {
+      const n = rewrite(input, bytes.length, originPtr, origin.length, prefixPtr, prefix.length, out, cap);
+      if (n >= 0) return new Uint8Array(wasm.memory.buffer).slice(out, out + n);
+      if (n !== SHORT_OUTPUT) throw new Error(`rewrite: ${why(n)}`);
+      // A short answer after rwa_bound is not something to keep guessing at:
+      // grow once, and treat a second one as the bug it would be.
+      if (attempt > 0) throw new Error(`rewrite: no capacity was enough (${cap} bytes)`);
+      wasm.rwa_dealloc(out, cap);
+      cap *= 2;
+      out = wasm.rwa_alloc(cap);
+    }
   } finally {
-    core.rwa_dealloc(input, bytes.length);
-    core.rwa_dealloc(originPtr, originLen);
-    core.rwa_dealloc(prefixPtr, prefix.length);
-    core.rwa_dealloc(out, cap);
+    wasm.rwa_dealloc(input, bytes.length);
+    wasm.rwa_dealloc(originPtr, originLen);
+    wasm.rwa_dealloc(prefixPtr, prefix.length);
+    wasm.rwa_dealloc(out, cap);
   }
 }
 
