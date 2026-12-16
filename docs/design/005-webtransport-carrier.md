@@ -2,7 +2,7 @@
 
 Draft 02 §3.5.1 gives WebTransport one carrier per QUIC connection: a reliable
 control stream for stream-0 frames, one reliable stream per WTP stream, and the
-capability values `3` (and, from A3, `4`). `relayd` serves it
+capability values `3` (and, from A3, `4`). `posthouse` serves it
 (`docs/design`'s A2 milestone). This is the other end: what the browser does with
 it, what a headless page proved, and where the browser stops.
 
@@ -30,7 +30,7 @@ is the whole point of §8.2.
    QUIC stream otherwise. The kind has to be checked first: a `CONNECT` names the
    stream it opens in its own stream field and still belongs on the control
    channel. The list is `CONTROL_FRAMES`, the mirror of `stream_scoped` in
-   `relayd/src/carrier/frames.rs`.
+   `posthouse/src/carrier/frames.rs`.
 2. **Open a stream when its first frame appears.** The QUIC stream is opened
    lazily and its first bytes are the WTP stream id as a varint (§3.5.1). It is
    closed when the *relay* ends its side, not when the client sends `FIN`: a
@@ -66,7 +66,7 @@ page, because the core's own offer is exactly that case (`0x0001`,
 
 ## What the headless page proved
 
-`node browser/test-webtransport.mjs`, Chrome 158 on Windows 11, relayd release
+`node browser/test-webtransport.mjs`, Chrome 158 on Windows 11, posthouse release
 build, echo origin on loopback:
 
 | Check | Result |
@@ -81,7 +81,7 @@ build, echo origin on loopback:
 | A WebTransport attach that handshakes as version 1 | `ERROR` `0x0104`, "no webtransport carrier for version 1" |
 | The relay after both refusals | still serving |
 
-The certificate is not a problem: Chrome accepts `relayd`'s default self-signed
+The certificate is not a problem: Chrome accepts `posthouse`'s default self-signed
 identity through `serverCertificateHashes` (ECDSA P-256, which is what Chrome
 requires for a pinned certificate hash).
 
@@ -111,8 +111,8 @@ browser's connection credit and the late-credit path — were both innocent:
 | Candidate | What settled it |
 |---|---|
 | Chrome's connection-level credit | Two streams with one stalled wedged at the same per-stream figure as eight, so nothing shared was being spent; Chrome delivered 901 506 bytes to `wt.js` on the reading stream and then nothing at all, because nothing was being sent |
-| `relayd`'s late-credit path at a stream's fourth window | At the wedge the relay still held 160 KiB of unspent credit for that stream, the carrier had 7.8 MiB of its 8 MiB, and the client had emitted five `WINDOW` frames. Credit was never the binding constraint |
-| The Rust client | `relayd/test/webtransport.mjs` finishes the same 8 × 1 MiB shape with a stalled stream in 8 ms, so the wire and the windows were fine |
+| `posthouse`'s late-credit path at a stream's fourth window | At the wedge the relay still held 160 KiB of unspent credit for that stream, the carrier had 7.8 MiB of its 8 MiB, and the client had emitted five `WINDOW` frames. Credit was never the binding constraint |
+| The Rust client | `posthouse/test/webtransport.mjs` finishes the same 8 × 1 MiB shape with a stalled stream in 8 ms, so the wire and the windows were fine |
 
 ### What changed
 
@@ -142,7 +142,7 @@ longer a number anyone has to know.
 ## A relay bug this found
 
 A WTP `FIN` can overtake the bytes its stream still owes. `stream_writer` in
-`relayd/src/carrier/link/wt/tasks.rs` selects on the stream's control queue
+`posthouse/src/carrier/link/wt/tasks.rs` selects on the stream's control queue
 first (`biased`), so a `FIN` that the scheduler queued after the last data frames
 is written *before* them; the client then sees `DATA` after the end of its
 stream and, for the pinned core, a `PROTOCOL_VIOLATION`. It shows up as soon as a

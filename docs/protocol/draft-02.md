@@ -646,14 +646,14 @@ neither changes a wire rule.
    boundary and cannot see this. The 32-stream measurement in §16.2 is below the
    ceiling.
 2. **The Windows figures this section first carried were the bench, not the
-   relay.** `bench/coupling.mjs` and `relayd/test/soak.mjs` asked Windows for the
+   relay.** `bench/coupling.mjs` and `posthouse/test/soak.mjs` asked Windows for the
    relay's resident bytes with a synchronous PowerShell spawn every 500 ms,
    inside the process that is also the client and the emulated link. Same relay,
    same configuration: 84 s sampled that way against 36 s not sampled, while the
    Node reference's unsampled run took 36 s. A spawn also outlived the soak's own
    2 s frame deadline while the client was blocked in it, which read as a relay
    unable to complete 100 concurrent streams. Re-measured with a sampler that
-   does not block the event loop, on the same device (`wayfarer#81`), `relayd`
+   does not block the event loop, on the same device (`wayfarer#81`), `posthouse`
    carries the §16 table's four 64-stream configurations in 34.57 s, 31.76 s,
    17.25 s and 34.80 s — the isolated-carrier one included, every response
    byte-identical — and moves 100 concurrent streams in 2.91 s, with the soak's

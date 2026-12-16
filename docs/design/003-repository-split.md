@@ -2,7 +2,7 @@
 
 Status: decided, revised 2026-12-15 after v1.1.0. Org is [getwtp](https://github.com/getwtp);
 Phases 1–3 are done (`wtls`, `rewriter`, `translator`), with the vectors vendored and the parity
-job green before the translator moved. `http` is next; `relayd` waits for A6. Applies alongside
+job green before the translator moved. `http` is next; `posthouse` waits for A6. Applies alongside
 [the v2 plan](../v2-plan.md).
 
 Wayfarer is one repository today, and it has become four kinds of thing: a wire protocol with
@@ -36,7 +36,7 @@ Everything else is a library that implements or uses the wire, or the product.
 | `getwtp/wtls` | TLS 1.3 client, the `wts_*` ABI, `wtls.wasm`, its size gate, chain and OCSP tests | A TLS 1.3 client for `wasm32-unknown-unknown`. Consumed by the browser path at a pinned tag. **Done: v0.1.0.** |
 | `getwtp/http` | `client/`: HTTP/1.1 over a WTP stream, the TLS channel glue, `wayfarer fetch` | The HTTP/HTTPS layer: a client library that uses the protocol and does not define it. |
 | `getwtp/rewriter` | `rewriter/`: the body pass and its wasm | A pure function over a response body. Nothing about it is Wayfarer-specific. **Done: v0.1.0.** |
-| `getwtp/relayd` | Native relay, WebTransport/QUIC server, policy, soak | A deployable service with its own ops surface. Created at milestone A6, not before. |
+| `getwtp/posthouse` | Native relay, WebTransport/QUIC server, policy, soak | A deployable service with its own ops surface. Created at milestone A6, not before. |
 
 Five details that matter more than the table:
 
@@ -45,7 +45,7 @@ Five details that matter more than the table:
   the contract's; `wayfarer` runs the crate's vector suite in a cross-repository CI job on every
   push. A failing vector is a red build in both places, not an issue. This is the mechanism that
   makes the cut safe, and it comes **before** the translator moves.
-- **The Node reference relay stays with the contract**, not with `relayd`. It is the readable
+- **The Node reference relay stays with the contract**, not with `posthouse`. It is the readable
   implementation every vector is checked against, and it belongs in the same commit as the
   vectors.
 - **`bench/` stays with the contract.** It measures WTP against Wisp over an emulated TCP path; it
@@ -62,7 +62,7 @@ flowchart LR
   wtls[getwtp/wtls<br/>TLS 1.3 for wasm] --> wayfarer
   rewriter[getwtp/rewriter<br/>body pass] --> wayfarer
   http[getwtp/http<br/>HTTP over WTP] --> wayfarer
-  translator --> relayd[getwtp/relayd<br/>native relay]
+  translator --> posthouse[getwtp/posthouse<br/>native relay]
 ```
 
 ## Order: cut the independent things first
@@ -104,7 +104,7 @@ product and this is one layer of it; the binary keeps the product name, so the c
 `wayfarer fetch`. Its end-to-end tests find the reference relay through `WTP_RELAY_DIR` or a
 sibling checkout, because the relay is another repository now.
 
-**Phase 5 — `relayd` when it exists** (milestone A6), never before it.
+**Phase 5 — `posthouse` when it exists** (milestone A6), never before it.
 
 ## What the split costs, and how to pay it early
 
@@ -136,4 +136,4 @@ than paying the queue. That is a one-way door worth naming now rather than disco
 - Does the JavaScript face over `wtp.wasm` live with the contract or with the library? It is a
   thin binding, and it is what the C client's host and the harness both use. Proposed: with the
   translator, once the ABI is its own artifact.
-- Does `relayd` share the Node relay's policy tests or fork them?
+- Does `posthouse` share the Node relay's policy tests or fork them?

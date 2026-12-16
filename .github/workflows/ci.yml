@@ -135,12 +135,12 @@ jobs:
       - run: npm run build:wasm
       - run: node test/soak.mjs --bytes=67108864 --seconds=15 --streams=32
 
-  relayd:
-    name: relayd — Rust relay, WebSocket carrier
+  posthouse:
+    name: posthouse — Rust relay, WebSocket carrier
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: relayd
+        working-directory: posthouse
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -174,7 +174,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: relayd
+        working-directory: posthouse
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

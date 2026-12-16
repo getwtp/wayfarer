@@ -114,7 +114,7 @@ Measured on the CI bench host (GitHub Actions `ubuntu-latest`: ubuntu-26.04, AMD
 Wall rates on a shared runner are noisy; the per-core figure is the relay process's own
 CPU time, and the memory figures are each relay process sampled by the same soak.
 
-| Metric | Rust relay (`relayd`, 1 thread) | Node reference (`relay/src`) |
+| Metric | Rust relay (`posthouse`, 1 thread) | Node reference (`relay/src`) |
 |---|---|---|
 | Throughput, Rust `wtp` client, 256 MiB | 885.8 MiB/s (370–1414) | 656.4 MiB/s (459–744) |
 | Throughput per relay-CPU-second | **1422 MiB/s** | **557 MiB/s** (2.55× less) |
@@ -129,7 +129,7 @@ the soak. It is slower on one large stream through the JS client (221 vs 316 MiB
 is the number to keep honest: the per-core gate is what the design claims. Method,
 conditions and the carrier-coupling measurement are in [`bench/README.md`](bench/README.md);
 the Rust relay's own defaults and bounded-memory arithmetic are in
-[`relayd/README.md`](relayd/README.md).
+[`posthouse/README.md`](posthouse/README.md).
 
 ## Tests
 

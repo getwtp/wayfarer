@@ -1,4 +1,4 @@
-# relayd — the Rust relay
+# posthouse — the Rust relay
 
 The production Wayfarer relay: a native server state machine over the `wtp` wire
 codec, forwarding TCP streams for a client that has been negotiated and pinned,
@@ -95,12 +95,12 @@ Deliberately **not** here, and not advertised in any capability list:
 | `src/carrier/` | One carrier: handshake, frame dispatch, idle timeout, over either transport. |
 | `src/carrier/link/` | The transport itself: `ws` (one coalesced WebSocket) and `wt` (a control stream, one stream per WTP stream, one writer per stream). |
 | `src/webtransport.rs` | The QUIC/HTTP-3 endpoint, its TLS identity, and the per-IP cap it shares with the WebSocket listener. |
-| `src/bin/wt_client/` | `relayd-wt-client`: a WebTransport client for the tests, beside the browser's own carrier (`browser/wt.js`). It also drives A6's `RESUME` and priorities cells over QUIC (`--resume`, `--priority`). |
+| `src/bin/wt_client/` | `posthouse-wt-client`: a WebTransport client for the tests, beside the browser's own carrier (`browser/wt.js`). It also drives A6's `RESUME` and priorities cells over QUIC (`--resume`, `--priority`). |
 | `src/forward.rs` | One stream: dial, forward under both windows, end. |
 | `src/window.rs` | A byte ledger with a waker — used for both windows. |
 | `src/pool.rs` | Reusable frame buffers, recycled through the WebSocket sink. |
 | `src/server.rs` | Listener, subprotocol-required upgrade, per-IP cap. |
-| `src/bin/client.rs` | `relayd-client`: the `wtp` crate's client, for interop. |
+| `src/bin/client.rs` | `posthouse-client`: the `wtp` crate's client, for interop. |
 | `test/` | Address parity table, interop, soak. |
 | `bench/` | Throughput against the Node relay. |
 
@@ -179,7 +179,7 @@ on the same CI run.
 
 Both defaults are from measurement, not preference. With 64 streams × 256 KiB at
 1% loss and one stream stalled, the stall cost the other 63 nothing measurable
-(−1.7% Node, −3.6% relayd), while a second carrier halved the time (1.94× and
+(−1.7% Node, −3.6% posthouse), while a second carrier halved the time (1.94× and
 2.00×), and the stalled-stream-alone control finished at the one-carrier time. On
 WebTransport, 32 streams × 256 KiB through 5% datagram loss showed a 0.0% stall
 cost and every moving stream byte-exact. Raw numbers and method:
@@ -187,13 +187,13 @@ cost and every moving stream byte-exact. Raw numbers and method:
 
 ## Policy parity with the Node relay
 
-`relayd` ports `relay/src/address.mjs` line for line, including its reason
+`posthouse` ports `relay/src/address.mjs` line for line, including its reason
 strings, and both sides are tested against one shared table
 (`test/address-table.json`, 47 destinations covering every IPv4 special-purpose
 block, IPv6 global unicast, `2001:db8::/32`, `2002::/16`, NAT64, `::ffff:` mapped
 forms, the deprecated IPv4-compatible form, and unparseable input):
 
-- `tests/address.rs` — `relayd::address::block_reason` against every row.
+- `tests/address.rs` — `posthouse::address::block_reason` against every row.
 - `node test/parity.mjs` — `relay/src/address.mjs::blockReason` against the same rows.
 
 Port policy, per-IP caps, idle timeouts, stream limits, the byte quota and the
@@ -205,11 +205,11 @@ unit test, so the check is the protocol behaviour and not a private function.
 ```sh
 cargo build --release
 
-./target/release/relayd                       # :8081, ports 443/80, private off
-./target/release/relayd --port=0 --allow-private --ports=any    # harness mode
-./target/release/relayd --threads=1 --max-streams=256 --idle-ms=60000
-./target/release/relayd --wt-port=4433                             # add WebTransport, self-signed
-./target/release/relayd --wt-port=4433 --wt-cert=cert.pem --wt-key=key.pem
+./target/release/posthouse                       # :8081, ports 443/80, private off
+./target/release/posthouse --port=0 --allow-private --ports=any    # harness mode
+./target/release/posthouse --threads=1 --max-streams=256 --idle-ms=60000
+./target/release/posthouse --wt-port=4433                             # add WebTransport, self-signed
+./target/release/posthouse --wt-port=4433 --wt-cert=cert.pem --wt-key=key.pem
 ```
 
 Flags: `--port`, `--host`, `--ports=443,80|any`, `--allow-private`,
@@ -218,7 +218,7 @@ Flags: `--port`, `--host`, `--ports=443,80|any`, `--allow-private`,
 free port and the line
 
 ```
-relayd webtransport on 127.0.0.1:4433 cert-sha256=aa:bb:…
+posthouse webtransport on 127.0.0.1:4433 cert-sha256=aa:bb:…
 ```
 
 is what a client pins. Without `--wt-cert`/`--wt-key` the endpoint generates a
@@ -279,14 +279,14 @@ Results on a Ryzen 5 5500GT (Windows 11, Node 24):
   process spawn on Windows, so the timed run uses `--no-rss`).
 - Throughput, one stream, median of three trials, payload 256 MiB:
 
-| Client | Node relay (`relay/src`) | Rust relay (`relayd`, 1 thread) | Ratio |
+| Client | Node relay (`relay/src`) | Rust relay (`posthouse`, 1 thread) | Ratio |
 |---|---|---|---|
 | Node WTP test client | 191 MiB/s | 212 MiB/s | 1.11× |
 | Rust `wtp` client | 270 MiB/s | 462 MiB/s | 1.71× |
 
 The Node client is itself the ceiling at ~200 MiB/s (both relays flatten there),
 which is why the Rust client row is the honest per-core comparison: same machine,
-same origin, same payload, one thread each. The remaining cost in `relayd` is the
+same origin, same payload, one thread each. The remaining cost in `posthouse` is the
 copy chain — origin read → frame buffer → WebSocket write — plus one task hop per
 burst; the next step would be a vectored write that hands the read buffer to the
 WebSocket without an intermediate copy.
@@ -298,7 +298,7 @@ Node 22.23.5), 2026-12-16. Wall rates on a shared runner are a distribution, so
 the per-core claim is the relay process's own CPU time, and trials are
 interleaved. Full conditions in `../bench/README.md`.
 
-| 256 MiB, Rust `wtp` client, 7 trials | Node reference | `relayd` (1 thread) |
+| 256 MiB, Rust `wtp` client, 7 trials | Node reference | `posthouse` (1 thread) |
 |---|---|---|
 | wall median | 656.4 MiB/s (459–744) | 885.8 MiB/s (370–1414) |
 | MiB per relay-CPU-second | 557 | **1422** (2.55×) |
@@ -308,7 +308,7 @@ interleaved. Full conditions in `../bench/README.md`.
 The same workflow's soak, with both relays spawned as separate processes and
 sampled by the same client:
 
-| | Node reference | `relayd` |
+| | Node reference | `posthouse` |
 |---|---|---|
 | 1 GiB byte-identical | 3.24 s (316.2 MiB/s) | 4.63 s (221.2 MiB/s) |
 | 100 × 256 KiB, concurrent | 0.36 s | 0.24 s |
@@ -316,7 +316,7 @@ sampled by the same client:
 
 The single-stream wall time favours the Node relay through this JS client (the
 client is the ceiling), while the per-core margin and the memory bound are the
-Rust relay's measured advantage. Note the Windows device: `relayd` did not
+Rust relay's measured advantage. Note the Windows device: `posthouse` did not
 complete 100 concurrent streams there, and exited during the 64-stream isolated
 coupling configuration; every Linux run above passes.
 

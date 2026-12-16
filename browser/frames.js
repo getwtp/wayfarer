@@ -12,7 +12,7 @@ const CARRIER_WEBTRANSPORT = 0x03;
 // §3.5.1's control channel: the frames that belong on it whatever stream field
 // they carry. A `CONNECT` names the stream it opens in its own stream field and
 // still travels on the control channel, so the kind decides before the id does —
-// the same list relayd splits on, the other half of `stream_scoped` there.
+// the same list posthouse splits on, the other half of `stream_scoped` there.
 export const CONTROL_FRAMES = new Set([
   0x01, // HELLO
   0x02, // CONNECT

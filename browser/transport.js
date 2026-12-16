@@ -8,7 +8,7 @@
 
 import { WebTransportCarrier } from "./wt.js";
 
-/** The SHA-256 of the relay's certificate, as `relayd` prints it, or null. */
+/** The SHA-256 of the relay's certificate, as `posthouse` prints it, or null. */
 export function parseHash(text) {
   if (!text) return null;
   const bytes = text.split(":").map((part) => parseInt(part, 16));

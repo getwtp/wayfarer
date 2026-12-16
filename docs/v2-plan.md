@@ -315,7 +315,7 @@ is a clear refusal, not a silent broken page.
 | `spec/vectors.json` | v2 frames, capabilities, datagram/UDP, downgrade and resume vectors; kept the shared source of truth. |
 | `translator/` | Session/carrier split, v2 client state, UDP/datagram API, resume and replay buffers, priority options, C ABI (`SOCK_DGRAM`, `sendto`, `recvfrom`) and JS face updates. Keep modules under the size rule. |
 | `relay/` | Node reference: v2 codecs/vectors, WS + UDP carriers, policy caps, downgrade and rejection tests. |
-| `relayd/` (new Rust crate) | Native server using `wtp`, WebTransport/QUIC, production pacing, parity and soak tests. |
+| `posthouse/` (new Rust crate) | Native server using `wtp`, WebTransport/QUIC, production pacing, parity and soak tests. |
 | `client/` | HTTP/2, then HTTP/3; engine seam and fingerprint profile data; streaming/ranged tests. |
 | `browser/` | WebTransport/WebSocket carrier host, service-worker router, origin-leak harness. |
 | `rewriter/` (new WASM crate) | HTML/CSS/JS/JSON rewrite passes and their grammar corpus. |

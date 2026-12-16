@@ -110,7 +110,7 @@ async function transfer({ host, port, streams, bytes }) {
 }
 
 /**
- * The same shape as `relayd`'s own check: `streams - 1` streams that read what
+ * The same shape as `posthouse`'s own check: `streams - 1` streams that read what
  * they write beside one that writes and never reads. The stalled stream's write
  * is left pending on purpose — its QUIC stream's flow control is what stops it —
  * and its own report says only how much the client got out.
