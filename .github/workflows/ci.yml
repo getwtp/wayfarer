@@ -17,7 +17,7 @@ env:
 # The four libraries are consumed at pinned tags, not from this tree: the wasm
 # assets from browser/fetch-{wtp,wtls,rewriter}.mjs and, here, the translator's
 # vendored vectors. The curl's tag has to be the one browser/fetch-wtp.mjs pins —
-# v1.5.1 — so this job checks the copy of the contract the worker actually runs;
+# v1.7.0 — so this job checks the copy of the contract the worker actually runs;
 # the two pins must agree.
 jobs:
   vectors-parity:
