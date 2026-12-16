@@ -8,6 +8,19 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **The reference relay negotiates version 2, and a session can hold several carriers.**
+  A v2 client's `HELLO` settles version 2 and gets a version-2 caps answer (the flags byte
+  included) and a single-use session token; a v1 client settles version 1 and sees exactly the
+  v1 relay, caps encoding and all, with `DATAGRAM` and `CONNECT proto = 2` still refused by
+  `RESET`/`BLOCKED_BY_POLICY`. What was a connection is now a session with one or more
+  carriers: a second WebSocket attaches with the token the previous `HELLO` issued, shares the
+  session's stream id space and quotas, and a stream stays pinned to the carrier its `CONNECT`
+  arrived on, so a stream-scoped frame from any other carrier is `RESET` with
+  `PROTOCOL_VIOLATION` while the session survives. An unknown capability marked `required` is
+  `ERROR`/`NO_COMMON_CAPABILITY`, a session-scoped capability that contradicts the session
+  refuses only that carrier, and `GOAWAY` drains one carrier. `RESUME`, datagrams and
+  WebTransport are not built and are not advertised, so a stream does not survive its carrier
+  yet. Refs #60.
 - **The nine version-2 vectors, and the codec that reads them.** `spec/vectors.json` gains
   draft 02 §14's set: a version-2 `HELLO` (version 2, `max_datagram = 1200`) as exact frame bytes,
   a v2 client's offer in the version-1 caps encoding, the caps flags byte with a `required`

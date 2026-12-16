@@ -283,7 +283,11 @@ export function helloFrame(h) {
   });
 }
 
-export function decodeHello(buf, capsVersion = VERSION) {
+/// The fixed body of a HELLO, with the caps left as bytes. The caps encoding is
+/// chosen by the version the frame settles (§3.4) and a carrier attaching to a
+/// known session learns that version from the token it presents, which is
+/// inside the body — so the body has to be readable before the caps are.
+export function decodeHelloHeader(buf) {
   const r = new Reader(buf);
   const version = r.u16();
   const session = r.bytes(r.u8());
@@ -296,8 +300,13 @@ export function decodeHello(buf, capsVersion = VERSION) {
   const maxFrame = r.u32();
   const maxDatagram = r.u16();
   const capsLen = r.varint();
-  const caps = decodeCaps(r.bytes(capsLen), capsVersion);
+  const caps = r.bytes(capsLen);
   return { version, session, token, maxStreams, initStreamWindow, initSessionWindow, maxFrame, maxDatagram, caps };
+}
+
+export function decodeHello(buf, capsVersion = VERSION) {
+  const h = decodeHelloHeader(buf);
+  return { ...h, caps: decodeCaps(h.caps, capsVersion) };
 }
 
 // ---- CONNECT ----

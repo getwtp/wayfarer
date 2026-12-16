@@ -49,7 +49,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 # Rust core (29 tests: 22 core, 3 fuzz, 4 vectors)
 node browser/fetch-wtp.mjs     # the pinned wtp.wasm; the crate is getwtp/translator now
 
-# Relay (26 tests)
+# Relay (64 tests)
 cd relay && npm install && npm test
 
 # C client: clang -> WASM, then fetch local + a real page through the relay
@@ -104,7 +104,7 @@ The order is always: spec → `spec/vectors.json` → both implementations. Neve
 ### 4. Small files, no spaghetti
 
 - A module over ~250 lines is a smell. Split by responsibility, not by layer-of-the-week.
-- `relay/src/` is split into `protocol.mjs` (the codec) and `relay.mjs` (policy and forwarding); `browser/` is one file per responsibility (`sw.js`, `channel.js`, `jar.js`, `rewrite.js`, `tls.js`, `wtp.js`). Follow that pattern.
+- `relay/src/` is split into `protocol.mjs` (the codec), `negotiate.mjs` (version and capability agreement), `carrier.mjs` (one transport connection), `session.mjs` (identity, token chain, carriers) and `streams.mjs` (the stream table and forwarding), with `relay.mjs` as wiring; `browser/` is one file per responsibility (`sw.js`, `channel.js`, `jar.js`, `rewrite.js`, `tls.js`, `wtp.js`). Follow that pattern.
 - No module reaches across a boundary it does not own: the relay never learns HTTP, the translator never learns rewriting, the core never touches sockets or time.
 - One job per function. If a function needs a paragraph to explain, split it.
 
