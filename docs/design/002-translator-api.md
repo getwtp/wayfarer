@@ -87,6 +87,11 @@ int32_t  waf_client_new(uint32_t max_streams, uint32_t init_stream_window,
                         const uint8_t *token, uint32_t token_len);
 void     waf_client_free(uint32_t handle);
 
+/* The same with a flags word; bit 0 (WAF_FLAG_DATAGRAMS) asks for datagrams. */
+int32_t  waf_client_new_flags(uint32_t max_streams, uint32_t init_stream_window,
+                        uint32_t init_session_window, uint32_t max_frame,
+                        const uint8_t *token, uint32_t token_len, uint32_t flags);
+
 /* 1 once both HELLOs have been exchanged; the last connection-level code. */
 int32_t  waf_ready(uint32_t handle);
 uint32_t waf_last_error(uint32_t handle);
@@ -97,6 +102,12 @@ int32_t  waf_write(uint32_t handle, uint32_t stream, const uint8_t *buf, uint32_
 int32_t  waf_read(uint32_t handle, uint32_t stream, uint8_t *buf, uint32_t len);
 int32_t  waf_fin(uint32_t handle, uint32_t stream);
 int32_t  waf_reset(uint32_t handle, uint32_t stream, uint32_t code);
+
+/* A UDP association — an open stream whose frames are DATAGRAM (§6.5). */
+int32_t  waf_open_udp(uint32_t handle, const char *host, uint32_t host_len, uint16_t port);
+int32_t  waf_send_datagram(uint32_t handle, uint32_t stream, const uint8_t *buf, uint32_t len);
+int32_t  waf_datagram_len(uint32_t handle, uint32_t stream);   /* bytes, for sizing buf */
+int32_t  waf_recv_datagram(uint32_t handle, uint32_t stream, uint8_t *buf, uint32_t cap);
 
 /* Resolution: ask, then take the answers that arrived. */
 int32_t  waf_resolve(uint32_t handle, const char *host, uint32_t len);
@@ -131,6 +142,18 @@ bytes to the carrier and `host_out` for application output — and nothing else.
 Return values are byte counts, `0` at end of stream, or negative: `-11`
 (`WAF_WOULD_BLOCK`) means "no data right now", `-22` (`WAF_INVALID`) a bad
 argument, and any other negative is the WTP code that caused it.
+
+The datagram calls landed with the `v1.7.0` pin and take the export count from
+24 to 29. A datagram is the one thing here that can be lost without a code:
+`waf_send_datagram` answers `0` for one that never went out — over the peer's
+`max_datagram`, or on a carrier that agreed none — because §5.2 makes a loss the
+association's business and not an error the host has to handle.
+`waf_recv_datagram` answers the datagram's length and consumes it only when `cap`
+holds all of it, so a host that guessed a buffer size too small gets the length
+back and the datagram still waiting; `waf_datagram_len` is the call that sizes it
+first. A client that was not created with `WAF_FLAG_DATAGRAMS` answers
+`-0x0104` (`BLOCKED_BY_POLICY`) from `waf_open_udp` before a `CONNECT` goes out,
+and sends the same `HELLO` bytes it always did.
 
 Two exports are additive and landed with the `v1.3.0` pin:
 `waf_pending_output_len`, which sizes the `waf_take_output` buffer, and
