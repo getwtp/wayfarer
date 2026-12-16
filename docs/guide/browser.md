@@ -1,7 +1,9 @@
 # The browser path: a service worker over the translator
 
-v1's last gate is one real page loaded in a browser through the proxy, with no
-rewriting. This is how the browser bundle works and what it can and cannot do.
+v1's last gate is one real page loaded in a browser through the proxy. Both
+schemes go through the same worker: `http://` over the bare stream, `https://`
+with TLS 1.3 from `wtls.wasm` wrapped around it. This is how the browser bundle
+works and what it can and cannot do.
 
 ## Why a service worker
 
@@ -16,6 +18,10 @@ translator owns the protocol.
 
 ```
 page / iframe  →  service worker (sw.js)  →  wtp.js  →  wtp.wasm  →  WebSocket  →  relay  →  origin
+
+inside the worker, two more pinned wasm modules:
+  channel.js  wraps the stream in wtls.wasm when the target is https://
+  rewrite.js  calls rewriter.wasm for a body, and maps Location and Refresh itself
 ```
 
 ## The URL scheme
@@ -24,6 +30,7 @@ Requests are addressed as `/sw/<absolute target url>`:
 
 ```
 /sw/http://example.com/
+/sw/https://example.com/
 /sw/http://example.com/style.css
 ```
 
@@ -64,7 +71,11 @@ It has no idea what a frame is. If it ever needs to, something leaked.
 
 For each GET under `/sw/`:
 
-1. Decode the target; refuse anything but `http:` (TLS is not in the WASM build).
+1. Decode the target; refuse anything but `http:` and `https:`. An `https:`
+   target opens its stream to port 443 and is handed to `channel.js`'s
+   `secureChannel`, which runs the `wtls.wasm` handshake inside the worker and
+   then writes plaintext into TLS records. The relay sees ciphertext, exactly as
+   it does for the native client.
 2. `session.ready()`, `open(host, port)`, write `GET <path> HTTP/1.1` with `Host`,
    `User-Agent: wayfarer-browser/0.1` and `Connection: close`, then every header the
    page sent that the worker can honour (`Range`, `If-Range`, conditionals, `Accept`).
@@ -122,4 +133,5 @@ dependency.
 | Check | Proves |
 |---|---|
 | HTML, CSS, image, script fetch | the browser parsed and executed the proxied page: styles applied (`rgb(1, 2, 3)`), the image decoded (`naturalWidth > 0`), the fetch returned `42`, and the origin's request log shows all five requests |
-| `http://example.com/` | a real page loads through the worker with no rewriting ("Example Domain") |
+| `http://example.com/` | a real page loads through the worker over the plain channel ("Example Domain") |
+| `https://example.com/` | the same page loads through `wtls.wasm`, so the TLS 1.3 client in the worker completes a real handshake and the relay only ever carries ciphertext |
