@@ -5,14 +5,14 @@
 //
 //   node browser/fetch-wtp.mjs                  // downloads browser/wtp.wasm if absent
 //   node browser/fetch-wtp.mjs --force          // after a version bump
-//   WTP_VERSION=v1.3.0 node browser/fetch-wtp.mjs --force
+//   WTP_VERSION=v1.3.1 node browser/fetch-wtp.mjs --force
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.WTP_VERSION ?? "v1.3.0";
+const VERSION = process.env.WTP_VERSION ?? "v1.3.1";
 const OUT = path.join(HERE, "wtp.wasm");
 const URL = `https://github.com/getwtp/translator/releases/download/${VERSION}/wtp.wasm`;
 
