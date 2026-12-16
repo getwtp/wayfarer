@@ -126,14 +126,42 @@ the one-carrier time, which is the control that says the stall was never the
 cost. That is A5's question, not A4's, and it is why carrier binding defaults to
 pinned, per stream, with the client free to attach a second carrier.
 
-**Device run (DESKTOP-OKF8SI2, Windows 11, Node 24; 5 trials on Node, 3 on
-relayd).** The Node reference reproduced the CI result: 33.79 s base, 33.18 s
-stalled (−1.8%), 16.44 s on two carriers (2.02×). `relayd` on Windows was
-2.9–3.6× slower at this workload (91.1 s base, 81.3 s stalled, 47.1 s on two
-carriers) and **exited with code `0xFFFFFFFF`** during the isolated-carrier
-configuration at 64 streams; 32 streams and both Linux runs complete. That is an
-open defect in this build, not a measurement, and the Linux numbers above are the
-ones the defaults rest on.
+**Device run (DESKTOP-OKF8SI2, Windows 11, Node 24, Ryzen 5 5500GT; 2 trials
+each).** The device reproduces the CI result within its own link penalty:
+`relayd` 34.57 s base [34.12..34.57], 31.76 s stalled [28.10..31.76] (−8.1%),
+17.25 s on two carriers (1.84×), 34.80 s with the stalled stream alone on one,
+peak relay RSS 23.5–27.1 MiB, every run byte-identical. The Node reference in the
+same session: 36.14 s base [30.92..36.64], 33.79 s in the earlier device run.
+All four configurations complete at 64 streams.
+
+**What the earlier Windows run measured was the harness, not the relay.** Three
+numbers here were once read as one Windows build defect, and all three were the
+coupling bench itself:
+
+- **The 2.9–3.6× gap.** The sampler asked the OS for the relay's RSS with a
+  PowerShell spawn every 500 ms *in the process that is also the client and the
+  emulated link*. The same 64-stream run took 84 s sampled and 36 s not, against
+  the Node reference's 36 s. The sample is now asynchronous (it never blocks the
+  event loop) and one spawn a second, which is enough for a peak and cheap enough
+  not to be timed as the relay's.
+- **The `0xFFFFFFFF` exit.** That is Windows' `TerminateProcess(-1)`: a process
+  killed from outside, not a relay exit. No stderr, no Windows Error Reporting
+  entry and no reproduction in 13 isolated runs, whereas a Rust panic would print
+  and exit 101, `abort` would exit 3, a stack overflow would say so and an access
+  violation would leave a WER record. The harness now names the configuration,
+  trial and exit code of any relay that dies without being asked, and fails the
+  run, so this can never again be reported as an opaque exit.
+- **The 100-stream soak timeout.** `relayd/test/soak.mjs` sampled the same way,
+  synchronously, so its own client was blocked through a 2 s frame deadline; the
+  relay was healthy throughout. On Windows the sampler is now opt-in (`--rss`),
+  and the default soak completes: 1024 MiB byte-identical in 4.7 s, 100 streams
+  in 2.9 s, 30 s of churn alive, peak relay RSS 16.1 MiB measured with `--rss`.
+
+One difference against the Node reference came out of the same reading: relayd's
+accepted WebSocket socket never set `TCP_NODELAY`, while `ws` sets it on every
+socket it accepts. It is worth no measurable time on this workload (34.57 s with,
+34.83 s without) and the relay now sets it for parity, not as a fix. The Windows
+gap was the harness in all three forms above.
 
 ### WebTransport: one QUIC stream per WTP stream
 

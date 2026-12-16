@@ -13,7 +13,7 @@
 // timed. Every response is checked byte for byte, so a run that finishes fast
 // by dropping bytes fails instead of winning.
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -60,6 +60,10 @@ const relay = createRelay({
 let relayServer = null;
 let relayPort = 0;
 let relayd = null;
+// The configuration in flight, so a relay that dies mid-run is named with the
+// workload it died under; and every such death, so the run cannot pass.
+let running = null;
+const deaths = [];
 
 /// The Rust relay, in its own process, when `RELAY=relayd`. It takes no
 /// per-run knobs for the windows: its defaults are the ones published, and the
@@ -74,8 +78,19 @@ async function startRelayd() {
     stdio: ["ignore", "pipe", "inherit"],
   });
   child.on("exit", (code, signal) => {
-    if (code !== null || signal !== null) console.error(`relayd exited code=${code} signal=${signal}`);
+    // The relay is killed by this harness once every configuration has run. Any
+    // other exit is the relay dying on its own, and that must be named here
+    // rather than surfacing later as a client-side "closed while reading". On
+    // Windows such a death reads as `0xFFFFFFFF` (the OS's `TerminateProcess(-1)`),
+    // which looks like a relay crash when nothing says who did the killing.
+    if (!running) return;
+    const where = `"${running.name}" trial ${running.trial}`;
+    console.error(
+      `relayd died during ${where}: code=${code} signal=${signal} — the harness did not ask it to exit`,
+    );
+    deaths.push(`${where}: code=${code} signal=${signal}`);
   });
+
   child.on("error", (error) => console.error(`relayd spawn error: ${error}`));
   return new Promise((resolve, reject) => {
     let buffered = "";
@@ -91,21 +106,28 @@ async function startRelayd() {
   });
 }
 
-function rssMb(pid) {
+/// One relay's resident bytes, handed to `done` when they are known, or `null`.
+///
+/// On Windows asking the OS about another process is a PowerShell spawn. It must
+/// not be synchronous: this process is also the client and the emulated link, so
+/// a blocking spawn inside the sampler is charged to the relay's time. Sampling
+/// every 500 ms that way turned a 36 s run into 84 s (`bench/README.md`).
+function rssMb(pid, done) {
+  if (process.platform === "win32") {
+    execFile(
+      "powershell",
+      ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).WorkingSet64`],
+      { encoding: "utf8" },
+      (error, out) => done(error ? null : Number(String(out).trim()) / (1 << 20)),
+    );
+    return;
+  }
   try {
-    if (process.platform === "win32") {
-      const out = execFileSync(
-        "powershell",
-        ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).WorkingSet64`],
-        { encoding: "utf8" },
-      ).trim();
-      return Number(out) / (1 << 20);
-    }
     const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
     const match = status.match(/VmRSS:\s+(\d+) kB/);
-    return match ? Number(match[1]) / 1024 : null;
+    done(match ? Number(match[1]) / 1024 : null);
   } catch {
-    return null;
+    done(null);
   }
 }
 
@@ -151,15 +173,20 @@ class Meter {
     this.pending = 0;
     this.buffered = 0;
     this.processRss = 0;
+    this.sampling = false;
     this.timer = setInterval(
       () => this.sample(),
-      relayd ? (process.platform === "win32" ? 500 : 50) : 20,
+      relayd ? (process.platform === "win32" ? 1000 : 50) : 20,
     );
   }
   sample() {
     if (relayd) {
-      const value = rssMb(relayd.child.pid);
-      if (value !== null && value > this.processRss) this.processRss = value;
+      if (this.sampling) return;
+      this.sampling = true;
+      rssMb(relayd.child.pid, (value) => {
+        this.sampling = false;
+        if (value !== null && value > this.processRss) this.processRss = value;
+      });
       return;
     }
     this.rss = Math.max(this.rss, process.memoryUsage().rss);
@@ -257,6 +284,7 @@ for (const cfg of CONFIGS) {
     // The isolated variant is the same work split so that the stalled stream is
     // the only stream on its carrier; it is the floor a per-stream binding could
     // reach in v2, not something v1 can do.
+    running = { name: cfg.name, trial: t + 1 };
     const r = await run({ carriers: cfg.carriers, stall: cfg.stall, isolate: cfg.isolate });
     if (!r.ok) bad++;
     results.push(r);
@@ -303,8 +331,15 @@ if (rows.length === 4) {
   );
 }
 
+running = null;
 origin.close();
 relayServer?.close();
 relayd?.child.kill();
+if (deaths.length) {
+  console.error(
+    `\nrelayd died under its own steam in ${deaths.length} run(s), so no number here is a measurement:\n` +
+      deaths.map((death) => `  ${death}`).join("\n"),
+  );
+}
 console.log(bad === 0 ? "\nall responses byte-identical" : `\n${bad} failed or corrupted runs`);
-process.exit(bad === 0 ? 0 : 1);
+process.exit(bad === 0 && deaths.length === 0 ? 0 : 1);
