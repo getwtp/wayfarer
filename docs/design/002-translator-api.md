@@ -75,24 +75,68 @@ Blocking is expressed as `EAGAIN` plus readiness, never as a spin. A shim that b
 
 ## Face 3 — the C ABI exported from WASM
 
-What a clang-compiled program links against. Flat, integer-only, no Rust types across the boundary.
+What a clang-compiled program links against. Flat, integer-only, no Rust types
+across the boundary, no callbacks. [`c/waf.h`](../../c/waf.h) is the declaration
+and this is the same list, in the order a host uses it: every symbol below is
+exported by the pinned `wtp.wasm`.
 
 ```c
-int32_t waf_open(const char *host, uint32_t host_len, uint16_t port);
-int32_t waf_send(int32_t sid, const uint8_t *buf, uint32_t len);
-int32_t waf_recv(int32_t sid, uint8_t *buf, uint32_t len);
-int32_t waf_fin(int32_t sid);
-int32_t waf_reset(int32_t sid, uint32_t code);
-int32_t waf_poll(uint8_t *out_ready, uint32_t cap, int32_t timeout_ms);
-int32_t waf_resolve(const char *host, uint32_t len);
-int32_t waf_last_error(void);
+/* A client. Handle 0 means it could not be created. */
+int32_t  waf_client_new(uint32_t max_streams, uint32_t init_stream_window,
+                        uint32_t init_session_window, uint32_t max_frame,
+                        const uint8_t *token, uint32_t token_len);
+void     waf_client_free(uint32_t handle);
 
-/* host -> library: the only two entry points the host needs */
-int32_t waf_on_bytes(const uint8_t *buf, uint32_t len);
-int32_t waf_poll_out(uint8_t *buf, uint32_t cap);   /* drain frames to send */
+/* 1 once both HELLOs have been exchanged; the last connection-level code. */
+int32_t  waf_ready(uint32_t handle);
+uint32_t waf_last_error(uint32_t handle);
+
+/* A stream. waf_open returns its id or a negative code. */
+int32_t  waf_open(uint32_t handle, const char *host, uint32_t host_len, uint16_t port);
+int32_t  waf_write(uint32_t handle, uint32_t stream, const uint8_t *buf, uint32_t len);
+int32_t  waf_read(uint32_t handle, uint32_t stream, uint8_t *buf, uint32_t len);
+int32_t  waf_fin(uint32_t handle, uint32_t stream);
+int32_t  waf_reset(uint32_t handle, uint32_t stream, uint32_t code);
+
+/* Resolution: ask, then take the answers that arrived. */
+int32_t  waf_resolve(uint32_t handle, const char *host, uint32_t len);
+int32_t  waf_resolved_pending(uint32_t handle);
+int32_t  waf_resolved_len(uint32_t handle);      /* bytes, for sizing dst */
+int32_t  waf_take_resolved(uint32_t handle, uint8_t *dst, uint32_t cap);
+
+/* The host's two calls into the core: carrier bytes in, frames out. */
+int32_t  waf_on_bytes(uint32_t handle, const uint8_t *buf, uint32_t len);
+int32_t  waf_take_output(uint32_t handle, uint8_t *dst, uint32_t cap);
+
+/* Events the core keeps queued: readiness, closed streams, resolutions. */
+int32_t  waf_poll(uint32_t handle, uint8_t *dst, uint32_t cap);        /* readable ids, u32 each */
+int32_t  waf_readable_pending(uint32_t handle);
+int32_t  waf_closed_pending(uint32_t handle);
+int32_t  waf_take_closed(uint32_t handle, uint8_t *dst, uint32_t cap);
 ```
 
-Return values are byte counts or negative errno. `waf_poll` fills a buffer of ready stream ids — no function pointers, no callbacks crossing the boundary, because callbacks into a WASM instance from a C caller are where dual-use schemes usually fall apart.
+`waf_poll`, `waf_take_closed` and `waf_take_resolved` copy only whole records
+and leave what does not fit queued, so the `*_pending` and `waf_resolved_len`
+calls size the buffer first. A closed record is
+`stream:u32 | code:u16` (6 bytes, little-endian); a resolution record is
+`id:u32 | status:u8 | count:u8` followed by `count` entries of
+`family:u8 | len:u8 | addr[len]`, where family is 4 (A) or 6 (AAAA) and status is
+0 ok, 1 not found, 2 refused, 3 timeout.
+
+`waf_alloc` and `waf_dealloc` hand out buffers inside the module's own memory,
+which is how a host gets a `len` from `waf_take_output` without guessing a cap.
+
+The host supplies the two symbols the translator does not own — `host_emit` for
+bytes to the carrier and `host_out` for application output — and nothing else.
+Return values are byte counts, `0` at end of stream, or negative: `-11`
+(`WAF_WOULD_BLOCK`) means "no data right now", `-22` (`WAF_INVALID`) a bad
+argument, and any other negative is the WTP code that caused it.
+
+Two exports on the crate's `main` are additive and land in the header with the
+next pin: `waf_pending_output_len`, which sizes the `waf_take_output` buffer, and
+`waf_peer_error`, which copies the `ERROR`/`GOAWAY` the peer sent — its code,
+retry-after and reason — as one record. Neither is in the `v1.2.0` asset this
+tree pins, so neither is declared in `c/waf.h` yet.
 
 ## Face 4 — the JS wrapper
 

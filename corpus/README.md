@@ -48,8 +48,8 @@ built to reach, and it took four passes over the same problem:
 - `redirect-root-absolute` passes because a `Location` or `Refresh` pointing at the target is mapped
   back inside the prefix (`browser/rewrite.js`, unit-tested in `browser/rewrite.test.mjs`).
 - `root-absolute-url` and `stylesheet-root-absolute-url` pass because URL-bearing attributes and CSS
-  `url()` values in the body are mapped by the [`rewriter/`](../rewriter/) crate, whose grammar
-  corpus is `rewriter/tests/grammar.rs`.
+  `url()` values in the body are mapped by the [getwtp/rewriter](https://github.com/getwtp/rewriter)
+  crate, whose grammar corpus is `tests/grammar.rs` in that repository.
 
 What the body pass does not cover, and what a future case should record as a gap rather than hide: a
 URL inside a JavaScript string, a page larger than the worker's 2 MiB rewrite cap, and a cross-origin

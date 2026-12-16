@@ -42,8 +42,10 @@ with clang, fetching real pages through the relay.
 # 1. The relay: one WebSocket in, one TCP socket out, nothing parsed.
 cd relay && npm install && node src/relay.mjs 8081
 
-# 2. Fetch through it, with TLS and HTTP/1.1 in the client.
-cd client && cargo run --release -- fetch https://example.com --body
+# 2. Fetch through it, with TLS and HTTP/1.1 in the client. The client is
+#    getwtp/http; the `wayfarer` binary is what it installs.
+cargo install --git https://github.com/getwtp/http
+wayfarer fetch https://example.com --body
 
 # 3. Or a C program compiled to WASM, using the same translator.
 (cd relay && npm run build:wasm)
@@ -108,21 +110,26 @@ under loss the carrier's own TCP sets the ceiling. Details and caveats in
 ## Tests
 
 ```sh
-node browser/fetch-wtp.mjs                                                         # the pinned wtp.wasm
-cd relay && npm install && npm test                                             # 26
+node browser/fetch-wasm.mjs                                                     # every pinned wasm: wtp, wtls, rewriter
+cd relay && npm install && npm test                                             # 37: 22 relay, 10 codec, 5 addresses
 cd relay && npm run test:all                                                    # 5 end-to-end
-node browser/fetch-rewriter.mjs                                                    # the pinned rewriter.wasm
-node browser/fetch-wtls.mjs                                                        # the pinned wtls.wasm the worker loads
-cd client && cargo test                                                         # 10
 node c/build.mjs && node c/test.mjs                                             # 6
+node browser/size.mjs                                                           # the TLS wasm against its budget
 node browser/test.mjs                                                           # 2
+node --test browser/jar.test.mjs browser/rewrite.test.mjs                       # the cookie jar, the URL mapping
 (cd bench && npm install) && node bench/bench.mjs                               # comparison
 cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100     # soak
 ```
 
-All of these run in CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), including
-the C build, the headless-browser check and a short soak. The full ten-minute soak stays a
-manual run.
+All of these run in CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), and so does the
+vectors parity check that diffs [`spec/vectors.json`](spec/vectors.json) against the pinned
+translator tag. The full ten-minute soak stays a manual run.
+
+The Rust libraries are their own repositories — [translator](https://github.com/getwtp/translator),
+[rewriter](https://github.com/getwtp/rewriter), [wtls](https://github.com/getwtp/wtls),
+[http](https://github.com/getwtp/http) — so their suites run in their own checkouts:
+`cargo test && cargo clippy --all-targets` there, not here. This tree consumes them as pinned
+release assets and checks the pins agree.
 
 ## Docs
 

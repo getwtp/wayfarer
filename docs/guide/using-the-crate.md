@@ -2,10 +2,14 @@
 
 `wtp` is the protocol core. You give it bytes from the carrier, it tells you what to send and what is readable. It has no sockets, no clock and no async runtime.
 
+The crate lives in [getwtp/translator](https://github.com/getwtp/translator), beside this tree rather than inside it, and is not on crates.io yet, so the dependency is a git tag:
+
 ```toml
 [dependencies]
-wtp = { path = "../translator" }
+wtp = { git = "https://github.com/getwtp/translator", tag = "v1.2.0" }
 ```
+
+`v1.2.0` is the tag this tree's relay, C client and browser path are tested against, so bump it here and in your own crate together.
 
 ## The smallest program that works
 

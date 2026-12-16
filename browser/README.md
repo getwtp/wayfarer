@@ -12,9 +12,11 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `wtp.js` | The browser's JS face over `wtp.wasm`: one WebSocket to the relay, one WTP client, one stream per request. Knows no frames — only `waf_*`. |
 | `body.js` | Incremental body decoders: fixed length, chunked, close-delimited. |
 | `jar.js` | Target origins' cookies: `Set-Cookie` is filed here instead of on the `Response`, and matched back onto upstream requests. |
+| `channel.js` | One shape for both schemes: a plain channel over a WTP stream, and a secure one that runs the TLS 1.3 handshake from `tls.js` and writes plaintext into records. |
+| `tls.js` | The JS face over `wtls.wasm`: one instance, one handle per connection, and exactly two host imports — randomness and the clock. |
 | `rewrite.js` | The mapping itself: `Location` and `Refresh` values in the head, and the `rewriter.wasm` call that maps URLs in a body. A URL that leaves the target origin is left as sent. |
 | `index.html` | The harness: registers the worker and points an iframe at `/sw/<target>`. |
-| `serve.mjs` | Static server for the harness, the worker and `wtp.wasm` on `http://127.0.0.1` (loopback is a secure context, so service workers are allowed without TLS). |
+| `serve.mjs` | Static server for the harness, the worker and the three pinned wasm modules — `wtp.wasm`, `wtls.wasm`, `rewriter.wasm` — on `http://127.0.0.1` (loopback is a secure context, so service workers are allowed without TLS). |
 | `test.mjs` | Headless Chrome (or Edge) over CDP, no dependencies. |
 
 ## Run it by hand
@@ -43,8 +45,9 @@ HTML arrives through us) and the test origin page (CSS, image and a script
 
 Root-absolute and absolute URLs still resolve against the harness origin, so
 they have to be mapped: a `Location` or `Refresh` in the head by `rewrite.js`, and
-the URL-bearing attributes and CSS `url()` values in a body by the
-[`rewriter/`](../rewriter/) crate, which the worker calls through WASM.
+the URL-bearing attributes and CSS `url()` values in a body by
+[getwtp/rewriter](https://github.com/getwtp/rewriter), whose release asset
+(`rewriter.wasm`, pinned by `browser/fetch-rewriter.mjs`) the worker calls.
 
 What is still out of reach, and named rather than hidden:
 
@@ -56,7 +59,9 @@ What is still out of reach, and named rather than hidden:
 
 ## Limits in v1
 
-- `http://` only: TLS sits above WTP and is not linked into the WASM translator.
+- `http://` and `https://`. An `https://` target runs the `wtls.wasm` handshake
+  inside the worker, so the relay carries ciphertext and never plaintext; any
+  other scheme is refused with a 400.
 - `GET` only; one stream per request, closed when the response completes.
 - HTML and CSS bodies are rewritten up to 2 MiB; larger ones stream through
   unrewritten, because memory is bounded before anything else.
@@ -75,4 +80,5 @@ WebSocket client:
 | Check | Proves |
 |---|---|
 | HTML, CSS, image, script `fetch("api")` | a real browser parses and executes a proxied page: styles apply, the image decodes, a script's fetch returns JSON — and the origin log shows every request came through the relay |
-| `http://example.com/` | a real page loads with no rewriting (title "Example Domain") |
+| `http://example.com/` | a real page loads over the plain channel (title "Example Domain") |
+| `https://example.com/` | the same page loads through `wtls.wasm`, so the worker's TLS 1.3 client completes a real handshake and the relay carries ciphertext |

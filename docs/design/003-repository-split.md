@@ -95,7 +95,8 @@ at `v0.1.0`, and the worker downloads `rewriter.wasm` from that release
 from the JS codec that shares its vectors. It moved only after both safeguards existed:
 [getwtp/translator](https://github.com/getwtp/translator) at `v1.1.0`, with the vendored vectors
 inside the crate and the parity job here. The tree now loads `browser/wtp.wasm` from that release
-(`browser/fetch-wasm.mjs`), and `client/Cargo.toml` pins the crate by tag.
+(`browser/fetch-wasm.mjs`), and the HTTP layer, [getwtp/http](https://github.com/getwtp/http), pins
+the crate by tag.
 
 **Phase 4 — `http` — done.** `client/` moved to [getwtp/http](https://github.com/getwtp/http) at
 `v1.1.0` once the translator was pinned. The package is `wayfarer-http` because `wayfarer` is the
@@ -110,10 +111,11 @@ sibling checkout, because the relay is another repository now.
 1. **Consumers need built artifacts.** The browser path loads `wtls.wasm` and the rewriter, and the
    C client compiles `wtp` to `wtp.wasm`. Across repositories those are release assets on their
    tags, downloaded by the consuming CI job — `browser/fetch-wtls.mjs` is the first one.
-2. **Pin by version, develop by commit.** `client/Cargo.toml` depends on `wtp = { path = "../translator" }`
-   today. After the split it is a version, with a `[patch]` or a `git =` pin to main while work is
-   in flight, and a version pin at release. The rule: `wayfarer` never ships a tag that depends on
-   an unreleased tag.
+2. **Pin by version, develop by commit.** Before the split, the client's `Cargo.toml` depended on
+   `wtp = { path = "../translator" }`. It is a tag pin now,
+   `wtp = { git = "https://github.com/getwtp/translator", tag = "v1.2.0" }`, with a `[patch]` or a
+   `git =` pin to a commit while work is in flight and back to a tag at release. The rule:
+   `wayfarer` never ships a tag that depends on an unreleased tag.
 3. **Cross-repository CI.** Two jobs, both cheap: the contract repository runs the library's
    vector suite nightly so breakage surfaces where it was caused; the product runs against the
    pinned tags on every push.

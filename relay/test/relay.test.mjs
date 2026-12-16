@@ -183,6 +183,58 @@ test("udp is rejected in v1 rather than half-supported", async () => {
   echo.server.close();
 });
 
+test("a DATAGRAM in v1 is refused with RESET and the session survives", async () => {
+  // Draft 01 §2.2 reserves the frame and forbids a v1 peer from sending it, and
+  // §16 makes this exact rejection a required vector: RESET with
+  // BLOCKED_BY_POLICY, the session still usable afterwards. Rejecting a reserved
+  // feature must never cost the connection.
+  const echo = await echoServer();
+  const h = await harness();
+  const client = await TestClient.connect(h.port);
+  const id = client.open("127.0.0.1", echo.port);
+  client.write(id, Buffer.from("before"));
+  const first = await client.collect(id, 6, 2000);
+  assert.equal(first.toString(), "before", "the stream carried bytes before the DATAGRAM");
+
+  client.send(
+    P.encodeFrame({
+      type: P.T.DATAGRAM,
+      stream: id,
+      payload: Buffer.from([0, 0, 0x2a]),
+    }),
+  );
+  const reset = await client.next((f) => f.stream === id && f.type === P.T.RESET, 2000);
+  const { code } = P.decodeReset(reset.payload);
+  assert.equal(code, P.CODE.BLOCKED_BY_POLICY, "0x0104 is the code the spec names");
+
+  const other = client.open("127.0.0.1", echo.port);
+  client.write(other, Buffer.from("after"));
+  const second = await client.collect(other, 5, 2000);
+  assert.equal(second.toString(), "after", "the session still carries a stream after the refusal");
+
+  client.close();
+  h.server.close();
+  echo.server.close();
+});
+
+test("a frame over the negotiated max_frame is FRAME_TOO_LARGE and ends the session", async () => {
+  // Draft 01 §3: a frame longer than the receiver's max_frame is a connection
+  // error, not a stream one. The codec has a unit test for the length; this is
+  // the relay answering with the code the spec names and closing afterwards.
+  const h = await harness({ maxFrame: 1024 });
+  const client = await TestClient.connect(h.port);
+  assert.equal(client.serverHello.maxFrame, 1024);
+
+  client.send(P.dataFrame(1, Buffer.alloc(2048)));
+  const err = await client.next((f) => f.type === P.T.ERROR, 2000);
+  assert.equal(P.decodeError(err.payload).code, P.CODE.FRAME_TOO_LARGE);
+
+  if (!client.closed) await new Promise((resolve) => client.ws.once("close", resolve));
+  assert.equal(client.closed, true, "the session is closed after the error");
+
+  h.server.close();
+});
+
 test("RESOLVE returns addresses the client can then dial", async () => {
   const echo = await echoServer();
   const h = await harness();
