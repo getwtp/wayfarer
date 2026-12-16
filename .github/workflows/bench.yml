@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: getwtp/posthouse
-          ref: v0.1.0
+          ref: v0.1.1
           path: posthouse
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
@@ -74,7 +74,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: getwtp/posthouse
-          ref: v0.1.0
+          ref: v0.1.1
           path: posthouse
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
@@ -109,7 +109,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: getwtp/posthouse
-          ref: v0.1.0
+          ref: v0.1.1
           path: posthouse
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
