@@ -459,7 +459,10 @@ async function attached(relay, origins, outDir) {
   const jobs = [
     {
       name: "flame",
-      argv: ["record", "-F", "499", "-g", "-p", String(relay.pid), "-o", path.join(outDir, `flame-${tag}.data`), "--", "sleep", String(seconds)],
+      // Frame pointers: a release build without them leaves most optimized
+      // frames unsymbolisable, and a flamegraph that is 77% `[unknown]` says
+      // nothing about the copy path.
+      argv: ["record", "-F", "499", "--call-graph", "fp", "-p", String(relay.pid), "-o", path.join(outDir, `flame-${tag}.data`), "--", "sleep", String(seconds)],
     },
     {
       name: "stat",
