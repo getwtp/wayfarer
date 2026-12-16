@@ -41,7 +41,8 @@ The `wayfarer-http` end-to-end tests ([getwtp/http](https://github.com/getwtp/ht
 - `coalesced` — several frames in one carrier message.
 - `hello` and `connect` — the shape of those messages.
 - `v2` — draft 02 §14's set: a version-2 `HELLO` and a v1-caps offer as exact frame bytes, the
-  caps flags byte and an unknown `required` id, `DATAGRAM` (including a zero-length one),
+  caps flags byte and an unknown `required` id, §3.5's repeat rule (three `carrier` values as
+  three entries of one value each), `DATAGRAM` (including a zero-length one),
   `CONNECT` with `proto = 2` and a 16-byte `ip`, and `RESUME`/`RESUMED` with the
   impossible-offset rejection.
 
