@@ -123,7 +123,7 @@ test("shared vectors: coalesced message", () => {
   );
 });
 
-// ---- draft 02: the nine version-2 vectors (§14) ----
+// ---- draft 02: the version-2 vectors — §14's nine, plus §3.5's repeat rule ----
 
 const v2 = vectors.v2;
 
@@ -192,6 +192,25 @@ test("shared v2 vectors: caps flags, and the unknown required id", () => {
       assert.equal(c.code, P.CODE.NO_COMMON_CAPABILITY, c.name);
     }
   }
+});
+
+test("caps: the repeat rule is one carrier value per entry", () => {
+  // §3.5: `carrier`'s value list "may repeat. Repeat the entry once per
+  // value". The vector pins the wire and its reading, not the policy: three
+  // `carrier` entries of one value each, and a reader takes their union.
+  const repeat = v2.caps.find((c) => c.name === "caps-repeat-carrier-per-value");
+  const caps = P.decodeCaps(Buffer.from(repeat.hex, "hex"), repeat.encoding);
+  const carriers = caps.filter((e) => e.id === P.CAPS.CARRIER);
+  assert.deepEqual(
+    carriers.map((e) => e.value[0]),
+    [1, 3, 4],
+    "ws, webtransport, webtransport-datagrams, one value per entry",
+  );
+  assert.equal(
+    carriers.every((e) => e.value.length === 1),
+    true,
+    "§3.5: never more than one value in an entry",
+  );
 });
 
 test("caps: a v1 decoder cannot read the v2 encoding", () => {
