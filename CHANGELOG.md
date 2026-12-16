@@ -8,6 +8,25 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **Session resumption (v2-plan A5, the session half).** A session now outlives
+  its carriers inside a grace window instead of being dissolved with them: a
+  `HELLO` response issues a rotating single-use token, and a client that presents
+  one on a new carrier gets the same session back — its id space (an id already
+  spent stays spent, §8.5), its quota counters, and its session-scoped
+  capabilities, which must still agree. A token that is invalid, expired,
+  replayed, or presented from another address grants none of that: the `HELLO` is
+  answered normally and a fresh session starts, with no reason on the wire, as
+  §8.4 requires. What the session keeps of the streams that were pinned to the
+  lost carrier is a retained table bounded by `retained_streams` (64) and
+  `retained_bytes` (8 MiB, clamped to `streams × init_stream_window`), oldest
+  first; a retained entry is a record with no socket and no task, so a relay that
+  is told to forget has nothing to forget. `session-resume` is advertised only
+  when this is on — `--session-resume=off`, `--retained-streams=N`,
+  `--retained-bytes=N` — and with it off no token is issued and a session ends
+  with its last carrier. New in `relayd`: `src/retain.rs` and the session's
+  retained-table accessors. `RESUME`/`RESUMED` and `stream-resume` are untouched
+  and still unimplemented here.
+
 - **The browser's WebTransport carrier (v2-plan A2, the browser half).** The
   service worker can now be told to carry the page over QUIC instead of a
   WebSocket: `?carrier=webtransport&wt=https://127.0.0.1:<port>&wt-hash=<digest>`
