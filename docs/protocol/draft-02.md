@@ -652,13 +652,29 @@ to argue about, so a point figure here would be false precision.
   high-water mark of the rows before it (`wayfarer#87`). Windows working-set
   numbers, comparable only with each other. The figure to watch if `max_streams`
   or the per-stream queues grow is this peak, not a per-stall cost.
-- **One memory question this opened that is not about stalls.** Reusing one relay
-  for back-to-back 32-stream runs ratchets its working set ~9.5 MiB per run — the
+- **One memory question this opened, and the answer.** Reusing one relay for
+  back-to-back 32-stream runs ratchets its working set ~9.5 MiB per run — the
   same with 0 or 1 stalled streams, still climbing at 15 runs (151.7 MiB) and
-  released to 11.5 MiB within ~20 s of idling. That is relay lifetime memory, and
-  it is unmeasured: whether it is state held past carrier close or the host heap
-  holding freed pages takes an allocator counter and a churn soak, not this bench
-  (`wayfarer#92`).
+  released to 11.5 MiB within ~20 s of idling. That was reproducible, not a
+  single observation: eight runs of 32 × 256 KiB moved live and commit 11.52 →
+  82.02 MiB in lockstep, and the curve held its slope over 100 churn rounds of
+  32 × 32 KiB. It was state held past carrier close, not the heap: the teardown
+  awaited the control stream's `FIN`, so a closed WebTransport carrier stayed
+  resident with its replay ledgers, frame pool and per-stream buffers until the
+  negotiated QUIC idle timeout, and the per-address carrier permit was held for
+  the same window — at the default `max_connections_per_ip = 32`, round 33 of a
+  churn loop was refused. `getwtp/posthouse#7` (`dd1e1a4d`) bounds that
+  teardown at 2 × `CLOSE_GRACE` = 300 ms, which is only the vanished peer's
+  charge: one that acknowledges still finishes inside the grace it always had.
+  The same commit drops the ledgers before the transport teardown and leaves
+  the 8-run curve at 0.23–0.29 MiB live, with all 100 churn rounds complete at
+  default policy. A real browser host now moves 16.00 MiB byte-identical over
+  65 QUIC streams, its `handshake carrier=3 offered_carriers=[1, 3, 4]`
+  answered with `caps=[1, 3, 4]` as three one-byte entries and no
+  `PROTOCOL_VIOLATION`. Reachable memory then scales with live carriers and
+  `max_connections_per_ip`, not with `idle_timeout`; it is not constant. The
+  300 ms bound is a property of the code and holds anywhere; every MiB here is
+  one device, Windows 11, one process.
 - **What it costs.** One QUIC stream per WTP stream, bounded by `max_streams`
   (§11), plus one writer task per stream. Both are already inside the bounded
   memory table.
