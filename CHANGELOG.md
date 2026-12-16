@@ -6,6 +6,22 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The Rust relay is its own repository,
+  [getwtp/posthouse](https://github.com/getwtp/posthouse), at `v0.1.0`.**
+  `posthouse/` — `relayd/` before the rename — left this tree with its history.
+  The wire did not move: the relay pins `wtp` at `v1.7.0`, vendors
+  `spec/vectors.json` and `relay/test/address-table.json`, and this tree's
+  `vectors-parity` job diffs both copies against the tag. The comparison benches
+  stayed: the interop matrix is `interop/matrix.mjs`, the per-core throughput
+  comparison is `bench/posthouse-throughput.mjs`, and `bench/coupling.mjs` and
+  `browser/test-webtransport.mjs` find the relay through `POSTHOUSE_DIR`,
+  `POSTHOUSE_BIN`, or the `posthouse/` checkout CI makes. The relay's own gates
+  (unit and wire tests, interop, datagrams, the WebTransport gate, soak,
+  WebTransport coupling) run in that repository, against this one's reference
+  relay through `WTP_RELAY_DIR` or a sibling checkout.
+
 ### Added
 
 - **The WebTransport test client drives resumption and priorities, closing

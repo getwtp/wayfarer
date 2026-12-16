@@ -94,11 +94,17 @@ runs the Node reference in-process; `RELAY=posthouse` runs the `cargo build
 --release` binary on the same link and samples its process RSS.
 
 ```sh
-(cd posthouse && cargo build --release)
-TRIALS=5 node bench/coupling.mjs                # Node reference
-RELAY=posthouse TRIALS=5 node bench/coupling.mjs   # Rust relay
-node posthouse/bench/coupling-wt.mjs   # WebTransport, 32 streams, 5% loss
+cargo build --release --manifest-path posthouse/Cargo.toml   # the pinned getwtp/posthouse tag
+TRIALS=5 node bench/coupling.mjs                              # Node reference
+RELAY=posthouse POSTHOUSE_DIR=posthouse TRIALS=5 node bench/coupling.mjs   # Rust relay
+node ../posthouse/bench/coupling-wt.mjs   # WebTransport, 32 streams, 5% loss
 ```
+
+The Rust relay is [getwtp/posthouse](https://github.com/getwtp/posthouse) now.
+Benches that compare it against the reference stay here and find its binary
+through `POSTHOUSE_DIR`, `POSTHOUSE_BIN`, or the `posthouse/` checkout CI makes;
+the benches that measure the relay alone (its soak, its carrier gates,
+WebTransport coupling) live in that repository and are invoked by path.
 
 CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node 22.23.5), 2026-12-16, the range
 of 3 trials; every run byte-identical:
@@ -157,13 +163,13 @@ coupling bench itself:
   violation would leave a WER record. The harness now names the configuration,
   trial and exit code of any relay that dies without being asked, and fails the
   run, so this can never again be reported as an opaque exit.
-- **The 100-stream soak timeout.** `posthouse/test/soak.mjs` sampled the same way,
+- **The 100-stream soak timeout.** The Rust relay's `test/soak.mjs` sampled the same way,
   synchronously, so its own client was blocked through a 2 s frame deadline; the
   relay was healthy throughout. On Windows the sampler is now opt-in (`--rss`),
   and the default soak completes: 1024 MiB byte-identical in 4.7 s, 100 streams
   in 2.9 s, 30 s of churn alive, peak relay RSS 16.1 MiB measured with `--rss`.
 
-One difference against the Node reference came out of the same reading: posthouse's
+One difference against the Node reference came out of the same reading: the Rust relay's
 accepted WebSocket socket never set `TCP_NODELAY`, while `ws` sets it on every
 socket it accepts. It is worth no measurable time on this workload (34.57 s with,
 34.83 s without) and the relay now sets it for parity, not as a fix. The Windows
@@ -171,13 +177,13 @@ gap was the harness in all three forms above.
 
 ### WebTransport: one QUIC stream per WTP stream
 
-A2's gate (`posthouse/test/webtransport.mjs`) transfers 15 × 1 MiB beside a stalled
+A2's gate (getwtp/posthouse's `test/webtransport.mjs`) transfers 15 × 1 MiB beside a stalled
 stream through a proxy dropping 5% of datagrams both ways; the fifteen neighbours
 complete and the stalled stream moves none of its last MiB. That is 16 MiB of
 total in-flight data through the 8 MiB session window, so the gate crosses the
 window instead of sitting on it.
 
-`posthouse/bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB, 5%
+getwtp/posthouse's `bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB, 5%
 datagram loss and no added propagation delay. The CI bench host on 2026-12-16,
 median of 3 trials, every moving stream checked byte for byte:
 
@@ -252,7 +258,7 @@ path — a clean 2 ms link puts the same request at 32 ms — so what the relay
 removed is the part the relay was holding.
 
 The weight ratio itself is measured off the wire in `relay/test/priority.test.mjs`
-and `posthouse/src/sched.rs`: with one carrier window of credit to spend, a stream
+and getwtp/posthouse's `src/sched.rs`: with one carrier window of credit to spend, a stream
 weighted 8 gets more than three times the bytes of one weighted 1, and no child's
 bytes precede a live parent's.
 
@@ -290,7 +296,7 @@ that sees the relay, and its per-CPU column is the one the plan's gate is about.
 
 ### Soak, 1 GiB and 100 streams
 
-`posthouse/test/soak.mjs` spawns each relay as its own process and samples that
+getwtp/posthouse's `test/soak.mjs` spawns each relay as its own process and samples that
 process's RSS, so the two memory figures are like for like. Every transfer is
 hashed and compared byte for byte.
 

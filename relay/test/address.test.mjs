@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { blockReason, canonicalize } from "../src/address.mjs";
@@ -73,5 +74,16 @@ test("reserved IPv6 ranges are refused", () => {
 test("a value that is not an address is refused rather than guessed at", () => {
   for (const addr of ["010.0.0.1", "127.1", "1.2.3.4.5", "256.0.0.1", "::ffff:1.2.3", "not-an-address"]) {
     assert.notEqual(blockReason(addr), null, `${addr} must be refused`);
+  }
+});
+
+test("every destination in the shared table gets its stated answer", () => {
+  // The table is shared with getwtp/posthouse, whose egress gate is a port of
+  // this one; it is asserted there by tests/address.rs against a vendored copy.
+  const path = new URL("./address-table.json", import.meta.url);
+  const { cases } = JSON.parse(fs.readFileSync(path, "utf8"));
+  assert.ok(cases.length >= 40, "the table should cover every range");
+  for (const { address, blocked } of cases) {
+    assert.equal(blockReason(address), blocked, `destination ${address}`);
   }
 });

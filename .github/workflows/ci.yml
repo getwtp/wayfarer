@@ -21,14 +21,19 @@ env:
 # the two pins must agree.
 jobs:
   vectors-parity:
-    name: vectors — the crate's copy is the contract's
+    name: vectors — the pinned copies are the contract's
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: The translator's vendored vectors match spec/vectors.json
         run: |
-          curl -sSL https://raw.githubusercontent.com/getwtp/translator/v1.7.0/tests/vectors.json \
-            | diff -u spec/vectors.json -
+          curl -sSL https://raw.githubusercontent.com/getwtp/translator/v1.7.0/tests/vectors.json             | diff -u spec/vectors.json -
+      - name: The Rust relay's vendored vectors match spec/vectors.json
+        run: |
+          curl -sSL https://raw.githubusercontent.com/getwtp/posthouse/v0.1.0/tests/vectors.json             | diff -u spec/vectors.json -
+      - name: The Rust relay's vendored address table matches relay/test/address-table.json
+        run: |
+          curl -sSL https://raw.githubusercontent.com/getwtp/posthouse/v0.1.0/tests/address-table.json             | diff -u relay/test/address-table.json -
 
   relay:
     name: relay — Node reference
@@ -136,55 +141,53 @@ jobs:
       - run: node test/soak.mjs --bytes=67108864 --seconds=15 --streams=32
 
   posthouse:
-    name: posthouse — Rust relay, WebSocket carrier
+    name: posthouse — Rust relay from the pinned tag, WebSocket carrier
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: posthouse
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the Rust relay at the pinned tag
+        uses: actions/checkout@v4
+        with:
+          repository: getwtp/posthouse
+          ref: v0.1.0
+          path: posthouse
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - run: cargo build --release
-      - run: npm ci --prefix ../relay
-      - name: Policy parity with relay/src/address.mjs
-        run: node test/parity.mjs
-      - name: Rust↔Node interop, both directions
-        run: node test/interop.mjs
-      - name: UDP associations and datagrams — echo, loss, oversize, flood caps
-        run: node test/datagram.mjs
-      - name: WebTransport carrier — transfer, refusals, a stalled stream under loss
-        run: node test/webtransport.mjs
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - run: npm ci --prefix relay
+      - run: npm run build:wasm --prefix relay
+      - run: cargo build --release --manifest-path posthouse/Cargo.toml
+      - name: The relay's own suite, at the pinned tag
+        run: cargo test --manifest-path posthouse/Cargo.toml
       - name: Browser over WebTransport — the worker's page on QUIC, and the v1 refusals
-        run: |
-          npm run build:wasm --prefix ../relay
-          node ../browser/test-webtransport.mjs
-      - name: Soak — 64 MiB and 100 streams
-        run: node test/soak.mjs --bytes=67108864 --streams=100 --seconds=10
+        run: POSTHOUSE_DIR=posthouse node browser/test-webtransport.mjs
       - name: Throughput — one trial per relay, a correctness check
-        run: TRIALS=1 node bench/throughput.mjs --bytes=33554432 --client=rust
+        run: TRIALS=1 POSTHOUSE_DIR=posthouse node bench/posthouse-throughput.mjs --bytes=33554432 --client=rust
 
   interop:
     name: interop — the A6 matrix, carrier × version × feature
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: posthouse
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the Rust relay at the pinned tag
+        uses: actions/checkout@v4
+        with:
+          repository: getwtp/posthouse
+          ref: v0.1.0
+          path: posthouse
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - run: cargo build --release
-      - run: npm ci --prefix ../relay
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - run: npm ci --prefix relay
+      - run: cargo build --release --manifest-path posthouse/Cargo.toml
       - name: Rust↔Node cells, real transfers and real refusals
-        run: node test/matrix.mjs
+        run: POSTHOUSE_DIR=posthouse node interop/matrix.mjs
 
   bench:
     name: bench — WTP against Wisp

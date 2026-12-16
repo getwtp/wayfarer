@@ -1,9 +1,12 @@
 // The Rust relay against the Node reference (or against another Rust build),
 // per core, on one machine.
 //
-//   node bench/throughput.mjs                          # Node vs Rust, 256 MiB × 3
-//   node bench/throughput.mjs --bytes=67108864 --trials=1
-//   node bench/throughput.mjs --posthouse=target/release/posthouse-a.exe,target/release/posthouse-b.exe
+//   node bench/posthouse-throughput.mjs                          # Node vs Rust, 256 MiB × 3
+//   node bench/posthouse-throughput.mjs --bytes=67108864 --trials=1
+//   node bench/posthouse-throughput.mjs --posthouse=target/release/posthouse-a.exe,target/release/posthouse-b.exe
+//
+// The relay is getwtp/posthouse now: build it there, or let POSTHOUSE_DIR /
+// POSTHOUSE_BIN / the CI checkout under `posthouse/` name it.
 //
 // Every relay is a separate process fed by the same client and the same origin,
 // so the client is the constant. The Rust relay runs with `--threads=1` and the
@@ -24,8 +27,9 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import * as P from "../../relay/src/protocol.mjs";
-import { TestClient } from "../../relay/test/client.mjs";
+import * as P from "../relay/src/protocol.mjs";
+import { TestClient } from "../relay/test/client.mjs";
+import { posthouseBinary } from "./posthouse.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = Object.fromEntries(
@@ -71,17 +75,7 @@ function streamingOrigin() {
 }
 
 function binary(name) {
-  for (const profile of ["release", "debug"]) {
-    const candidate = path.join(
-      HERE,
-      "..",
-      "target",
-      profile,
-      `${name}${process.platform === "win32" ? ".exe" : ""}`,
-    );
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  throw new Error(`build first: cargo build --release (looking for ${name})`);
+  return posthouseBinary(name);
 }
 
 async function freePort() {
@@ -125,7 +119,7 @@ async function nodeRelay(originPort) {
   const child = spawn(
     process.execPath,
     [
-      path.join(HERE, "..", "..", "relay", "src", "relay.mjs"),
+      path.join(HERE, "..", "relay", "src", "relay.mjs"),
       String(port),
       "--allow-private",
       `--ports=${originPort}`,

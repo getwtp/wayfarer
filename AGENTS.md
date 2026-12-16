@@ -29,7 +29,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | [getwtp/rewriter](https://github.com/getwtp/rewriter) | Prefix mapping for a response body: HTML attributes and CSS `url()`; its own repository since 0.1.0, consumed as a pinned release asset. | Rust |
 | [getwtp/wtls](https://github.com/getwtp/wtls) | TLS 1.3 for the browser path, written here over RustCrypto; its own repository since 0.1.0, consumed as a pinned release asset (`node browser/fetch-wtls.mjs`). | Rust |
 | `relay/` | Reference relay: WebSocket in, TCP out. Nothing parsed. | TypeScript/JS (Node) |
-| `posthouse/` | The production relay: the same wire over `wtp`, WebSocket and WebTransport carriers, policy parity with `relay/`, bounded memory. See its README for what is deliberately absent. | Rust |
+| [getwtp/posthouse](https://github.com/getwtp/posthouse) | The production relay: the same wire over `wtp`, WebSocket and WebTransport carriers, policy parity with `relay/`, bounded memory. Its own repository since 0.1.0; this tree builds it from the pinned tag for the interop matrix and the browser gate. | Rust |
 | [getwtp/translator](https://github.com/getwtp/translator) | WTP core, crate `wtp`, compiled to WASM. Its own repository since 1.1.0; this tree loads the pinned release asset (`node browser/fetch-wtp.mjs`) and keeps the JS face. | Rust |
 | [getwtp/http](https://github.com/getwtp/http) | TLS + HTTP/1.1 + the `wayfarer fetch` binary, crate `wayfarer-http`. Its own repository since 1.1.0. | Rust |
 | `c/` | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` C ABI, and its Node host. | C + JS |
@@ -66,13 +66,16 @@ node browser/fetch-wtls.mjs   # the pinned wtls.wasm; the crate is getwtp/wtls n
 node browser/test.mjs
 node browser/size.mjs    # the TLS wasm against its 640 KiB budget
 node --test browser/jar.test.mjs browser/rewrite.test.mjs browser/wt.test.mjs
-node browser/test-webtransport.mjs   # the same page over QUIC; needs `cargo build --release` in posthouse
+node browser/test-webtransport.mjs   # the same page over QUIC; needs getwtp/posthouse built (POSTHOUSE_DIR)
 
 # Corpus: every channel through the service worker, in Chromium, Firefox and WebKit
 cd corpus && npm install && npx playwright install chromium && node run.mjs --engines=chromium
 
-# Rust relay: unit tests, parity, interop, WebTransport, soak, throughput (needs ../relay deps)
-cd posthouse && cargo test && node test/parity.mjs && node test/interop.mjs && node test/webtransport.mjs && node test/soak.mjs && node bench/throughput.mjs --client=rust
+# Rust relay: its own gates run in getwtp/posthouse (cargo test, test/interop.mjs,
+# test/webtransport.mjs, test/datagram.mjs, test/soak.mjs). Here, from a checkout
+# of it at the pinned tag or a sibling posthouse/:
+POSTHOUSE_DIR=posthouse node interop/matrix.mjs          # the A6 matrix, 22 cells
+POSTHOUSE_DIR=posthouse node bench/posthouse-throughput.mjs --client=rust
 
 # Benchmark against Wisp over a lossy link (needs the bench dependencies once)
 cd bench && npm install && cd .. && node bench/bench.mjs

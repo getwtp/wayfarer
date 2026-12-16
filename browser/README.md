@@ -85,7 +85,8 @@ node --test browser/wt.test.mjs     # the carrier's own two pieces of wire
 And over QUIC, which needs the Rust relay:
 
 ```sh
-(cd posthouse && cargo build --release)
+# the Rust relay is getwtp/posthouse now: a sibling checkout or POSTHOUSE_DIR
+cargo build --release --manifest-path ../posthouse/Cargo.toml
 node browser/test-webtransport.mjs
 ```
 
