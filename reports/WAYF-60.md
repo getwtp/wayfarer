@@ -157,7 +157,7 @@ relay's utilization over the window is reported with the result.
 |---|---|---|---|---|
 | fresh 1 KiB request, total | 29.1 ms | 31.7 ms | 36.8 ms | 36.8 ms |
 | setup (connect + `HELLO`) | 11.9 ms | 14.0 ms | 20.9 ms | 20.9 ms |
-| transfer (1 KiB) | 17.1 ms | 17.4 ms | 17.5 ms | 17.5 ms |
+| transfer (1 KiB) | 16.9 ms | 18.7 ms | 20.8 ms | 20.8 ms |
 | same, two stalled streams per bulk session | 30.2 ms | 34.0 ms | 34.6 ms | 34.6 ms |
 
 - **The tail is admission, not the scheduler.** Under saturation a fresh user pays
