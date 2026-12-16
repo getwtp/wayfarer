@@ -1,5 +1,10 @@
 # WTP against Wisp over a lossy link
 
+> This directory answers "does the transport beat Wisp on a lossy link?" For
+> "what does one *user* cost?" — connections, bytes, sessions, tails — see
+> [`profile/`](profile/README.md), which drives `relayd` with its own load
+> generator and reports the relay's CPU beside the generator's.
+
 This is the stop-and-fix gate from [docs/v1-scope.md](../docs/v1-scope.md):
 "If we don't beat Wisp on a lossy link at the first gate, we stop and fix the
 protocol." The harness runs our reference relay and the reference Wisp
