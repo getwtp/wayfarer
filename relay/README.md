@@ -17,3 +17,14 @@ keeps its own `HELLO`, windows and lifetime (draft 02 §2, §8). Datagrams, UDP
 associations and `RESUME` are not built yet and are not advertised.
 
 Client hello goes over `ws://host:8081/` with subprotocol `wayfarer-transport`.
+
+## Carrier defaults
+
+A stream is **pinned** to the carrier that carried its `CONNECT`, for life; the
+relay never moves a live stream between carriers outside `RESUME`/`RESUMED`
+(draft 02 §8.3, §16.1). A client that wants more capacity attaches a second
+carrier with the token the previous `HELLO` issued and opens new streams on it;
+the relay keeps one carrier by default and caps how many one session may hold.
+This is measured, not assumed: with 64 streams at 1% loss one stalled stream cost
+its neighbours −1.7% and a second carrier halved the time (1.94×). Raw numbers in
+[`bench/README.md`](../bench/README.md).

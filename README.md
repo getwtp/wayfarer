@@ -107,6 +107,30 @@ Every response byte-identical. Latency is the win; bulk throughput is at parity 
 under loss the carrier's own TCP sets the ceiling. Details and caveats in
 [`bench/README.md`](bench/README.md).
 
+### Performance: the Rust relay against the Node reference
+
+Measured on the CI bench host (GitHub Actions `ubuntu-latest`: ubuntu-26.04, AMD EPYC
+9V74, Node 22.23.5) on **2026-12-16** by [`.github/workflows/bench.yml`](.github/workflows/bench.yml).
+Wall rates on a shared runner are noisy; the per-core figure is the relay process's own
+CPU time, and the memory figures are each relay process sampled by the same soak.
+
+| Metric | Rust relay (`relayd`, 1 thread) | Node reference (`relay/src`) |
+|---|---|---|
+| Throughput, Rust `wtp` client, 256 MiB | 885.8 MiB/s (370–1414) | 656.4 MiB/s (459–744) |
+| Throughput per relay-CPU-second | **1422 MiB/s** | **557 MiB/s** (2.55× less) |
+| Throughput, Node WTP client, 128 MiB | 653.1 MiB/s | 633.7 MiB/s |
+| Per relay-CPU-second, Node client | **1422 MiB/s** | **582 MiB/s** (2.44× less) |
+| 1 GiB byte-identical transfer | 4.63 s (221.2 MiB/s) | 3.24 s (316.2 MiB/s) |
+| 100 concurrent streams × 256 KiB | 0.24 s | 0.36 s |
+| **Peak relay RSS under the soak** | **13.6 MiB** | **114.0 MiB** |
+
+The Rust relay delivers 2.4–2.6× the throughput per core and uses 8.4× less memory under
+the soak. It is slower on one large stream through the JS client (221 vs 316 MiB/s), which
+is the number to keep honest: the per-core gate is what the design claims. Method,
+conditions and the carrier-coupling measurement are in [`bench/README.md`](bench/README.md);
+the Rust relay's own defaults and bounded-memory arithmetic are in
+[`relayd/README.md`](relayd/README.md).
+
 ## Tests
 
 ```sh

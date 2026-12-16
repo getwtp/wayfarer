@@ -579,3 +579,72 @@ Every question this draft had to answer, with the answer it chose. Anything a re
 - **The carrier cap per session, the UDP port allowlist, the datagram rate limits and the retention budgets.** All policy, all configurable, none negotiated.
 - **What happens at stream-id exhaustion** (`2^31−1` ids spent). Not reachable in practice, not addressed.
 - **Whether draft 01 §4.4's "no further frames may reference that stream id" should also gain the exception §10.2 makes for in-flight `DATA`**, in an erratum. This draft states the receiver's behaviour; it does not edit v1's text.
+
+The two defaults that were waiting on measurement — carrier binding and the
+WebTransport carrier's stream shape — are set in §16.
+
+## 16. Defaults fixed by measurement
+
+A6 measured the two things this draft left to numbers rather than to taste:
+what one stalled stream costs its neighbours on a shared carrier, and what a
+second carrier recovers. Method and raw output live in
+[`bench/README.md`](../../bench/README.md) and `.github/workflows/bench.yml`;
+the runs below are the CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node
+22.23.5) on 2026-12-16, 64 streams × 256 KiB, 1% loss, 40 ms RTT, one stream
+reading 8 KiB and then stopping, median of 3 trials, every response checked
+byte for byte.
+
+| | Node reference | Rust relay |
+|---|---|---|
+| one carrier, no stall | 25.29 s | 25.29 s |
+| one carrier, one stalled stream | 24.85 s (**−1.7%**) | 24.38 s (**−3.6%**) |
+| two carriers, one stalled stream | 12.82 s (**1.94×**) | 12.21 s (**2.00×**) |
+| stalled stream alone on its own carrier | 23.89 s | 23.39 s |
+
+### 16.1 Binding: a stream is pinned, and capacity comes from attaching carriers
+
+- **A stream stays pinned to the carrier that carried its `CONNECT` for life**
+  (§8.3). A relay **MUST NOT** move a live stream between carriers outside
+  `RESUME`/`RESUMED`; a client that wants more capacity attaches a second carrier
+  with the token and opens new streams on it.
+- **Why.** One stalled stream cost the other 63 nothing measurable on either
+  relay (−1.7% and −3.6%, inside the trial range and in the wrong direction), so
+  there is no coupling for a rebalancer to fix. A second carrier halved the
+  completion time on both (1.94× and 2.00×), and the isolated control — the
+  stalled stream alone on one carrier — finished at the one-carrier time, which
+  is what proves the gain is a second congestion window and not stall immunity.
+- **What this is not.** It is not a promise that every client uses two carriers.
+  The default is one carrier; a second is the client's choice, and the relay only
+  has to police the carrier cap (§8.1).
+
+### 16.2 WebTransport: one QUIC stream per WTP stream, always on
+
+- The `webtransport` carrier (value 3) **always** carries each WTP stream on its
+  own QUIC stream, with its own writer; sharing one QUIC stream between WTP
+  streams is not a v2 mode.
+- **Why.** A2's gate moves 7 × 1 MiB beside a stalled stream through 5% datagram
+  loss: every neighbour completes and the stalled stream moves none of its last
+  MiB. At 32 streams × 256 KiB the stall costs the neighbours 0.0% (32 ms both
+  ways), with peak relay RSS 19.5 MiB against 23.9 MiB. A shared QUIC stream
+  would put every neighbour behind one stalled stream's data in the transport,
+  which is the head-of-line blocking §3.5.1 exists to remove; the per-stream
+  layout measured no cost to keep.
+- **What it costs.** One QUIC stream per WTP stream, bounded by `max_streams`
+  (§11), plus one writer task per stream. Both are already inside the bounded
+  memory table.
+
+### 16.3 Two limits this measurement found, both open
+
+These are recorded because a reader of the numbers needs to know where they stop;
+neither changes a wire rule.
+
+1. **The WebTransport carrier drains 8 MiB of total in-flight data and stops.**
+   64 streams × 256 KiB moves exactly the first 32 streams and the remaining 31
+   never send a byte, on the CI host and on the device. The A2 gate's 8 × 1 MiB
+   is exactly the 8 MiB session window, so it stops one byte short of the
+   boundary and cannot see this. The 32-stream measurement in §16.2 is below the
+   ceiling.
+2. **The Windows build of the Rust relay exits during the isolated-carrier
+   coupling configuration at 64 streams** (`0xFFFFFFFF`), and does not complete
+   100 concurrent streams in the soak on this device, while the same builds pass
+   on the Linux CI host. The published numbers are the Linux host's.

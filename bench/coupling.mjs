@@ -73,6 +73,10 @@ async function startRelayd() {
   const child = spawn(exe, ["--port=0", "--allow-private", "--ports=any", `--max-streams=${STREAMS}`], {
     stdio: ["ignore", "pipe", "inherit"],
   });
+  child.on("exit", (code, signal) => {
+    if (code !== null || signal !== null) console.error(`relayd exited code=${code} signal=${signal}`);
+  });
+  child.on("error", (error) => console.error(`relayd spawn error: ${error}`));
   return new Promise((resolve, reject) => {
     let buffered = "";
     const timer = setTimeout(() => reject(new Error("relayd did not start")), 10_000);
@@ -106,7 +110,11 @@ function rssMb(pid) {
 }
 
 if (RELAY === "relayd") {
-  relayd = await startRelayd();
+  if (process.env.RELAYD_PORT) {
+    relayd = { child: { pid: Number(process.env.RELAYD_PID ?? 0), kill() {} }, port: Number(process.env.RELAYD_PORT) };
+  } else {
+    relayd = await startRelayd();
+  }
   relayPort = relayd.port;
 } else {
   relayServer = http.createServer((req, res) => {
@@ -234,7 +242,7 @@ const CONFIGS = [
   { name: "1 carrier, 1 stalled stream", carriers: 1, stall: true },
   { name: "2 carriers, 1 stalled stream", carriers: 2, stall: true },
   { name: "2 carriers, stalled stream alone on one", carriers: 2, stall: true, isolate: true },
-];
+].filter((cfg) => !process.env.ONLY || cfg.name.includes(process.env.ONLY));
 
 let bad = 0;
 const moving = STREAMS - 1;
@@ -282,25 +290,18 @@ for (const cfg of CONFIGS) {
   );
 }
 
-const base = rows[0];
-const stalled = rows[1];
-const second = rows[2];
-const isolated = rows[3];
-const cost = ((stalled.medianMs - base.medianMs) / base.medianMs) * 100;
-console.log(
-  `\n=== answer to draft 01 §16 ===\n` +
-    `one stalled stream costs its neighbours ${cost >= 0 ? "+" : ""}${cost.toFixed(1)}% ` +
-    `(${base.medianMs.toFixed(0)} -> ${stalled.medianMs.toFixed(0)} ms for the other 63);\n` +
-    `a second carrier finishes those 63 in ${second.medianMs.toFixed(0)} ms ` +
-    `(${(stalled.medianMs / second.medianMs).toFixed(2)}x the one-carrier time), ` +
-    `and the stalled stream alone on its own carrier in ${isolated.medianMs.toFixed(0)} ms.`,
-);
-
-origin.close();
-relayServer?.close();
-relayd?.child.kill();
-console.log(bad === 0 ? "\nall responses byte-identical" : `\n${bad} failed or corrupted runs`);
-process.exit(bad === 0 ? 0 : 1);
+if (rows.length === 4) {
+  const [base, stalled, second, isolated] = rows;
+  const cost = ((stalled.medianMs - base.medianMs) / base.medianMs) * 100;
+  console.log(
+    `\n=== answer to draft 01 §16 ===\n` +
+      `one stalled stream costs its neighbours ${cost >= 0 ? "+" : ""}${cost.toFixed(1)}% ` +
+      `(${base.medianMs.toFixed(0)} -> ${stalled.medianMs.toFixed(0)} ms for the other 63);\n` +
+      `a second carrier finishes those 63 in ${second.medianMs.toFixed(0)} ms ` +
+      `(${(stalled.medianMs / second.medianMs).toFixed(2)}x the one-carrier time), ` +
+      `and the stalled stream alone on its own carrier in ${isolated.medianMs.toFixed(0)} ms.`,
+  );
+}
 
 origin.close();
 relayServer?.close();

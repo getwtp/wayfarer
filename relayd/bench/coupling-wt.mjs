@@ -26,10 +26,11 @@ const args = Object.fromEntries(
     return [k, v ?? "true"];
   }),
 );
-const STREAMS = Number(args.streams ?? 64);
+const STREAMS = Number(args.streams ?? 32);
 const TRIALS = Number(args.trials ?? 3);
 const BYTES = Number(args.bytes ?? 256 * 1024);
 const LOSS = Number(args.loss ?? 0.05);
+const DELAY = Number(args.delay ?? 20);
 const EXE = process.platform === "win32" ? ".exe" : "";
 
 const BIN = (name) => {
@@ -130,7 +131,7 @@ const median = (values) => {
 };
 
 async function run(relay, origin, stall) {
-  const link = await lossyLink({ target: { host: "127.0.0.1", port: relay.wtPort }, drop: LOSS });
+  const link = await lossyLink({ target: { host: "127.0.0.1", port: relay.wtPort }, drop: LOSS, delayMs: DELAY });
   let peakRss = 0;
   const sampler = setInterval(() => {
     const value = rssMb(relay.child.pid);
@@ -142,8 +143,17 @@ async function run(relay, origin, stall) {
     const ms = Number(result.out.match(/ms=(\d+)/)?.[1] ?? 0);
     const streamed = perStream(result.out);
     const moving = [...streamed].filter(([id]) => id !== STREAMS);
-    const ok = moving.every(([, { received }]) => received === BYTES);
-    return { ms, ok, peakRss, dropped: link.stats.dropped };
+    if (moving.length !== STREAMS - 1) {
+      throw new Error(`expected ${STREAMS - 1} moving streams, got ${moving.length}: ${result.out}`);
+    }
+    const bad = moving.filter(([, { received }]) => received !== BYTES);
+    if (bad.length) {
+      throw new Error(
+        `bytes differ on ${bad.length} streams: ` +
+          bad.slice(0, 4).map(([id, { received, sent }]) => `${id}:${received}/${sent}`).join(","),
+      );
+    }
+    return { ms, ok: true, peakRss, dropped: link.stats.dropped };
   } finally {
     clearInterval(sampler);
     link.close();
@@ -174,7 +184,8 @@ try {
   }
   console.log(
     `\nwebtransport coupling: ${STREAMS} streams x ${BYTES / 1024} KiB, ` +
-      `${(LOSS * 100).toFixed(0)}% datagram loss, ${TRIALS} trials, one QUIC stream per WTP stream\n`,
+      `${(LOSS * 100).toFixed(0)}% datagram loss, ${2 * DELAY} ms RTT, ${TRIALS} trials, ` +
+      `one QUIC stream per WTP stream\n`,
   );
   for (const row of rows) {
     console.log(

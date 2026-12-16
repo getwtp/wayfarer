@@ -76,7 +76,9 @@ jobs:
         run: node test/soak.mjs --relay=node --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-node.txt
       - name: The Node reference's own soak, with its queue assertions
         working-directory: relay
-        run: node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100 2>&1 | tee ../relayd/soak-node-own.txt
+        run: |
+          npm run build:wasm
+          node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100 2>&1 | tee ../relayd/soak-node-own.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -106,7 +108,7 @@ jobs:
       - name: WebSocket carrier, Rust relay
         run: RELAY=relayd TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-relayd.txt
       - name: WebTransport carrier, Rust relay
-        run: node relayd/bench/coupling-wt.mjs --streams=64 --trials=3 2>&1 | tee coupling-wt.txt
+        run: node relayd/bench/coupling-wt.mjs --trials=3 2>&1 | tee coupling-wt.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

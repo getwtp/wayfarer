@@ -70,7 +70,7 @@ function freePort() {
 }
 
 function rustRelay() {
-  const child = spawn(BIN(), ["--port=0", "--allow-private", "--ports=any"], {
+  const child = spawn(BIN(), ["--port=0", "--allow-private", "--ports=any", ...(process.env.THREADS ? [`--threads=${process.env.THREADS}`] : [])], {
     stdio: ["ignore", "pipe", "inherit"],
   });
   return waitFor(child, "relayd", /listening on 127\.0\.0\.1:(\d+)/).then((match) => ({
