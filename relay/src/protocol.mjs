@@ -1,8 +1,10 @@
-// WTP v1 wire protocol. Spec: docs/protocol/draft-01.md
+// WTP wire protocol: draft 01 (v1) and the version-2 additions of draft 02.
+// Spec: docs/protocol/draft-01.md, docs/protocol/draft-02.md
 // One implementation, no dependencies. Every value is little-endian.
 
 export const PREFACE = Buffer.from("WFAR/1\r\n", "latin1");
 export const VERSION = 1;
+export const VERSION_V2 = 2;
 
 export const T = {
   HELLO: 0x01,
@@ -19,6 +21,10 @@ export const T = {
   RESOLVE: 0x0c,
   RESOLVED: 0x0d,
   EXT: 0x0e,
+  // v2 only, above every v1 id so a v1 peer reads them as unknown frames it
+  // ignores rather than as errors (draft 02 §4).
+  RESUME: 0x0f,
+  RESUMED: 0x10,
 };
 
 export const FIN_FLAG = 0x01;
@@ -45,6 +51,26 @@ export const CODE = {
 
 export const OPTS = { IP: 0x01, WEIGHT: 0x02, PARENT: 0x03, TAG: 0x04 };
 
+// draft 02 §3.5. The registry is printed as 0x0001..0x0007 and the v2 wire
+// field is one byte (§3.2), so the value here is the byte that goes out.
+export const CAPS = {
+  CARRIER: 0x01,
+  DATAGRAM_RELIABILITY: 0x02,
+  PRIORITY: 0x03,
+  RESOLVE: 0x04,
+  QUOTA: 0x05,
+  SESSION_RESUME: 0x06,
+  STREAM_RESUME: 0x07,
+};
+
+/// §3.2: caps flags bit 0. Bits 1..7 are reserved, zero on send, ignored on receive.
+export const CAP_REQUIRED = 0x01;
+
+/// §7.2: the per-stream flags in a RESUME/RESUMED entry.
+export const RESUME_FIN_RECEIVED = 0x01;
+export const RESUME_FIN_SENT = 0x02;
+export const RESUME_RESET = 0x04;
+
 export const DEFAULTS = {
   maxStreams: 256,
   initStreamWindow: 262144,
@@ -52,6 +78,9 @@ export const DEFAULTS = {
   maxFrame: 65536,
   maxDatagram: 0, // reserved in v1
 };
+
+/// §4.1 and §11: the v2 default largest DATAGRAM payload, in bytes.
+export const MAX_DATAGRAM_V2 = 1200;
 
 export class ProtocolError extends Error {
   constructor(message, code = CODE.PROTOCOL_VIOLATION) {
@@ -186,31 +215,48 @@ function str(s) {
   return Buffer.concat([u8(b.length), b]);
 }
 
-// ---- TLV ----
+// ---- caps / TLV ----
+//
+// Two encodings for the same list, chosen by the version that settled (§3.4):
+// v1 is id:u8 | len:u8 | value, v2 adds a flags byte between id and len. The
+// `opts` of CONNECT keep the v1 shape in every version (§6.1).
 
-export function encodeTlvs(entries = []) {
+export function encodeCaps(entries = [], version = VERSION) {
+  const v2 = version >= VERSION_V2;
   const parts = [];
-  for (const { id, value = Buffer.alloc(0) } of entries) {
-    if (value.length > 255) throw new RangeError("tlv too long");
-    parts.push(u8(id), u8(value.length), value);
+  for (const { id, required = false, value = Buffer.alloc(0) } of entries) {
+    if (value.length > 255) throw new RangeError("caps value over 255 bytes");
+    if (v2) {
+      // §3.2: bit 0 carries `required`, bits 1..7 are reserved and MUST be zero.
+      parts.push(u8(id), u8(required ? CAP_REQUIRED : 0), u8(value.length), value);
+    } else {
+      parts.push(u8(id), u8(value.length), value);
+    }
   }
   return Buffer.concat(parts);
 }
 
-export function decodeTlvs(buf) {
+export function decodeCaps(buf, version = VERSION) {
+  const v2 = version >= VERSION_V2;
   const r = new Reader(buf);
   const out = [];
   while (r.o < buf.length) {
     const id = r.u8();
-    const len = r.u8();
-    out.push({ id, value: r.bytes(len) });
+    const flags = v2 ? r.u8() : 0;
+    const value = r.bytes(r.u8());
+    out.push({ id, flags, required: (flags & CAP_REQUIRED) !== 0, value });
   }
   return out;
 }
 
+export const encodeTlvs = (entries) => encodeCaps(entries, VERSION);
+export const decodeTlvs = (buf) => decodeCaps(buf, VERSION);
+
 // ---- HELLO ----
 
 export function encodeHello(h) {
+  if ((h.session?.length ?? 0) > 16) throw new RangeError("session token over 16 bytes");
+  if ((h.token?.length ?? 0) > 256) throw new RangeError("auth token over 256 bytes");
   return Buffer.concat([
     u16(h.version ?? VERSION),
     u8(h.session?.length ?? 0),
@@ -226,34 +272,39 @@ export function encodeHello(h) {
 }
 
 // encodeHello is split so caps length is computed after the fixed body.
+// `capsVersion` is the encoding, not the `version` field: §3.4 keys it on the
+// version the frame settles, so a client offering 2 still writes v1 caps.
 export function helloFrame(h) {
   const body = encodeHello(h);
-  const caps = encodeTlvs(h.caps);
+  const caps = encodeCaps(h.caps, h.capsVersion ?? VERSION);
   return encodeFrame({
     type: T.HELLO,
     payload: Buffer.concat([body, encodeVarint(caps.length), caps]),
   });
 }
 
-export function decodeHello(buf) {
+export function decodeHello(buf, capsVersion = VERSION) {
   const r = new Reader(buf);
   const version = r.u16();
   const session = r.bytes(r.u8());
+  if (session.length > 16) throw new ProtocolError("session token over 16 bytes");
   const token = r.bytes(r.u16());
+  if (token.length > 256) throw new ProtocolError("auth token over 256 bytes");
   const maxStreams = r.u32();
   const initStreamWindow = r.u32();
   const initSessionWindow = r.u32();
   const maxFrame = r.u32();
   const maxDatagram = r.u16();
   const capsLen = r.varint();
-  const caps = decodeTlvs(r.bytes(capsLen));
+  const caps = decodeCaps(r.bytes(capsLen), capsVersion);
   return { version, session, token, maxStreams, initStreamWindow, initSessionWindow, maxFrame, maxDatagram, caps };
 }
 
 // ---- CONNECT ----
 
 export function connectPayload({ proto = 1, host, port, opts = [] }) {
-  return Buffer.concat([u8(proto), u16(port), str(host), encodeVarint(encodeTlvs(opts).length), encodeTlvs(opts)]);
+  const tlvs = encodeTlvs(opts);
+  return Buffer.concat([u8(proto), u16(port), str(host), encodeVarint(tlvs.length), tlvs]);
 }
 
 export function decodeConnect(buf) {
@@ -265,10 +316,27 @@ export function decodeConnect(buf) {
   const opts = decodeTlvs(r.bytes(optsLen));
   const out = { proto, host, port, opts };
   const ip = opts.find((o) => o.id === OPTS.IP);
-  if (ip) out.ip = ip.value.length === 4 ? [...ip.value].join(".") : null;
+  if (ip) {
+    // §4.2 and §6.2: 4 bytes for IPv4 or 16 for IPv6, and all of it is used.
+    // A width in between is a malformed CONNECT, not an address.
+    if (ip.value.length !== 4 && ip.value.length !== 16) {
+      throw new ProtocolError("connect ip must be 4 or 16 bytes");
+    }
+    out.ipBytes = ip.value;
+    out.ip = formatIp(ip.value);
+  }
   const weight = opts.find((o) => o.id === OPTS.WEIGHT);
   out.weight = weight ? weight.value[0] : 16;
   return out;
+}
+
+// For humans and logs. The wire value is `ipBytes`; an IPv6 literal is printed
+// as eight groups without compressing runs of zeros, so nothing is lost.
+function formatIp(bytes) {
+  if (bytes.length === 4) return [...bytes].join(".");
+  const groups = [];
+  for (let i = 0; i < 16; i += 2) groups.push(((bytes[i] << 8) | bytes[i + 1]).toString(16));
+  return groups.join(":");
 }
 
 // ---- small frames ----
@@ -334,4 +402,70 @@ export function decodeError(buf) {
 export function decodeWindow(payload) {
   if (payload.length !== 4) throw new ProtocolError("WINDOW payload must be 4 bytes");
   return payload.readUInt32LE(0);
+}
+
+// ---- DATAGRAM (0x07), draft 02 §5 ----
+
+/// One datagram, raw bytes, boundary intact. A zero-length payload is a legal
+/// zero-length datagram and is not dropped.
+export const datagramFrame = (stream, payload) =>
+  encodeFrame({ type: T.DATAGRAM, stream, payload });
+
+/// The payload is exactly one datagram; nothing here may split or join it.
+export function decodeDatagram(frame) {
+  if (frame.type !== T.DATAGRAM) throw new ProtocolError("not a DATAGRAM frame");
+  return frame.payload;
+}
+
+// ---- RESUME / RESUMED (0x0f, 0x10), draft 02 §7 ----
+//
+// One layout for both frames (§7.3).
+
+export function encodeResume(entries = []) {
+  const parts = [encodeVarint(entries.length)];
+  for (const e of entries) {
+    parts.push(
+      encodeVarint(e.stream),
+      encodeVarint(e.recvOffset),
+      encodeVarint(e.sentOffset),
+      u8(e.flags ?? 0),
+      u16(e.code ?? 0),
+    );
+  }
+  return Buffer.concat(parts);
+}
+
+export function decodeResume(buf) {
+  const r = new Reader(buf);
+  const count = r.varint();
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    out.push({
+      stream: r.varint(),
+      recvOffset: r.varint(),
+      sentOffset: r.varint(),
+      flags: r.u8(),
+      code: r.u16(),
+    });
+  }
+  if (r.o !== buf.length) throw new ProtocolError("trailing bytes after RESUME entries");
+  return out;
+}
+
+export const resumeFrame = (entries) => encodeFrame({ type: T.RESUME, payload: encodeResume(entries) });
+export const resumedFrame = (entries) => encodeFrame({ type: T.RESUMED, payload: encodeResume(entries) });
+
+/// §7.4: `recv_offset` above what this side actually sent is a stream fault,
+/// never a silent overlap.
+export const impossibleOffset = (entry, ownSent) => entry.recvOffset > ownSent;
+
+/// §7.4: a stream named twice in one frame is a stream fault on that stream.
+/// Returns the first repeated id, or null.
+export function duplicateStream(entries) {
+  const seen = new Set();
+  for (const e of entries) {
+    if (seen.has(e.stream)) return e.stream;
+    seen.add(e.stream);
+  }
+  return null;
 }

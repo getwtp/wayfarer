@@ -4,7 +4,7 @@ Every suite in this tree, plus the libraries' own suites in their own checkouts.
 must be green before any commit.
 
 ```sh
-cd relay && npm test                 # 37 tests: 22 relay, 10 codec, 5 address policy
+cd relay && npm test                 # 47 tests: 22 relay, 20 codec, 5 address policy
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
 node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
 node --test browser/jar.test.mjs browser/rewrite.test.mjs  # the cookie jar, and the URL mapping
@@ -40,6 +40,10 @@ The `wayfarer-http` end-to-end tests ([getwtp/http](https://github.com/getwtp/ht
 - `frames` — full frame hex with the fields it must decode to.
 - `coalesced` — several frames in one carrier message.
 - `hello` and `connect` — the shape of those messages.
+- `v2` — draft 02 §14's set: a version-2 `HELLO` and a v1-caps offer as exact frame bytes, the
+  caps flags byte and an unknown `required` id, `DATAGRAM` (including a zero-length one),
+  `CONNECT` with `proto = 2` and a 16-byte `ip`, and `RESUME`/`RESUMED` with the
+  impossible-offset rejection.
 
 `tests/vectors.rs` in [getwtp/translator](https://github.com/getwtp/translator) and
 `relay/test/protocol.test.mjs` here both read it. That is deliberate: two implementations of one protocol drift unless something forces them together, and a shared file is the cheapest forcing function we have.

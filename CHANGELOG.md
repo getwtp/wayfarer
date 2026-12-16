@@ -6,6 +6,19 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The nine version-2 vectors, and the codec that reads them.** `spec/vectors.json` gains
+  draft 02 §14's set: a version-2 `HELLO` (version 2, `max_datagram = 1200`) as exact frame bytes,
+  a v2 client's offer in the version-1 caps encoding, the caps flags byte with a `required`
+  entry, an unknown id with `required` set (the `NO_COMMON_CAPABILITY` case), a `DATAGRAM`
+  including a zero-length one, `CONNECT` with `proto = 2` carrying all 16 bytes of an IPv6 `ip`,
+  and `RESUME`/`RESUMED` with the impossible-offset rejection. `relay/src/protocol.mjs` encodes
+  and decodes every one of them — the caps encoding is a parameter keyed on the negotiated
+  version (§3.4), the 16-byte `ip` option is no longer dropped on decode, and `RESUME`/`RESUMED`
+  take `0x0f`/`0x10` above every v1 id. Codec only: no scheduler, no carrier, no policy, and
+  every v1 vector and rejection case still passes byte for byte. Refs #44.
+
 ### Fixed
 
 - **The relay's destination gate could be walked around with an IPv6 spelling.** A CONNECT to
