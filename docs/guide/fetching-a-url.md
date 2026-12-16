@@ -1,13 +1,16 @@
 # Fetching a URL
 
-`wayfarer` is the client: TLS and HTTP/1.1 on top of WTP, driven from a terminal.
+`wayfarer` is the client: TLS and HTTP/1.1 on top of WTP, driven from a terminal. It is the
+`wayfarer` binary of [getwtp/http](https://github.com/getwtp/http), one layer above this tree's
+relay and below the product.
 
 ```sh
 # terminal 1 — a relay that will dial port 443
 cd relay && node src/relay.mjs 8081
 
 # terminal 2 — fetch through it
-cd client && cargo run --release -- fetch https://example.com --body
+cargo install --git https://github.com/getwtp/http    # once; installs `wayfarer`
+wayfarer fetch https://example.com --body
 ```
 
 ```

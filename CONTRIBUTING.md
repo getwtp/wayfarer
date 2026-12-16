@@ -55,9 +55,7 @@ good prefixes.
 All of these must be green before you open or update a pull request:
 
 ```sh
-cd translator && cargo test && cargo clippy --all-targets && cargo fmt --check && cd ..
 cd relay && npm install && npm test && cd ..
-cd client && cargo test && cargo clippy --all-targets && cd ..
 cd relay && npm run test:integration && cd ..
 node c/build.mjs && node c/test.mjs
 node browser/test.mjs
@@ -65,9 +63,16 @@ node --test browser/jar.test.mjs browser/rewrite.test.mjs
 cd corpus && npm install && npx playwright install chromium && node run.mjs --engines=chromium && cd ..
 ```
 
-CI in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the translator, relay,
-integration, client, C client, browser, a short soak and one benchmark trial. Run the full
-`npm run test:all` after touching flow control, window arithmetic or the handshake.
+The Rust libraries are separate repositories — [translator](https://github.com/getwtp/translator),
+[rewriter](https://github.com/getwtp/rewriter), [wtls](https://github.com/getwtp/wtls),
+[http](https://github.com/getwtp/http) — so their suites run in their own checkouts:
+`cargo test && cargo clippy --all-targets && cargo fmt --check` there. A change to a library is
+two pull requests and a pin bump here, in that order.
+
+CI in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the vectors parity check against
+the pinned translator tag, the relay, the integration suite, the C client, the browser, the
+corpus, a short soak and one benchmark trial. Run the full `npm run test:all` after touching flow
+control, window arithmetic or the handshake.
 
 ### 5. Commit
 

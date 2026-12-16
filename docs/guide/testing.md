@@ -1,24 +1,35 @@
 # Testing
 
-Two suites, one shared source of truth. Both must be green before any commit.
+Every suite in this tree, plus the libraries' own suites in their own checkouts. All of them
+must be green before any commit.
 
 ```sh
-cd translator && cargo test        # 29 tests: 22 core, 3 fuzz, 4 vectors
-cd translator && cargo clippy --all-targets
-cd relay && npm test               # 26 tests: 7 codec, 16 relay, 3 shared vectors
+cd relay && npm test                 # 37 tests: 22 relay, 10 codec, 5 address policy
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
 node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
 node --test browser/jar.test.mjs browser/rewrite.test.mjs  # the cookie jar, and the URL mapping
-cd rewriter && cargo test          # the body pass: 26 grammar cases
 cd corpus && node run.mjs --engines=chromium  # 10 channel cases, 29 checks, on any of three engines
 cd corpus && node run.mjs --live --engines=chromium  # 51 real origins; nightly, never a merge gate
 node bench/bench.mjs                 # WTP against Wisp over an emulated lossy link (cd bench && npm install once)
-cd relay && npm run test:all       # builds the WASM and runs everything, including integration
-cd client && cargo test            # TLS + HTTP: 7 unit, 3 end-to-end
+cd relay && npm run test:all         # builds the WASM and runs everything, including integration
 cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100
 ```
 
-The `wayfarer-http` end-to-end tests ([getwtp/http](https://github.com/getwtp/http)) spawn the real Node relay and a local HTTP server, then fetch through the whole stack. They cover a plain body, a redirect chain, and a truncated response — which must be an error, not a short read.
+The compiler and crate suites are not in this tree any more. Run them in the checkout of the
+repository that owns the code:
+
+```sh
+git clone https://github.com/getwtp/translator && cd translator
+cargo test && cargo clippy --all-targets && cargo fmt --check   # 29 tests: 22 core, 3 fuzz, 4 vectors
+
+git clone https://github.com/getwtp/rewriter && cd rewriter
+cargo test                                                      # the body pass: 26 grammar cases
+
+git clone https://github.com/getwtp/http && cd http
+cargo test && cargo clippy --all-targets                        # TLS + HTTP: unit, command, end-to-end
+```
+
+The `wayfarer-http` end-to-end tests ([getwtp/http](https://github.com/getwtp/http)) spawn the real Node relay and a local HTTP server, then fetch through the whole stack. They cover a plain body, a redirect chain, and a truncated response — which must be an error, not a short read. They find the relay through `WTP_RELAY_DIR` or a sibling checkout, so point it here if you run them from another directory.
 
 ## The shared vectors
 
@@ -30,13 +41,15 @@ The `wayfarer-http` end-to-end tests ([getwtp/http](https://github.com/getwtp/ht
 - `coalesced` — several frames in one carrier message.
 - `hello` and `connect` — the shape of those messages.
 
-`translator/tests/vectors.rs` and `relay/test/protocol.test.mjs` both read it. That is deliberate: two implementations of one protocol drift unless something forces them together, and a shared file is the cheapest forcing function we have.
+`tests/vectors.rs` in [getwtp/translator](https://github.com/getwtp/translator) and
+`relay/test/protocol.test.mjs` here both read it. That is deliberate: two implementations of one protocol drift unless something forces them together, and a shared file is the cheapest forcing function we have.
 
 **To change the wire format:** edit the spec, then the vectors, then both implementations. In that order. If one suite is red and the other is green, the vector is right.
 
 ## What the Rust tests cover
 
-`translator/tests/core.rs`, one test per behaviour:
+These live in the crate's repository; the paths are relative to its root.
+`tests/core.rs`, one test per behaviour:
 
 | Area | Tests |
 |---|---|
@@ -48,9 +61,9 @@ The `wayfarer-http` end-to-end tests ([getwtp/http](https://github.com/getwtp/ht
 | Control | PING answered with PONG, ERROR sets the connection error, GOAWAY sets it, resets streams past `last_stream` and refuses new ones, unknown frames ignored |
 | Resolution | RESOLVE/RESOLVED round trip |
 
-`translator/tests/vectors.rs` covers varints, invalid varints, frames, and coalescing against the JSON.
+`tests/vectors.rs` covers varints, invalid varints, frames, and coalescing against the JSON.
 
-`translator/tests/fuzz.rs` feeds the decoder mutated and truncated frames (every prefix of a valid frame, random bit flips with a fixed seed, oversized varints, unknown frame types) and asserts it never panics and never returns a stream id it was not given. A protocol decoder is the one place where "it should not crash on hostile bytes" is a testable claim.
+`tests/fuzz.rs` feeds the decoder mutated and truncated frames (every prefix of a valid frame, random bit flips with a fixed seed, oversized varints, unknown frame types) and asserts it never panics and never returns a stream id it was not given. A protocol decoder is the one place where "it should not crash on hostile bytes" is a testable claim.
 
 ## What the Node tests cover
 
@@ -139,7 +152,7 @@ never on a pull request: what it produces is a ranked work list, not a merge gat
 cd relay && npm run test:all
 ```
 
-`relay/test/integration.mjs` loads the real `wtp.wasm` built from `translator/`, drives it through the `waf_*` C ABI, and talks the real protocol over a real WebSocket to the real relay, which dials a real TCP server. Nothing is mocked, and there is no WebSocket client in Rust: JS owns the socket, WASM owns the protocol.
+`relay/test/integration.mjs` loads the real `wtp.wasm` pinned from the translator's release, drives it through the `waf_*` C ABI, and talks the real protocol over a real WebSocket to the real relay, which dials a real TCP server. Nothing is mocked, and there is no WebSocket client in Rust: JS owns the socket, WASM owns the protocol.
 
 | Test | Proves |
 |---|---|
