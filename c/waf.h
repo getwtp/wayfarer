@@ -53,6 +53,11 @@ WAF_IMPORT_X("waf", waf_reset) int32_t waf_reset(uint32_t handle, uint32_t strea
 /* Asks the relay to resolve a name. Returns a request id, or a negative code. */
 WAF_IMPORT_X("waf", waf_resolve) int32_t waf_resolve(uint32_t handle, const char *host, uint32_t len);
 
+/* Bytes of frames waiting for waf_take_output, so a host sizes that buffer for
+ * whole frames instead of guessing a growth factor. waf_take_output copies
+ * whole frames only, so a buffer shorter than this leaves the rest queued. */
+WAF_IMPORT_X("waf", waf_pending_output_len) int32_t waf_pending_output_len(uint32_t handle);
+
 /* Copies pending frames into dst. Returns the count; leftovers stay queued. */
 WAF_IMPORT_X("waf", waf_take_output) int32_t waf_take_output(uint32_t handle, uint8_t *dst, uint32_t cap);
 
@@ -64,6 +69,10 @@ WAF_IMPORT_X("waf", waf_poll) int32_t waf_poll(uint32_t handle, uint8_t *dst, ui
  * what does not fit stays queued, so the pending calls size the buffer first.
  *
  * A closed record is   stream:u32 | code:u16                  (6 bytes, LE)
+ * A peer-error record is code:u16 | retry_after:u32 | reason_len:u16 | reason
+ *                      (8 + reason_len bytes, LE; reason is at most 128 by
+ *                      §12, and retry_after is seconds or 0xffffffff for no
+ *                      hint — the unparsed field, so it reads without a parse)
  * A resolved record is id:u32 | status:u8 | count:u8, then count times
  *                      family:u8 | len:u8 | addr[len]
  * family is 4 (A, len 4) or 6 (AAAA, len 16); status is 0 ok, 1 not found,
@@ -77,6 +86,14 @@ WAF_IMPORT_X("waf", waf_resolved_pending) int32_t waf_resolved_pending(uint32_t 
 WAF_IMPORT_X("waf", waf_resolved_len) int32_t waf_resolved_len(uint32_t handle);
 /* Copies whole resolution records into dst. Returns how many; leftovers stay queued. */
 WAF_IMPORT_X("waf", waf_take_resolved) int32_t waf_take_resolved(uint32_t handle, uint8_t *dst, uint32_t cap);
+
+/* The peer's own reason for ending a stream or the connection, as one
+ * peer-error record. stream = 0 asks for the connection's ERROR or GOAWAY; any
+ * other id asks about that stream, keyed by the id waf_take_closed reports.
+ * Returns the record's length, so cap = 0 sizes the buffer first; a record that
+ * does not fit in cap is not written at all, and -2 means the peer recorded
+ * nothing there — a clean close, or an id it never reset. */
+WAF_IMPORT_X("waf", waf_peer_error) int32_t waf_peer_error(uint32_t handle, uint32_t stream, uint8_t *dst, uint32_t cap);
 
 /* Host-provided, not part of the translator: the carrier the host drives.
  *

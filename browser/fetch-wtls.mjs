@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.WTLS_VERSION ?? "v0.1.0";
+const VERSION = process.env.WTLS_VERSION ?? "v0.1.1";
 const OUT = path.join(HERE, "wtls.wasm");
 const URL = `https://github.com/getwtp/wtls/releases/download/${VERSION}/wtls.wasm`;
 

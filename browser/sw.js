@@ -81,9 +81,14 @@ async function proxy(request, url) {
     if (type) {
       const body = await readBody(channel, framing, first);
       if (body.done) {
-        // A pass that cannot run — an unbuilt rewriter.wasm, or output past the
-        // room reserved — serves the origin's bytes instead of failing the page.
-        const mapped = await mapBody(type, concatAll(body.queue), target).catch(() => null);
+        // A pass that cannot run — an unbuilt rewriter.wasm, or a body it
+        // refuses — serves the origin's bytes instead of failing the page. The
+        // reason is the rewriter's own code, so it names the fix: a bad origin
+        // and a full buffer used to look the same from here.
+        const mapped = await mapBody(type, concatAll(body.queue), target).catch((err) => {
+          console.warn(`${target}: ${err.message}`);
+          return null;
+        });
         if (mapped) {
           // The bytes are ours now, so the origin's validators no longer
           // describe them.

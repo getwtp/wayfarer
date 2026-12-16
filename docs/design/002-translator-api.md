@@ -132,11 +132,11 @@ Return values are byte counts, `0` at end of stream, or negative: `-11`
 (`WAF_WOULD_BLOCK`) means "no data right now", `-22` (`WAF_INVALID`) a bad
 argument, and any other negative is the WTP code that caused it.
 
-Two exports on the crate's `main` are additive and land in the header with the
-next pin: `waf_pending_output_len`, which sizes the `waf_take_output` buffer, and
+Two exports are additive and landed with the `v1.3.0` pin:
+`waf_pending_output_len`, which sizes the `waf_take_output` buffer, and
 `waf_peer_error`, which copies the `ERROR`/`GOAWAY` the peer sent — its code,
-retry-after and reason — as one record. Neither is in the `v1.2.0` asset this
-tree pins, so neither is declared in `c/waf.h` yet.
+retry-after and reason — as one record. Both are declared in `c/waf.h`; a host
+that pins an older tag has neither.
 
 ## Face 4 — the JS wrapper
 
