@@ -4,23 +4,20 @@ All notable changes to Wayfarer are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-16
 
-### Changed
+Wayfarer 1.2.0 is the contract and the product: the wire — WTP v1 (draft 01) and
+the version-2 draft — `spec/vectors.json`, the readable Node reference relay, the
+browser service worker with both carriers, the C client and its host, the
+compatibility corpus, and the benches that measure the protocol against Wisp and
+the production relay against the reference.
 
-- **The Rust relay is its own repository,
-  [getwtp/posthouse](https://github.com/getwtp/posthouse), at `v0.1.0`.**
-  `posthouse/` — `relayd/` before the rename — left this tree with its history.
-  The wire did not move: the relay pins `wtp` at `v1.7.0`, vendors
-  `spec/vectors.json` and `relay/test/address-table.json`, and this tree's
-  `vectors-parity` job diffs both copies against the tag. The comparison benches
-  stayed: the interop matrix is `interop/matrix.mjs`, the per-core throughput
-  comparison is `bench/posthouse-throughput.mjs`, and `bench/coupling.mjs` and
-  `browser/test-webtransport.mjs` find the relay through `POSTHOUSE_DIR`,
-  `POSTHOUSE_BIN`, or the `posthouse/` checkout CI makes. The relay's own gates
-  (unit and wire tests, interop, datagrams, the WebTransport gate, soak,
-  WebTransport coupling) run in that repository, against this one's reference
-  relay through `WTP_RELAY_DIR` or a sibling checkout.
+It is not the production Rust relay, which is
+[getwtp/posthouse](https://github.com/getwtp/posthouse) at `v0.1.0` now, and it
+does not contain a browser path for UDP datagrams, a browser client that sends
+`RESUME`, or HTTP/2 and above; none of those is claimed by this version. The
+libraries are consumed at their own tags: `wtp` `v1.7.0`, `wtls` `v0.1.0`,
+`rewriter` `v0.1.0` and `wayfarer-http` `v2.0.0`.
 
 ### Added
 
@@ -132,10 +129,59 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Changed
 
+- **The Rust relay is its own repository,
+  [getwtp/posthouse](https://github.com/getwtp/posthouse), at `v0.1.0`.**
+  `posthouse/` — `relayd/` before the rename — left this tree with its history.
+  The wire did not move: the relay pins `wtp` at `v1.7.0`, vendors
+  `spec/vectors.json` and `relay/test/address-table.json`, and this tree's
+  `vectors-parity` job diffs both copies against the tag. The comparison benches
+  stayed: the interop matrix is `interop/matrix.mjs`, the per-core throughput
+  comparison is `bench/posthouse-throughput.mjs`, and `bench/coupling.mjs` and
+  `browser/test-webtransport.mjs` find the relay through `POSTHOUSE_DIR`,
+  `POSTHOUSE_BIN`, or the `posthouse/` checkout CI makes. The relay's own gates
+  (unit and wire tests, interop, datagrams, the WebTransport gate, soak,
+  WebTransport coupling) run in that repository, against this one's reference
+  relay through `WTP_RELAY_DIR` or a sibling checkout.
+
 - **The Rust relay was renamed from `relayd` to `posthouse` before its first
-  release.** Its directory is `posthouse/`, the crate and library `posthouse`,
-  and the three binaries `posthouse`, `posthouse-client` and
-  `posthouse-wt-client`. The wire, the policy and every test are unchanged.
+  release.** Its directory was `posthouse/` (it is its own repository now), the
+  crate and library `posthouse`, and the three binaries `posthouse`,
+  `posthouse-client` and `posthouse-wt-client`. The wire, the policy and every
+  test are unchanged.
+
+- **`wtp` pinned at `v1.5.0`.** The tag `browser/fetch-wtp.mjs` downloads, the tag CI's
+  vectors-parity job reads `tests/vectors.json` from, and the tag the README lists, all the same
+  one now that the two halves of A1 agree. v1.5.0 is draft 02 §8's session/carrier split and §2's
+  version negotiation: the shipped client offers version 2 and is a plain v1 client on the wire
+  when the relay answers 1, and a relay that answers 2 gets a session token and per-carrier
+  windows. No frame, field, vector or `waf_*` export changed, so the service worker, the C
+  client and the bench speak it without an edit.
+
+- **A relay can be pinned to one version.** `createRelay({ maxVersion: 1 })` answers every
+  client with 1 and is a v1 peer for the rest of the connection (§2.2) — what a relay built
+  before v2 does, and what the interop matrix's downgrade row is measured against.
+
+- **`wtls` moved to its own repository.** [getwtp/wtls](https://github.com/getwtp/wtls) is the
+  TLS 1.3 client now, at `v0.1.0`, extracted with its history, its `wts_*` ABI, its wasm build
+  and its size gate. The browser path consumes the release asset instead of a crate in this tree:
+  `node browser/fetch-wtls.mjs` downloads the pinned `wtls.wasm`, and `relay build:wasm` calls
+  it. Nothing about the protocol, the relay or a page changed.
+
+- **`rewriter` moved to its own repository.** [getwtp/rewriter](https://github.com/getwtp/rewriter) is the
+  body pass now, at `v0.1.0`, with its grammar corpus and its history.
+  `browser/fetch-rewriter.mjs` downloads the pinned `rewriter.wasm`, and `relay build:wasm`
+  calls it the same way it calls the wtls one.
+
+- **`translator` moved to its own repository.** [getwtp/translator](https://github.com/getwtp/translator) is
+  crate `wtp` at `v1.1.0`, with the golden vectors vendored inside it and a parity job here that
+  fails when its copy drifts from `spec/vectors.json`. Every host in this tree — the worker, the C
+  client's host, the relay's integration and soak tests, the bench driver — loads
+  `browser/wtp.wasm` from the release, and `client/` pins the crate by tag instead of by path.
+
+- **The HTTP/HTTPS layer moved to its own repository.** [getwtp/http](https://github.com/getwtp/http)
+  is `wayfarer-http` at `v1.1.0` — HTTP/1.1 and TLS over WTP, with the `wayfarer fetch` binary.
+  The package is renamed because it is one layer of the product and not the product; behaviour is
+  unchanged, and its end-to-end tests find the reference relay here through `WTP_RELAY_DIR`.
 
 ### Fixed
 
@@ -193,6 +239,7 @@ All notable changes to Wayfarer are documented here. The format follows
   capability marked `required` ends that connection with `ERROR`/`NO_COMMON_CAPABILITY` while
   the same capability optional is skipped. The wasm driver moved to
   `relay/test/wasm-driver.mjs` and the integration suite uses it too.
+
 - **The reference relay negotiates version 2, and a session can hold several carriers.**
   A v2 client's `HELLO` settles version 2 and gets a version-2 caps answer (the flags byte
   included) and a single-use session token; a v1 client settles version 1 and sees exactly the
@@ -206,6 +253,7 @@ All notable changes to Wayfarer are documented here. The format follows
   refuses only that carrier, and `GOAWAY` drains one carrier. `RESUME`, datagrams and
   WebTransport are not built and are not advertised, so a stream does not survive its carrier
   yet. Refs #60.
+
 - **The nine version-2 vectors, and the codec that reads them.** `spec/vectors.json` gains
   draft 02 §14's set: a version-2 `HELLO` (version 2, `max_datagram = 1200`) as exact frame bytes,
   a v2 client's offer in the version-1 caps encoding, the caps flags byte with a `required`
@@ -217,8 +265,6 @@ All notable changes to Wayfarer are documented here. The format follows
   take `0x0f`/`0x10` above every v1 id. Codec only: no scheduler, no carrier, no policy, and
   every v1 vector and rejection case still passes byte for byte. Refs #44.
 
-### Fixed
-
 - **The relay's destination gate could be walked around with an IPv6 spelling.** A CONNECT to
   `::ffff:127.0.0.1` reached a loopback listener with `allowPrivate: false`, because the gate
   matched address strings instead of comparing the bytes of an address: IPv4-mapped and
@@ -226,41 +272,11 @@ All notable changes to Wayfarer are documented here. The format follows
   The gate now canonicalizes the destination and asks one question — is this globally
   routable? — of a literal and of every address a name resolves to before the socket is given
   one. Refs #32.
+
 - **A rejected CONNECT no longer leaves its stream id free to reuse.** Draft 01 §6 says an id is
   consumed by CONNECT whether the stream opens or not; the relay only consumed it once the
   destination passed policy, so a peer could recycle the id of a stream the client still
   believed dead. Refs #33.
-
-### Changed
-
-- **`wtp` pinned at `v1.5.0`.** The tag `browser/fetch-wtp.mjs` downloads, the tag CI's
-  vectors-parity job reads `tests/vectors.json` from, and the tag the README lists, all the same
-  one now that the two halves of A1 agree. v1.5.0 is draft 02 §8's session/carrier split and §2's
-  version negotiation: the shipped client offers version 2 and is a plain v1 client on the wire
-  when the relay answers 1, and a relay that answers 2 gets a session token and per-carrier
-  windows. No frame, field, vector or `waf_*` export changed, so the service worker, the C
-  client and the bench speak it without an edit.
-- **A relay can be pinned to one version.** `createRelay({ maxVersion: 1 })` answers every
-  client with 1 and is a v1 peer for the rest of the connection (§2.2) — what a relay built
-  before v2 does, and what the interop matrix's downgrade row is measured against.
-- **`wtls` moved to its own repository.** [getwtp/wtls](https://github.com/getwtp/wtls) is the
-  TLS 1.3 client now, at `v0.1.0`, extracted with its history, its `wts_*` ABI, its wasm build
-  and its size gate. The browser path consumes the release asset instead of a crate in this tree:
-  `node browser/fetch-wtls.mjs` downloads the pinned `wtls.wasm`, and `relay build:wasm` calls
-  it. Nothing about the protocol, the relay or a page changed.
-- **`rewriter` moved to its own repository.** [getwtp/rewriter](https://github.com/getwtp/rewriter) is the
-  body pass now, at `v0.1.0`, with its grammar corpus and its history.
-  `browser/fetch-rewriter.mjs` downloads the pinned `rewriter.wasm`, and `relay build:wasm`
-  calls it the same way it calls the wtls one.
-- **`translator` moved to its own repository.** [getwtp/translator](https://github.com/getwtp/translator) is
-  crate `wtp` at `v1.1.0`, with the golden vectors vendored inside it and a parity job here that
-  fails when its copy drifts from `spec/vectors.json`. Every host in this tree — the worker, the C
-  client's host, the relay's integration and soak tests, the bench driver — loads
-  `browser/wtp.wasm` from the release, and `client/` pins the crate by tag instead of by path.
-- **The HTTP/HTTPS layer moved to its own repository.** [getwtp/http](https://github.com/getwtp/http)
-  is `wayfarer-http` at `v1.1.0` — HTTP/1.1 and TLS over WTP, with the `wayfarer fetch` binary.
-  The package is renamed because it is one layer of the product and not the product; behaviour is
-  unchanged, and its end-to-end tests find the reference relay here through `WTP_RELAY_DIR`.
 
 ## [1.1.0] - 2026-12-15
 
