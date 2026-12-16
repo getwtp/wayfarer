@@ -162,7 +162,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const allowPrivate = argv.includes("--allow-private");
   const portsFlag = argv.find((a) => a.startsWith("--ports="));
   const allowPorts = portsFlag
-    ? portsFlag.slice("--ports=".length).split(",").map(Number)
+    ? portsFlag.slice("--ports=".length) === "any"
+      ? null
+      : portsFlag.slice("--ports=".length).split(",").map(Number)
     : [443, 80];
   const relay = createRelay({ allowPrivate, allowPorts, log: (k, v) => console.log(k, v) });
   const server = http.createServer((req, res) => {
@@ -171,6 +173,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   server.on("upgrade", relay.handleUpgrade);
   server.listen(port, () =>
-    console.log(`relay listening on :${port} ports=${allowPorts.join(",")} private=${allowPrivate}`),
+    console.log(
+      `relay listening on :${port} ports=${allowPorts ? allowPorts.join(",") : "any"} private=${allowPrivate}`,
+    ),
   );
 }

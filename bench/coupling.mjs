@@ -13,12 +13,18 @@
 // timed. Every response is checked byte for byte, so a run that finishes fast
 // by dropping bytes fails instead of winning.
 
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createLossyLink } from "./emulator.mjs";
 import { connect as connectWtp } from "./wtp-driver.mjs";
 import { createRelay } from "../relay/src/relay.mjs";
 
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STREAMS = Number(process.env.STREAMS ?? 64);
+const RELAY = process.env.RELAY ?? "node";
 const TRIALS = Number(process.env.TRIALS ?? 5);
 const SIZE = Number(process.env.SIZE ?? 256 * 1024);
 const DELAY = Number(process.env.DELAY ?? 20);
@@ -51,13 +57,66 @@ const relay = createRelay({
   maxStreams: STREAMS,
   log: () => {},
 });
-const relayServer = http.createServer((req, res) => {
-  res.writeHead(200);
-  res.end("wtp relay");
-});
-relayServer.on("upgrade", relay.handleUpgrade);
-await new Promise((r) => relayServer.listen(0, "127.0.0.1", r));
-const relayPort = relayServer.address().port;
+let relayServer = null;
+let relayPort = 0;
+let relayd = null;
+
+/// The Rust relay, in its own process, when `RELAY=relayd`. It takes no
+/// per-run knobs for the windows: its defaults are the ones published, and the
+/// point of the comparison is that the same client and the same emulated path
+/// run against both relays.
+async function startRelayd() {
+  const exe = [path.join(HERE, "..", "relayd", "target", "release", `relayd${process.platform === "win32" ? ".exe" : ""}`),
+    path.join(HERE, "..", "relayd", "target", "debug", `relayd${process.platform === "win32" ? ".exe" : ""}`)]
+    .find((p) => fs.existsSync(p));
+  if (!exe) throw new Error("build first: (cd relayd && cargo build --release)");
+  const child = spawn(exe, ["--port=0", "--allow-private", "--ports=any", `--max-streams=${STREAMS}`], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  return new Promise((resolve, reject) => {
+    let buffered = "";
+    const timer = setTimeout(() => reject(new Error("relayd did not start")), 10_000);
+    child.stdout.on("data", (chunk) => {
+      buffered += chunk.toString();
+      const match = buffered.match(/listening on 127\.0\.0\.1:(\d+)/);
+      if (match) {
+        clearTimeout(timer);
+        resolve({ child, port: Number(match[1]) });
+      }
+    });
+  });
+}
+
+function rssMb(pid) {
+  try {
+    if (process.platform === "win32") {
+      const out = execFileSync(
+        "powershell",
+        ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).WorkingSet64`],
+        { encoding: "utf8" },
+      ).trim();
+      return Number(out) / (1 << 20);
+    }
+    const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
+    const match = status.match(/VmRSS:\s+(\d+) kB/);
+    return match ? Number(match[1]) / 1024 : null;
+  } catch {
+    return null;
+  }
+}
+
+if (RELAY === "relayd") {
+  relayd = await startRelayd();
+  relayPort = relayd.port;
+} else {
+  relayServer = http.createServer((req, res) => {
+    res.writeHead(200);
+    res.end("wtp relay");
+  });
+  relayServer.on("upgrade", relay.handleUpgrade);
+  await new Promise((r) => relayServer.listen(0, "127.0.0.1", r));
+  relayPort = relayServer.address().port;
+}
 
 function requestBytes(path) {
   return Buffer.from(
@@ -83,9 +142,18 @@ class Meter {
     this.rss = 0;
     this.pending = 0;
     this.buffered = 0;
-    this.timer = setInterval(() => this.sample(), 20);
+    this.processRss = 0;
+    this.timer = setInterval(
+      () => this.sample(),
+      relayd ? (process.platform === "win32" ? 500 : 50) : 20,
+    );
   }
   sample() {
+    if (relayd) {
+      const value = rssMb(relayd.child.pid);
+      if (value !== null && value > this.processRss) this.processRss = value;
+      return;
+    }
     this.rss = Math.max(this.rss, process.memoryUsage().rss);
     const s = relay.stats();
     this.pending = Math.max(this.pending, s.pendingBytes);
@@ -98,6 +166,7 @@ class Meter {
     this.sample();
     return {
       peakRssMiB: this.rss / (1 << 20),
+      peakRelayRssMiB: this.processRss,
       peakPendingMiB: this.pending / (1 << 20),
       peakBufferedMiB: this.buffered / (1 << 20),
     };
@@ -171,7 +240,7 @@ let bad = 0;
 const moving = STREAMS - 1;
 console.log(
   `coupling: ${STREAMS} streams x ${SIZE / 1024} KiB, ${(LOSS * 100).toFixed(0)}% loss, ` +
-    `${2 * DELAY} ms RTT, ${TRIALS} trials per configuration`,
+    `${2 * DELAY} ms RTT, ${TRIALS} trials per configuration, relay=${RELAY}`,
 );
 const rows = [];
 for (const cfg of CONFIGS) {
@@ -199,13 +268,16 @@ for (const cfg of CONFIGS) {
   };
   rows.push(row);
   const mem = row.memory;
+  const memory = relayd
+    ? `  peak relay rss ${median(mem.map((m) => m.peakRelayRssMiB)).toFixed(1)} MiB`
+    : `  peak rss ${median(mem.map((m) => m.peakRssMiB)).toFixed(0)} MiB, ` +
+      `peak relay-held bytes ${median(mem.map((m) => m.peakPendingMiB)).toFixed(2)} MiB, ` +
+      `peak ws outbound ${median(mem.map((m) => m.peakBufferedMiB)).toFixed(2)} MiB`;
   console.log(
     `\n${row.name}\n` +
       `  other 63 done in ${row.medianMs.toFixed(0)} ms ${row.range}  (${row.mbps} MiB/s)\n` +
       `  per-stream completion p50 ${row.p50.toFixed(0)} ms, p99 ${row.p99.toFixed(0)} ms\n` +
-      `  peak rss ${median(mem.map((m) => m.peakRssMiB)).toFixed(0)} MiB, ` +
-      `peak relay-held bytes ${median(mem.map((m) => m.peakPendingMiB)).toFixed(2)} MiB, ` +
-      `peak ws outbound ${median(mem.map((m) => m.peakBufferedMiB)).toFixed(2)} MiB` +
+      memory +
       `  ${row.ok ? "bytes ok" : "BYTES BAD"}`,
   );
 }
@@ -213,17 +285,25 @@ for (const cfg of CONFIGS) {
 const base = rows[0];
 const stalled = rows[1];
 const second = rows[2];
+const isolated = rows[3];
 const cost = ((stalled.medianMs - base.medianMs) / base.medianMs) * 100;
-const recovered = ((stalled.medianMs - second.medianMs) / (stalled.medianMs - base.medianMs)) * 100;
 console.log(
   `\n=== answer to draft 01 §16 ===\n` +
     `one stalled stream costs its neighbours ${cost >= 0 ? "+" : ""}${cost.toFixed(1)}% ` +
     `(${base.medianMs.toFixed(0)} -> ${stalled.medianMs.toFixed(0)} ms for the other 63);\n` +
-    `a second carrier recovers ${Number.isFinite(recovered) ? recovered.toFixed(0) : "n/a"}% of that ` +
-    `(${second.medianMs.toFixed(0)} ms).`,
+    `a second carrier finishes those 63 in ${second.medianMs.toFixed(0)} ms ` +
+    `(${(stalled.medianMs / second.medianMs).toFixed(2)}x the one-carrier time), ` +
+    `and the stalled stream alone on its own carrier in ${isolated.medianMs.toFixed(0)} ms.`,
 );
 
 origin.close();
-relayServer.close();
+relayServer?.close();
+relayd?.child.kill();
+console.log(bad === 0 ? "\nall responses byte-identical" : `\n${bad} failed or corrupted runs`);
+process.exit(bad === 0 ? 0 : 1);
+
+origin.close();
+relayServer?.close();
+relayd?.child.kill();
 console.log(bad === 0 ? "\nall responses byte-identical" : `\n${bad} failed or corrupted runs`);
 process.exit(bad === 0 ? 0 : 1);

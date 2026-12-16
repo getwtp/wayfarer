@@ -1,0 +1,116 @@
+name: bench
+
+# The numbers published in bench/README.md and the project README come from a
+# run of this workflow on a GitHub-hosted runner. It is manual on purpose: the
+# runners are shared and virtualised, so a wall-clock number is a distribution,
+# not a constant, and it must never become a required check. What it does gate
+# is correctness under the same workload — every transfer in the throughput,
+# soak and coupling runs is checked byte for byte, and a corrupted or short run
+# fails the job.
+#
+#   gh workflow run bench.yml
+#   gh run watch
+#
+# The device numbers in relayd/README.md are a different host and are labelled
+# as such. Never copy one host's number into the other host's table.
+
+on:
+  workflow_dispatch:
+  # A tag is how a run is produced from a branch before the workflow is on the
+  # default branch: dispatch needs the file there, a tag push does not.
+  push:
+    tags:
+      - "bench-*"
+
+concurrency:
+  group: bench-${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  NODE_VERSION: "22"
+
+jobs:
+  throughput:
+    name: throughput — Rust relay against the Node reference, per core
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relayd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --prefix ../relay
+      - run: cargo build --release
+      - name: Rust client, the honest per-core comparison
+        run: node bench/throughput.mjs --client=rust --bytes=268435456 --trials=7 2>&1 | tee throughput-rust-client.txt
+      - name: Node client, for the reference row
+        run: node bench/throughput.mjs --bytes=134217728 --trials=5 2>&1 | tee throughput-node-client.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: throughput
+          path: relayd/throughput-*.txt
+          retention-days: 30
+
+  soak:
+    name: soak — 1 GiB and 100 streams on both relays
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relayd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --prefix ../relay
+      - run: cargo build --release
+      - name: The Rust relay
+        run: node test/soak.mjs --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-relayd.txt
+      - name: The Node reference, in its own process
+        run: node test/soak.mjs --relay=node --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-node.txt
+      - name: The Node reference's own soak, with its queue assertions
+        working-directory: relay
+        run: node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100 2>&1 | tee ../relayd/soak-node-own.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soak
+          path: relayd/soak-*.txt
+          retention-days: 30
+
+  coupling:
+    name: coupling — a stalled stream, and what a second carrier recovers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            relay/package-lock.json
+            bench/package-lock.json
+      - run: npm ci --prefix relay
+      - run: npm ci --prefix bench
+      - run: npm run build:wasm --prefix relay
+      - run: cargo build --release --manifest-path relayd/Cargo.toml
+      - name: WebSocket carrier, Node reference
+        run: TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-node.txt
+      - name: WebSocket carrier, Rust relay
+        run: RELAY=relayd TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-relayd.txt
+      - name: WebTransport carrier, Rust relay
+        run: node relayd/bench/coupling-wt.mjs --streams=64 --trials=3 2>&1 | tee coupling-wt.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coupling
+          path: |
+            coupling-*.txt
+          retention-days: 30
