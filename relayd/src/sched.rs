@@ -345,7 +345,9 @@ impl Scheduler {
             chunk
         } else {
             let piece = chunk.slice(..taken as usize);
-            stream.queue.push_front(Item::Data(chunk.slice(taken as usize..)));
+            stream
+                .queue
+                .push_front(Item::Data(chunk.slice(taken as usize..)));
             piece
         };
         Some(Emit::Data(id, piece))
@@ -437,7 +439,10 @@ mod tests {
                 child |= id == 2;
             }
         }
-        assert!(child, "the child is served once the parent has nothing queued");
+        assert!(
+            child,
+            "the child is served once the parent has nothing queued"
+        );
     }
 
     /// Destinations share the carrier rather than one origin taking all of it:

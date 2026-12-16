@@ -8,6 +8,22 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **Priorities and per-destination pacing, in both relays (v2-plan A4).** `CONNECT`'s `weight`
+  and `parent` options are now scheduled by rather than read and dropped: each carrier keeps a
+  bounded queue per stream and serves them by weighted deficit round-robin, destinations first,
+  so the streams heading to one resolved `(address, port)` share one budget instead of each
+  taking a full share of the carrier. A stream that names a live parent is not served while that
+  parent still has bytes. The carrier writes at most a burst window (1 MiB) ahead of the socket,
+  which is the bound that stops one bulk stream owning the pipe: a 1 KiB response opened behind
+  64 bulk streams on a 1% loss carrier went from up to 27.6 s to first byte to 5.1 s, with the
+  relay's held bytes down from 7.81 MiB to 1.00 MiB and no bulk regression (33.1 s against
+  35.1 s). Both relays advertise `priority = 1`, which draft 02 §3.5 says they may only do if
+  they schedule; the Node reference keeps the simple rotation and `relayd` carries the same
+  controller with a queue gate the origin-reading task parks on. The crate gains `parent` on
+  `ConnectOpts` and `waf_open_ex`, an additive ABI export, so a host can ask for both. Measured
+  in `bench/README.md`; the wire, the vectors and every capability value are unchanged, and
+  nothing of WebTransport, UDP, datagrams or resumption is implemented.
+
 - **`relayd/`, the production relay: a Rust server over the `wtp` wire codec, WebSocket carrier
   only.** It speaks draft 01 and draft 02 — `min(peer, ours)` version selection, both caps
   encodings keyed on the version a `HELLO` settles, `required` capabilities that fail closed,

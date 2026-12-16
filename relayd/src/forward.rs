@@ -164,9 +164,7 @@ async fn forward(mut stream: Stream, socket: TcpStream) {
                 }
                 Some(StreamCtl::Reset) => break,
             },
-            // Room in this stream's own queue before another read from the
-            // origin: the queue is the bound, not the carrier's memory.
-            () = stream.gate.room(), if !fin_sent => match reader.read(&mut buf).await {
+            read = reader.read(&mut buf), if !fin_sent => match read {
                 Ok(0) => Outcome::Eof,
                 Ok(n) => Outcome::Data(n),
                 Err(err) => Outcome::Reset(err.into()),
@@ -201,6 +199,11 @@ async fn forward(mut stream: Stream, socket: TcpStream) {
                 }
             }
             Outcome::Data(n) => {
+                // Room in this stream's own queue before handing the bytes over:
+                // the queue is the bound on what one stream costs the relay, and
+                // a client that stops reading parks this task here with at most
+                // one chunk in hand.
+                stream.gate.room().await;
                 let bytes = Bytes::copy_from_slice(&buf[..n]);
                 let sent = stream
                     .carrier_tx

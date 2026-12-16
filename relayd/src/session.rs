@@ -17,9 +17,9 @@ use wtp::wire::VERSION_V2;
 use wtp::{code, Error};
 
 use crate::config::{Config, STREAM_QUEUE};
-use crate::sched::Gate;
 use crate::negotiate::{advertised_carriers, session_caps_key};
 use crate::pool::Reusable;
+use crate::sched::Gate;
 use crate::window::Window;
 
 pub type CarrierId = u64;
@@ -39,11 +39,23 @@ pub enum StreamCtl {
 /// has.
 #[derive(Debug)]
 pub enum CarrierMsg {
-    Data { id: u32, bytes: Bytes },
-    Fin { id: u32 },
-    Reset { id: u32, code: u16, reason: String },
+    Data {
+        id: u32,
+        bytes: Bytes,
+    },
+    Fin {
+        id: u32,
+    },
+    Reset {
+        id: u32,
+        code: u16,
+        reason: String,
+    },
     /// The socket settled on this resolved destination: the pacing group.
-    Dialed { id: u32, dest: String },
+    Dialed {
+        id: u32,
+        dest: String,
+    },
     /// A frame for this carrier that no stream owns, such as `RESOLVED`.
     Frame(Vec<u8>),
 }
