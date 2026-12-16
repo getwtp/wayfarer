@@ -169,6 +169,24 @@ Two things the note did not anticipate:
    construction. If a change genuinely cannot be split, that is evidence the seam is wrong, not
    that the rule is wrong.
 
+## Tags, and one clone that carries several repositories
+
+A tag belongs to a repository, but this crew's checkout layout does not keep them
+apart. Each split-out crate keeps `origin` on `wayfarer` and adds a `<name>-repo`
+remote, so fetching tags from those remotes writes translator, wtls and http
+`v*` tags into one object database. On 2026-12-16 that made this device's
+`v1.1.0` resolve to the translator's tree while getwtp/wayfarer's own `v1.1.0`
+was correct, and a local-only artifact was nearly reported — and acted on — as a
+polluted remote namespace.
+
+The rule this note leaves behind: **in a split checkout, fetch with `--no-tags`**
+(or keep one clone per repository), and read a tag you are about to pin with
+`gh api repos/<owner>/<repo>/git/ref/tags/<name>` rather than `git tag` in the
+shared clone. Prefixes are not the fix: three repositories legitimately share
+version numbers (`wtls` and `rewriter` are both at `v0.1.0`, and the
+`translator`/`http` lines overlap with wayfarer's), so a prefix scheme would have
+to be org-wide and would still not repair an already-fetched ref.
+
 ## Revisit trigger
 
 If the split happens and within a month every second wire change drags a library pull request
