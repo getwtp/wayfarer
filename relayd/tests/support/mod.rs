@@ -19,7 +19,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-use wtp::frame::PREFACE;
+use wtp::frame::{self, PREFACE};
 use wtp::wire::caps::{Cap, Encoding, CARRIER, CARRIER_WS, SESSION_RESUME, STREAM_RESUME};
 use wtp::wire::hello::{self, Hello};
 use wtp::wire::resume;
@@ -216,6 +216,41 @@ fn decode(bytes: &[u8]) -> Vec<Frame> {
             payload: f.payload.to_vec(),
         })
         .collect()
+}
+
+/// §7.2: sends `RESUME` and reads until `RESUMED`, filing any stream data that
+/// arrives in the same breath. The relay is allowed to answer and retransmit
+/// together, so a client that only looked for the answer would drop bytes.
+pub async fn resume_and_read(
+    carrier: &mut Carrier,
+    entries: &[(u32, u32, u32, u8, u16)],
+    got: &mut Vec<u8>,
+) -> (Vec<State>, bool) {
+    carrier.send(&resume(entries)).await;
+    let mut answer: Option<Vec<State>> = None;
+    let mut credit = 0u32;
+    let mut finished = false;
+    while answer.is_none() {
+        for frame in carrier.read().await {
+            match frame.kind {
+                frame::DATA if frame.stream == 1 => {
+                    credit += frame.payload.len() as u32;
+                    got.extend_from_slice(&frame.payload);
+                }
+                frame::FIN if frame.stream == 1 => finished = true,
+                _ => {}
+            }
+            if let Some(entries) = resumed(&frame) {
+                answer = Some(entries);
+            }
+        }
+        if credit > 0 {
+            carrier.send(&window(1, credit)).await;
+            carrier.send(&window(0, credit)).await;
+            credit = 0;
+        }
+    }
+    (answer.unwrap_or_default(), finished)
 }
 
 /// A `CONNECT` for one TCP stream to the echo origin. The address travels as the

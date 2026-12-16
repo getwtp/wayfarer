@@ -239,27 +239,28 @@ async fn forward(mut stream: Stream, socket: TcpStream) {
                 // one chunk in hand.
                 stream.gate.room().await;
                 let bytes = Bytes::copy_from_slice(&buf[..n]);
-                // §7.2: from here the bytes are this stream's, whether or not a
-                // carrier is there to take them, so a resume repeats them instead
-                // of asking a socket that has moved on for them again.
+                // §7.2: the bytes join the replay buffer only once a carrier has
+                // taken them. A chunk this task is still holding through a gap is
+                // its own to deliver when a route comes back, and recording it
+                // first would have the resume hand it over twice.
+                let sent = stream
+                    .slot
+                    .route
+                    .send(CarrierMsg::Data {
+                        id: stream.id,
+                        bytes: bytes.clone(),
+                    })
+                    .await;
+                if !sent {
+                    break;
+                }
                 if stream.resume {
                     stream
                         .slot
                         .ledger
                         .lock()
                         .expect("ledger")
-                        .read_from_origin(bytes.clone());
-                }
-                let sent = stream
-                    .slot
-                    .route
-                    .send(CarrierMsg::Data {
-                        id: stream.id,
-                        bytes,
-                    })
-                    .await;
-                if !sent {
-                    break;
+                        .read_from_origin(bytes);
                 }
             }
         }

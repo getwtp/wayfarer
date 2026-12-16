@@ -7,7 +7,7 @@
 
 mod support;
 
-use support::{caps, connect, resume, resumed, source, start, window, Carrier, State};
+use support::{caps, connect, resume, resume_and_read, resumed, source, start, window, Carrier};
 use wtp::frame;
 
 use relayd::Config;
@@ -79,13 +79,9 @@ async fn a_carrier_dropped_mid_transfer_resumes_byte_identically() {
     let mut b = Carrier::open(relay.addr).await;
     b.hello(&token, &caps(true)).await;
     // §7.2: what this side has received, what it has sent (nothing: the client
-    // only asked for bytes), and the half-close state.
-    b.send(&resume(&[(1, before_drop as u32, 0, 0, 0)])).await;
-    let frames = b.read_until(frame::RESUMED).await;
-    let answer = frames
-        .iter()
-        .find_map(resumed)
-        .expect("the relay answers the handshake");
+    // only asked for bytes), and the half-close state. The relay may answer and
+    // retransmit in one breath, so the answer is read with the bytes it carries.
+    let (answer, _) = resume_and_read(&mut b, &[(1, before_drop as u32, 0, 0, 0)], &mut got).await;
     assert_eq!(answer.len(), 1, "the stream survived: {answer:?}");
     let entry = answer[0];
     assert_eq!(entry.stream, 1);
@@ -209,7 +205,7 @@ async fn a_stream_the_budget_evicted_is_absent_from_resumed() {
     b.send(&resume(&[(1, 0, 0, 0, 0), (3, 0, 0, 0, 0)])).await;
     let frames = b.read_until(frame::RESUMED).await;
     let answer = frames.iter().find_map(resumed).expect("RESUMED");
-    let ids: Vec<u32> = answer.iter().map(|entry: &State| entry.stream).collect();
+    let ids: Vec<u32> = answer.iter().map(|entry| entry.stream).collect();
     assert_eq!(
         ids,
         vec![3],
@@ -239,9 +235,7 @@ async fn a_live_carrier_is_fenced_when_its_streams_move() {
     // still serving.
     let mut b = Carrier::open(relay.addr).await;
     b.hello(&token, &caps(true)).await;
-    b.send(&resume(&[(1, moved_at as u32, 0, 0, 0)])).await;
-    let frames = b.read_until(frame::RESUMED).await;
-    let answer = frames.iter().find_map(resumed).expect("RESUMED");
+    let (answer, _) = resume_and_read(&mut b, &[(1, moved_at as u32, 0, 0, 0)], &mut got).await;
     assert_eq!(answer.len(), 1, "the stream moved: {answer:?}");
 
     // §7.5: it is closed rather than drained. Whatever it had already handed to
