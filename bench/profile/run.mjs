@@ -465,14 +465,16 @@ async function attached(relay, origins, outDir) {
       name: "stat",
       argv: ["stat", "-p", String(relay.pid), "-e", "cycles,instructions,branches,branch-misses,cache-misses", "-o", path.join(outDir, `perf-${tag}.txt`), "--", "sleep", String(seconds)],
     },
-    {
-      name: "trace",
-      argv: ["trace", "-p", String(relay.pid), "-s", "-o", path.join(outDir, `syscalls-${tag}.txt`), "--", "sleep", String(seconds)],
-      sudo: true,
-    },
+    args["attach-trace"]
+      ? {
+          name: "trace",
+          argv: ["trace", "-p", String(relay.pid), "-s", "-o", path.join(outDir, `syscalls-${tag}.txt`), "--", "sleep", String(seconds)],
+          sudo: true,
+        }
+      : null,
   ];
   const running = [];
-  for (const job of jobs) {
+  for (const job of jobs.filter(Boolean)) {
     const argv = job.sudo ? ["sudo", "-n", "perf", ...job.argv] : ["perf", ...job.argv];
     const child = spawn(argv[0], argv.slice(1), { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
@@ -491,7 +493,7 @@ async function attached(relay, origins, outDir) {
     ...base(carrier, relay),
     "--sessions=4",
     carrier === "wt" ? "--streams=1" : "--streams=2",
-    `--bytes=${carrier === "wt" ? 256 * 1024 * 1024 : 2 * 1024 * 1024 * 1024}`,
+    `--bytes=${carrier === "wt" ? 32 * 1024 * 1024 : 1024 * 1024 * 1024}`,
     "--concurrency=4",
     `--origin-port=${origins.stream.port}`,
     carrier === "wt" ? "--timeout-secs=120" : "--timeout-secs=300",
