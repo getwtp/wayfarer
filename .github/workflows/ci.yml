@@ -156,6 +156,8 @@ jobs:
         run: node test/parity.mjs
       - name: Rust↔Node interop, both directions
         run: node test/interop.mjs
+      - name: UDP associations and datagrams — echo, loss, oversize, flood caps
+        run: node test/datagram.mjs
       - name: WebTransport carrier — transfer, refusals, a stalled stream under loss
         run: node test/webtransport.mjs
       - name: Browser over WebTransport — the worker's page on QUIC, and the v1 refusals

@@ -251,7 +251,7 @@ try {
   });
 
   // ---- 4. the v1 rejection path ------------------------------------------
-  await test("a v1 peer sees no WebTransport, a v2 peer sees both carriers", async () => {
+  await test("a v1 peer sees no WebTransport, a v2 peer sees every carrier", async () => {
     const page = await probePage(browser, { relayUrl: `ws://127.0.0.1:${relay.port}` });
     try {
       const v1 = await page.evaluate("window.probe.negotiate({ version: 1 })");
@@ -259,7 +259,9 @@ try {
       if (v1.version !== 1) throw new Error(`a v1 offer settled on version ${v1.version}`);
       if (JSON.stringify(v1.carriers) !== "[1]") throw new Error(`a v1 peer was offered carriers ${v1.carriers}`);
       if (v2.version !== 2) throw new Error(`a v2 offer settled on version ${v2.version}`);
-      if (JSON.stringify(v2.carriers) !== "[1,3]") throw new Error(`a v2 peer was offered carriers ${v2.carriers}`);
+      // [1, 3, 4]: A3 adds the datagram channel of that same WebTransport
+      // connection (draft 02 §3.5.1 value 4).
+      if (JSON.stringify(v2.carriers) !== "[1,3,4]") throw new Error(`a v2 peer was offered carriers ${v2.carriers}`);
       return `v1 → version ${v1.version} carriers ${v1.carriers}; v2 → version ${v2.version} carriers ${v2.carriers}`;
     } finally {
       page.close();
