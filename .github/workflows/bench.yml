@@ -11,8 +11,10 @@ name: bench
 #   gh workflow run bench.yml
 #   gh run watch
 #
-# The device numbers in posthouse/README.md are a different host and are labelled
-# as such. Never copy one host's number into the other host's table.
+# The Rust relay is getwtp/posthouse now: every job checks the pinned tag out
+# into `posthouse/` and builds it. The device numbers in that repository's
+# README are a different host and are labelled as such. Never copy one host's
+# number into the other host's table.
 
 on:
   workflow_dispatch:
@@ -29,61 +31,73 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   NODE_VERSION: "22"
+  # The relay's own suite finds the reference relay through this.
+  WTP_RELAY_DIR: ${{ github.workspace }}/relay
 
 jobs:
   throughput:
     name: throughput — Rust relay against the Node reference, per core
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: posthouse
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the Rust relay at the pinned tag
+        uses: actions/checkout@v4
+        with:
+          repository: getwtp/posthouse
+          ref: v0.1.0
+          path: posthouse
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - run: npm ci --prefix ../relay
-      - run: cargo build --release
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - run: npm ci --prefix relay
+      - run: cargo build --release --manifest-path posthouse/Cargo.toml
       - name: Rust client, the honest per-core comparison
-        run: node bench/throughput.mjs --client=rust --bytes=268435456 --trials=7 2>&1 | tee throughput-rust-client.txt
+        run: POSTHOUSE_DIR=posthouse node bench/posthouse-throughput.mjs --client=rust --bytes=268435456 --trials=7 2>&1 | tee throughput-rust-client.txt
       - name: Node client, for the reference row
-        run: node bench/throughput.mjs --bytes=134217728 --trials=5 2>&1 | tee throughput-node-client.txt
+        run: POSTHOUSE_DIR=posthouse node bench/posthouse-throughput.mjs --bytes=134217728 --trials=5 2>&1 | tee throughput-node-client.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: throughput
-          path: posthouse/throughput-*.txt
+          path: throughput-*.txt
           retention-days: 30
 
   soak:
     name: soak — 1 GiB and 100 streams on both relays
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: posthouse
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the Rust relay at the pinned tag
+        uses: actions/checkout@v4
+        with:
+          repository: getwtp/posthouse
+          ref: v0.1.0
+          path: posthouse
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - run: npm ci --prefix ../relay
-      - run: cargo build --release
-      - name: The Rust relay
-        run: node test/soak.mjs --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-posthouse.txt
-      - name: The Node reference, in its own process
-        run: node test/soak.mjs --relay=node --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-node.txt
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - run: npm ci --prefix relay
+      - run: cargo build --release --manifest-path posthouse/Cargo.toml
+      - name: The Rust relay, through its own soak harness
+        run: node posthouse/test/soak.mjs --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-posthouse.txt
+      - name: The Node reference, in its own process, through the same harness
+        run: node posthouse/test/soak.mjs --relay=node --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-node.txt
       - name: The Node reference's own soak, with its queue assertions
         working-directory: relay
         run: |
           npm run build:wasm
-          node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100 2>&1 | tee ../posthouse/soak-node-own.txt
+          node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100 2>&1 | tee ../soak-node-own.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: soak
-          path: posthouse/soak-*.txt
+          path: soak-*.txt
           retention-days: 30
 
   coupling:
@@ -91,6 +105,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the Rust relay at the pinned tag
+        uses: actions/checkout@v4
+        with:
+          repository: getwtp/posthouse
+          ref: v0.1.0
+          path: posthouse
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
@@ -106,7 +126,7 @@ jobs:
       - name: WebSocket carrier, Node reference
         run: TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-node.txt
       - name: WebSocket carrier, Rust relay
-        run: RELAY=posthouse TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-posthouse.txt
+        run: RELAY=posthouse POSTHOUSE_DIR=posthouse TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-posthouse.txt
       - name: WebTransport carrier, Rust relay
         run: node posthouse/bench/coupling-wt.mjs --trials=3 2>&1 | tee coupling-wt.txt
       - uses: actions/upload-artifact@v4

@@ -674,7 +674,7 @@ on; neither changes a wire rule.
    every shape measured — 64 × 256 KiB, 16 × 1 MiB with one stalled, 1 × 16 MiB,
    3 × 4 MiB and 2 × 8 MiB — on both the Rust and the browser client.
 2. **The Windows figures this section first carried were the bench, not the
-   relay.** `bench/coupling.mjs` and `posthouse/test/soak.mjs` asked Windows for the
+   relay.** `bench/coupling.mjs` and the Rust relay's `test/soak.mjs` asked Windows for the
    relay's resident bytes with a synchronous PowerShell spawn every 500 ms,
    inside the process that is also the client and the emulated link. Same relay,
    same configuration: 84 s sampled that way against 36 s not sampled, while the

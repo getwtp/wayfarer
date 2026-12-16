@@ -30,7 +30,7 @@ is the whole point of §8.2.
    QUIC stream otherwise. The kind has to be checked first: a `CONNECT` names the
    stream it opens in its own stream field and still belongs on the control
    channel. The list is `CONTROL_FRAMES`, the mirror of `stream_scoped` in
-   `posthouse/src/carrier/frames.rs`.
+   `src/carrier/frames.rs` in [getwtp/posthouse](https://github.com/getwtp/posthouse).
 2. **Open a stream when its first frame appears.** The QUIC stream is opened
    lazily and its first bytes are the WTP stream id as a varint (§3.5.1). It is
    closed when the *relay* ends its side, not when the client sends `FIN`: a
@@ -112,7 +112,7 @@ browser's connection credit and the late-credit path — were both innocent:
 |---|---|
 | Chrome's connection-level credit | Two streams with one stalled wedged at the same per-stream figure as eight, so nothing shared was being spent; Chrome delivered 901 506 bytes to `wt.js` on the reading stream and then nothing at all, because nothing was being sent |
 | `posthouse`'s late-credit path at a stream's fourth window | At the wedge the relay still held 160 KiB of unspent credit for that stream, the carrier had 7.8 MiB of its 8 MiB, and the client had emitted five `WINDOW` frames. Credit was never the binding constraint |
-| The Rust client | `posthouse/test/webtransport.mjs` finishes the same 8 × 1 MiB shape with a stalled stream in 8 ms, so the wire and the windows were fine |
+| The Rust client | getwtp/posthouse's `test/webtransport.mjs` finishes the same 8 × 1 MiB shape with a stalled stream in 8 ms, so the wire and the windows were fine |
 
 ### What changed
 
@@ -142,7 +142,7 @@ longer a number anyone has to know.
 ## A relay bug this found
 
 A WTP `FIN` can overtake the bytes its stream still owes. `stream_writer` in
-`posthouse/src/carrier/link/wt/tasks.rs` selects on the stream's control queue
+`src/carrier/link/wt/tasks.rs` in getwtp/posthouse selects on the stream's control queue
 first (`biased`), so a `FIN` that the scheduler queued after the last data frames
 is written *before* them; the client then sees `DATA` after the end of its
 stream and, for the pinned core, a `PROTOCOL_VIOLATION`. It shows up as soon as a

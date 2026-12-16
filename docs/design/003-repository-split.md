@@ -1,8 +1,8 @@
 # 003 — Repository split
 
-Status: decided, revised 2026-12-15 after v1.1.0. Org is [getwtp](https://github.com/getwtp);
-Phases 1–3 are done (`wtls`, `rewriter`, `translator`), with the vectors vendored and the parity
-job green before the translator moved. `http` is next; `posthouse` waits for A6. Applies alongside
+Status: decided, revised 2026-12-16 after Phase 5. Org is [getwtp](https://github.com/getwtp);
+Phases 1–5 are done (`wtls`, `rewriter`, `translator`, `http`, `posthouse`), each with its
+pinned-copy or pinned-tag job green before the cut. Applies alongside
 [the v2 plan](../v2-plan.md).
 
 Wayfarer is one repository today, and it has become four kinds of thing: a wire protocol with
@@ -36,7 +36,7 @@ Everything else is a library that implements or uses the wire, or the product.
 | `getwtp/wtls` | TLS 1.3 client, the `wts_*` ABI, `wtls.wasm`, its size gate, chain and OCSP tests | A TLS 1.3 client for `wasm32-unknown-unknown`. Consumed by the browser path at a pinned tag. **Done: v0.1.0.** |
 | `getwtp/http` | `client/`: HTTP/1.1 over a WTP stream, the TLS channel glue, `wayfarer fetch` | The HTTP/HTTPS layer: a client library that uses the protocol and does not define it. |
 | `getwtp/rewriter` | `rewriter/`: the body pass and its wasm | A pure function over a response body. Nothing about it is Wayfarer-specific. **Done: v0.1.0.** |
-| `getwtp/posthouse` | Native relay, WebTransport/QUIC server, policy, soak | A deployable service with its own ops surface. Created at milestone A6, not before. |
+| `getwtp/posthouse` | Native relay, WebTransport/QUIC server, policy, soak | A deployable service with its own ops surface. **Done: v0.1.0**, cut once milestone A6 closed. |
 
 Five details that matter more than the table:
 
@@ -104,7 +104,53 @@ product and this is one layer of it; the binary keeps the product name, so the c
 `wayfarer fetch`. Its end-to-end tests find the reference relay through `WTP_RELAY_DIR` or a
 sibling checkout, because the relay is another repository now.
 
-**Phase 5 — `posthouse` when it exists** (milestone A6), never before it.
+**Phase 5 — `posthouse` — done.** A6 closed with the interop matrix green at 22
+cells, so the cut was made at [getwtp/posthouse](https://github.com/getwtp/posthouse),
+`v0.1.0`. It carries both directory names' history (`relayd/` before the rename,
+`posthouse/` after it) and consumes the wire as `wtp` at tag `v1.7.0`.
+
+What the cut actually did, beyond moving the crate:
+
+- **The comparison benches stayed.** `interop/matrix.mjs` executes the A6 cells
+  here, and `bench/posthouse-throughput.mjs` is the per-core comparison against
+  the Node reference; both build `getwtp/posthouse` from the pinned tag
+  (`POSTHOUSE_DIR`/`POSTHOUSE_BIN`, or the `posthouse/` checkout CI makes).
+  `bench/coupling.mjs` on the WebSocket side and `browser/test-webtransport.mjs`
+  find the same binary the same way.
+- **The relay's own gates went with it.** Unit and wire tests, interop,
+  datagrams, the WebTransport carrier gate, the soak and the WebTransport
+  coupling bench run in `getwtp/posthouse`, against this tree's reference relay
+  found through `WTP_RELAY_DIR` or a sibling `wayfarer/` checkout — the same
+  mechanism `http` uses, pointed the other way.
+- **Two fixtures are now vendored, not just one.** `spec/vectors.json` is
+  `posthouse/tests/vectors.json`, and the address parity table moved to
+  `relay/test/address-table.json` (its Node assertion is
+  `relay/test/address.test.mjs`) with `posthouse/tests/address-table.json` as the
+  copy. `vectors-parity` diffs both copies against the pinned tag, so neither can
+  drift.
+- **CI stays named the same on purpose.** `posthouse` (the pinned tag is built
+  and its own suite run) and `interop` (the matrix, against the tag) exist in
+  both repositories; the job names the docs cite still mean the same thing.
+
+Two things the note did not anticipate:
+
+- **The address table is a third contract fixture.** The rule about the wire
+  applies to it unchanged: the expected answers are the Node egress gate's, so
+  the table is the contract's, and the Rust port is tested against a vendored
+  copy rather than a copy that can drift.
+- **The contract had no release tag that contains the v2 wire.** `wayfarer`'s
+  last real release is `v1.1.0` (2026-12-15), and its `relay/` predates version 2
+  and resumption, so `getwtp/posthouse`'s CI pins this repository by commit
+  (`df45e80`, the split base) until a release is tagged from here. Pinning by tag
+  is the intended end state.
+- **A shared clone's tag refs are not a repository's tags.** Every split-out
+  crate keeps `origin` on `wayfarer` and adds a `*-repo` remote; fetching tags
+  from those remotes writes their `v*` tags into that one object database. In
+  this device's clone, `v1.2.0`–`v1.7.0`, `v0.1.0` and `v2.0.0` resolve to
+  translator, wtls and http commits, while `getwtp/wayfarer` itself carries only
+  `v1.0.0` and `v1.1.0`. The remote is not wrong; the local view is. Read a tag
+  with `gh api repos/<owner>/<repo>/git/ref/tags/<name>` before pinning,
+  deleting, or trusting one.
 
 ## What the split costs, and how to pay it early
 
@@ -136,4 +182,7 @@ than paying the queue. That is a one-way door worth naming now rather than disco
 - Does the JavaScript face over `wtp.wasm` live with the contract or with the library? It is a
   thin binding, and it is what the C client's host and the harness both use. Proposed: with the
   translator, once the ABI is its own artifact.
-- Does `posthouse` share the Node relay's policy tests or fork them?
+- ~~Does `posthouse` share the Node relay's policy tests or fork them?~~ Answered
+  by the split: the shared table is the contract's, the Node assertion lives here
+  and the Rust port's assertion lives there, and the two copies are diffed. The
+  behaviour itself is still asserted through the wire in each repository.

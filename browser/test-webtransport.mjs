@@ -1,7 +1,7 @@
 // A2's gate, in a browser: the WebTransport carrier carrying a page's traffic,
 // beside the WebSocket gate in `test.mjs`.
 //
-//   (cd posthouse && cargo build --release)
+//   cargo build --release --manifest-path ../posthouse/Cargo.toml
 //   node browser/test-webtransport.mjs
 //
 // What it proves, in the order the plan asks for it:
@@ -17,32 +17,39 @@
 //      attach the relay did not negotiate is refused on that carrier (§3.5.2,
 //      §8.2) without taking the session with it.
 //
-// The relay is the real one (`posthouse`), started the way `posthouse/test/webtransport.mjs`
-// starts it; the client is the browser's own carrier in `wt.js`.
+// The relay is the real one, from getwtp/posthouse at the pinned tag CI checks
+// out (or a sibling checkout, through POSTHOUSE_BIN/POSTHOUSE_DIR), started the
+// way that repository's own `test/webtransport.mjs` starts it; the client is the
+// browser's own carrier in `wt.js`.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { lossyLink } from "../posthouse/test/loss.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { posthouseBinary, posthouseRoot } from "../bench/posthouse.mjs";
 import { launchBrowser, openPage, poll, sleep } from "./cdp.mjs";
 import { startServer } from "./serve.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const EXE = process.platform === "win32" ? ".exe" : "";
 for (const name of ["wtp.wasm"]) {
   if (!fs.existsSync(path.join(HERE, name))) {
     console.error("build the translator first: (cd relay && npm run build:wasm)");
     process.exit(2);
   }
 }
-const POSTHOUSE = ["release", "debug"]
-  .map((profile) => path.join(HERE, "..", "posthouse", "target", profile, `posthouse${EXE}`))
-  .find((candidate) => fs.existsSync(candidate));
-if (!POSTHOUSE) {
-  console.error("build the relay first: (cd posthouse && cargo build --release)");
+let POSTHOUSE;
+let lossyLink;
+try {
+  POSTHOUSE = posthouseBinary("posthouse");
+  // The UDP loss proxy is posthouse's own test harness; it travels with it.
+  ({ lossyLink } = await import(
+    pathToFileURL(path.join(posthouseRoot(), "test", "loss.mjs")).href
+  ));
+} catch (error) {
+  console.error(`${error.message}
+build the relay first: cargo build --release --manifest-path ../posthouse/Cargo.toml`);
   process.exit(2);
 }
 

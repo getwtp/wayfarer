@@ -3,6 +3,7 @@
 //
 //   (cd relay && npm run build:wasm)
 //   (cd bench && npm install)
+//   cargo build --release --manifest-path ../posthouse/Cargo.toml   # for RELAY=posthouse
 //   node bench/coupling.mjs                       # 5 trials per configuration
 //   TRIALS=9 node bench/coupling.mjs              # tighter median
 //   STREAMS=64 LOSS=0.01 node bench/coupling.mjs
@@ -21,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { createLossyLink } from "./emulator.mjs";
 import { connect as connectWtp } from "./wtp-driver.mjs";
 import { createRelay } from "../relay/src/relay.mjs";
+import { posthouseBinary } from "./posthouse.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STREAMS = Number(process.env.STREAMS ?? 64);
@@ -70,10 +72,7 @@ const deaths = [];
 /// point of the comparison is that the same client and the same emulated path
 /// run against both relays.
 async function startPosthouse() {
-  const exe = [path.join(HERE, "..", "posthouse", "target", "release", `posthouse${process.platform === "win32" ? ".exe" : ""}`),
-    path.join(HERE, "..", "posthouse", "target", "debug", `posthouse${process.platform === "win32" ? ".exe" : ""}`)]
-    .find((p) => fs.existsSync(p));
-  if (!exe) throw new Error("build first: (cd posthouse && cargo build --release)");
+  const exe = posthouseBinary("posthouse");
   const child = spawn(exe, ["--port=0", "--allow-private", "--ports=any", `--max-streams=${STREAMS}`], {
     stdio: ["ignore", "pipe", "inherit"],
   });

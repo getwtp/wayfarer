@@ -2,9 +2,10 @@
 
 A6's gate is: **Rust↔Node interop passes on shared vectors and real transfers.**
 This page is that sentence, cell by cell, with what proves each one. The cells
-are executed by [`posthouse/test/matrix.mjs`](../posthouse/test/matrix.mjs) in the
-`interop` CI job on every push and pull request; a cell that cannot be exercised
-yet is listed as a gap with its owner, never as "untested".
+are executed by [`interop/matrix.mjs`](../interop/matrix.mjs) in the `interop` CI
+job on every push and pull request, against `getwtp/posthouse` checked out at the
+pinned tag. A cell that cannot be exercised yet is listed as a gap with its owner,
+never as "untested".
 
 Two axes are crossed:
 
@@ -72,7 +73,8 @@ crate (`v1.7.0`), so the two never drift:
 
 - `relay/test/protocol.test.mjs` — every frame, varint and rejection vector
   through the Node codec;
-- the `wtp` crate's vectors suite, run by `cargo test` in the `posthouse` job;
+- the `wtp` crate's vectors suite, run by `cargo test` in the `posthouse` job
+  against the relay at the pinned tag;
 - `vectors-parity` — the crate's `tests/vectors.json` is byte-identical to the
   one in this tree.
 
@@ -99,16 +101,17 @@ rule they pin:
 | A token whose grace window lapsed starts a fresh session | `relay/test/resume.test.mjs` |
 | The retained table's count budget evicts the oldest stream first | `relay/test/resume.test.mjs` |
 | With `streamResume` off, the capability is not advertised and `RESUME` is a carrier fault | `relay/test/resume.test.mjs` |
-| Carrier drop mid-transfer resumes byte-identically (304 KiB received, replay, no gap or duplicate); replay, expiry, fencing and memory budgets | `posthouse/tests/stream_resume.rs`, `posthouse` session tests |
+| Carrier drop mid-transfer resumes byte-identically (304 KiB received, replay, no gap or duplicate); replay, expiry, fencing and memory budgets | [getwtp/posthouse's `tests/stream_resume.rs`](https://github.com/getwtp/posthouse/blob/main/tests/stream_resume.rs), its session tests |
 
 ## Reproducing
 
 ```sh
-cd posthouse && cargo build --release
-npm ci --prefix ../relay
-node test/matrix.mjs          # the table, cell by cell
-node test/matrix.mjs --json   # plus the machine-readable rows
+cargo build --release --manifest-path posthouse/Cargo.toml   # getwtp/posthouse, pinned
+npm ci --prefix relay
+POSTHOUSE_DIR=posthouse node interop/matrix.mjs          # the table, cell by cell
+POSTHOUSE_DIR=posthouse node interop/matrix.mjs --json   # plus the machine-readable rows
 ```
 
-The `interop` CI job runs exactly that. `relay` and `posthouse` own their unit
-suites; this job is the cross-implementation one.
+The `interop` CI job runs exactly that, after checking `getwtp/posthouse` out at
+`v0.1.0`. The contract and the Rust relay each own their unit suites; this job is
+the cross-implementation one.

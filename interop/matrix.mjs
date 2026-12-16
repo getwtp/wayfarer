@@ -1,38 +1,29 @@
 // A6's interop matrix, on the wire: carrier × peer version × feature.
 //
-//   node test/matrix.mjs            # every cell
-//   node test/matrix.mjs --json     # plus the machine-readable table
+//   node interop/matrix.mjs            # every cell
+//   node interop/matrix.mjs --json     # plus the machine-readable table
 //
 // Every cell below is a real transfer or a real refusal against a real relay:
-// the Node reference (`relay/src`) in-process, and `posthouse` spawned from this
-// tree. The client is the same minimal WTP client the Node relay's own tests
-// use, so a cell asserts the bytes on the wire and nothing about either relay's
-// internal state. A cell that cannot be exercised yet is a `gap` with its owner
-// and the reason, never a silent pass.
+// the Node reference (`relay/src`) in-process, and `posthouse` spawned from
+// getwtp/posthouse — the pinned tag CI checks out, or a sibling checkout, found
+// through POSTHOUSE_BIN/POSTHOUSE_DIR. The client is the same minimal WTP client
+// the Node relay's own tests use, so a cell asserts the bytes on the wire and
+// nothing about either relay's internal state. A cell that cannot be exercised
+// yet is a `gap` with its owner and the reason, never a silent pass.
 //
 // The cells and this file are the source of truth for docs/interop-matrix.md.
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import dgram from "node:dgram";
-import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import * as P from "../../relay/src/protocol.mjs";
-import { createRelay } from "../../relay/src/relay.mjs";
-import { TestClient, startRelay } from "../../relay/test/client.mjs";
+import * as P from "../relay/src/protocol.mjs";
+import { createRelay } from "../relay/src/relay.mjs";
+import { TestClient, startRelay } from "../relay/test/client.mjs";
+import { posthouseBinary } from "../bench/posthouse.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const EXE = process.platform === "win32" ? ".exe" : "";
-const BIN = (name) => {
-  for (const profile of ["release", "debug"]) {
-    const candidate = path.join(HERE, "..", "target", profile, `${name}${EXE}`);
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  throw new Error(`build first: cargo build (looking for ${name})`);
-};
+const BIN = (name) => posthouseBinary(name);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const payload = (size) =>

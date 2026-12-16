@@ -129,7 +129,7 @@ the soak. It is slower on one large stream through the JS client (221 vs 316 MiB
 is the number to keep honest: the per-core gate is what the design claims. Method,
 conditions and the carrier-coupling measurement are in [`bench/README.md`](bench/README.md);
 the Rust relay's own defaults and bounded-memory arithmetic are in
-[`posthouse/README.md`](posthouse/README.md).
+[`getwtp/posthouse`'s README](https://github.com/getwtp/posthouse#readme).
 
 ## Tests
 

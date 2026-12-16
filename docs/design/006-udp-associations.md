@@ -53,7 +53,7 @@ oversize datagram is never split and never an error.
 
 ## The gate, and its numbers
 
-`node posthouse/test/datagram.mjs` — 12 checks, `posthouse-wt-client` speaking the wire,
+`node test/datagram.mjs` in [getwtp/posthouse](https://github.com/getwtp/posthouse) — 12 checks, `posthouse-wt-client` speaking the wire,
 a Node UDP echo origin as the peer, and `test/loss.mjs` (now with reordering) as
 the path:
 
@@ -71,7 +71,7 @@ the path:
 | Idle | `udp-idle-ms = 200`, 900 ms of silence → `RESET`/`0x0203` |
 | Wrong frame kinds | `DATA` on an association and `DATAGRAM` on a TCP stream → `0x0001` each, session alive |
 
-`node posthouse/test/webtransport.mjs` still passes 5/5, and its carrier assertion now
+That repository's `test/webtransport.mjs` still passes 5/5, and its carrier assertion now
 expects `[1, 3, 4]` for a v2 peer.
 
 ## Where the browser stops, with evidence
