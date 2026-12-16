@@ -634,7 +634,7 @@ byte for byte.
   (§11), plus one writer task per stream. Both are already inside the bounded
   memory table.
 
-### 16.3 Two limits this measurement found, both open
+### 16.3 One open limit, and one this measurement caused
 
 These are recorded because a reader of the numbers needs to know where they stop;
 neither changes a wire rule.
@@ -645,7 +645,28 @@ neither changes a wire rule.
    is exactly the 8 MiB session window, so it stops one byte short of the
    boundary and cannot see this. The 32-stream measurement in §16.2 is below the
    ceiling.
-2. **The Windows build of the Rust relay exits during the isolated-carrier
-   coupling configuration at 64 streams** (`0xFFFFFFFF`), and does not complete
-   100 concurrent streams in the soak on this device, while the same builds pass
-   on the Linux CI host. The published numbers are the Linux host's.
+2. **The Windows figures this section first carried were the bench, not the
+   relay.** `bench/coupling.mjs` and `relayd/test/soak.mjs` asked Windows for the
+   relay's resident bytes with a synchronous PowerShell spawn every 500 ms,
+   inside the process that is also the client and the emulated link. Same relay,
+   same configuration: 84 s sampled that way against 36 s not sampled, while the
+   Node reference's unsampled run took 36 s. A spawn also outlived the soak's own
+   2 s frame deadline while the client was blocked in it, which read as a relay
+   unable to complete 100 concurrent streams. Re-measured with a sampler that
+   does not block the event loop, on the same device (`wayfarer#81`), `relayd`
+   carries the §16 table's four 64-stream configurations in 34.57 s, 31.76 s,
+   17.25 s and 34.80 s — the isolated-carrier one included, every response
+   byte-identical — and moves 100 concurrent streams in 2.91 s, with the soak's
+   1 GiB byte-identical in 4.72 s and peak relay RSS 16.1 MiB when the sampler is
+   asked for explicitly. It is not slower on Windows: over 128 MiB per trial it
+   measures 265 MiB/s against the Node reference's 208 MiB/s, and 630 against 186
+   MiB per relay-CPU-second. The published numbers remain the Linux host's.
+
+   **What that exit was.** `0xFFFFFFFF` is Windows' `TerminateProcess(-1)`: a
+   process killed from outside, with no stderr and no Windows Error Reporting
+   entry, not a Rust panic (101), an `abort` (3), a stack overflow
+   (`0xC00000FD`) or an access violation (`0xC0000005`). It did not reproduce in
+   13 isolated-carrier runs on the device, and the relay has no exit of its own.
+   What remains is attribution: a relay that dies without being asked now fails
+   the run with its configuration, trial and exit code, so this class can never
+   again be reported as an opaque exit.
