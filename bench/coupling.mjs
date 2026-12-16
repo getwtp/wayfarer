@@ -1,0 +1,229 @@
+// Carrier loss coupling: what one stalled stream costs its neighbours on a
+// shared WebSocket carrier, and what a second carrier recovers.
+//
+//   (cd relay && npm run build:wasm)
+//   (cd bench && npm install)
+//   node bench/coupling.mjs                       # 5 trials per configuration
+//   TRIALS=9 node bench/coupling.mjs              # tighter median
+//   STREAMS=64 LOSS=0.01 node bench/coupling.mjs
+//
+// This is draft 01 §16's coupling row and §17's open issue 6, the measurement
+// draft 02's carrier-binding decision is waiting on: 64 concurrent streams over
+// an emulated lossy path, one of them stalled on purpose, and the other 63
+// timed. Every response is checked byte for byte, so a run that finishes fast
+// by dropping bytes fails instead of winning.
+
+import http from "node:http";
+import { createLossyLink } from "./emulator.mjs";
+import { connect as connectWtp } from "./wtp-driver.mjs";
+import { createRelay } from "../relay/src/relay.mjs";
+
+const STREAMS = Number(process.env.STREAMS ?? 64);
+const TRIALS = Number(process.env.TRIALS ?? 5);
+const SIZE = Number(process.env.SIZE ?? 256 * 1024);
+const DELAY = Number(process.env.DELAY ?? 20);
+const LOSS = Number(process.env.LOSS ?? 0.01);
+const STREAM_WINDOW = Number(process.env.STREAM_KB ?? 256) * 1024;
+const SESSION_WINDOW = Number(process.env.SESSION_MB ?? 8) * 1024 * 1024;
+
+const payload = Buffer.alloc(SIZE);
+for (let i = 0; i < SIZE; i++) payload[i] = (i * 131 + 7) & 0xff;
+
+const origin = http.createServer((req, res) => {
+  if (req.url === "/stall") {
+    // Answer the request, send a first chunk, then go quiet forever: the
+    // stalled stream is one whose producer stopped, not one that never started.
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": SIZE });
+    res.write(payload.subarray(0, 16 * 1024));
+    return;
+  }
+  res.writeHead(200, { "content-type": "application/octet-stream", "content-length": SIZE });
+  res.end(payload);
+});
+await new Promise((r) => origin.listen(0, "127.0.0.1", r));
+const originPort = origin.address().port;
+
+const relay = createRelay({
+  allowPorts: null,
+  allowPrivate: true,
+  initStreamWindow: STREAM_WINDOW,
+  initSessionWindow: SESSION_WINDOW,
+  maxStreams: STREAMS,
+  log: () => {},
+});
+const relayServer = http.createServer((req, res) => {
+  res.writeHead(200);
+  res.end("wtp relay");
+});
+relayServer.on("upgrade", relay.handleUpgrade);
+await new Promise((r) => relayServer.listen(0, "127.0.0.1", r));
+const relayPort = relayServer.address().port;
+
+function requestBytes(path) {
+  return Buffer.from(
+    `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${originPort}\r\n` +
+      `User-Agent: wayfarer-bench\r\nConnection: close\r\n\r\n`,
+  );
+}
+
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+};
+const quantile = (xs, q) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(q * s.length))];
+};
+
+/// Peak process memory and peak relay-side queueing, sampled while a run is in
+/// flight. `pendingBytes` is what the relay holds for streams whose consumer is
+/// behind; it is the number the bounded-queue requirement is about.
+class Meter {
+  constructor() {
+    this.rss = 0;
+    this.pending = 0;
+    this.buffered = 0;
+    this.timer = setInterval(() => this.sample(), 20);
+  }
+  sample() {
+    this.rss = Math.max(this.rss, process.memoryUsage().rss);
+    const s = relay.stats();
+    this.pending = Math.max(this.pending, s.pendingBytes);
+    let buffered = 0;
+    for (const client of relay.wss.clients) buffered += client.bufferedAmount ?? 0;
+    this.buffered = Math.max(this.buffered, buffered);
+  }
+  stop() {
+    clearInterval(this.timer);
+    this.sample();
+    return {
+      peakRssMiB: this.rss / (1 << 20),
+      peakPendingMiB: this.pending / (1 << 20),
+      peakBufferedMiB: this.buffered / (1 << 20),
+    };
+  }
+}
+
+/// One run: `carriers` WebSocket sessions over independent lossy paths,
+/// `STREAMS` streams spread over them, and (with `stall`) the first stream
+/// reading a few kilobytes and then stopping for good. `isolate` puts the
+/// stalled stream alone on its own carrier: that is the floor a v2 per-stream
+/// carrier binding could reach, not something v1 can do.
+async function run({ carriers = 1, stall = true, isolate = false }) {
+  const links = [];
+  for (let i = 0; i < carriers; i++) {
+    links.push(await createLossyLink({ targetPort: relayPort, delayMs: DELAY, loss: LOSS }));
+  }
+  const drivers = [];
+  for (const link of links) {
+    const driver = await connectWtp(link.port, {
+      maxStreams: STREAMS,
+      streamWindow: STREAM_WINDOW,
+      sessionWindow: SESSION_WINDOW,
+    });
+    await driver.ready();
+    drivers.push(driver);
+  }
+  const placement = (index) => (isolate ? (index === 0 ? 0 : 1) : index % carriers);
+  const meter = new Meter();
+  const t0 = performance.now();
+
+  const ids = [];
+  for (let i = 0; i < STREAMS; i++) {
+    const driver = drivers[placement(i)];
+    ids.push({ driver, id: driver.open("127.0.0.1", originPort), index: i });
+  }
+
+  const stalledIndex = stall ? 0 : -1;
+  const done = [];
+  const work = ids.map(async ({ driver, id, index }) => {
+    await driver.write(id, requestBytes(index === stalledIndex ? "/stall" : "/big"));
+    if (index === stalledIndex) {
+      // A consumer that stops: it reads a little, then never reads again, so
+      // the stream's window and its share of the session window stay closed.
+      await driver.readSome(id, 8 * 1024);
+      return null;
+    }
+    const body = await driver.readAll(id);
+    done.push(performance.now() - t0);
+    return body;
+  });
+  const bodies = await Promise.all(work);
+  const totalMs = performance.now() - t0;
+  const memory = meter.stop();
+  for (const driver of drivers) driver.close();
+  for (const link of links) link.close();
+
+  const moving = bodies.filter(Boolean);
+  const separator = Buffer.from([13, 10, 13, 10]);
+  const ok = moving.every((b) => b.subarray(b.indexOf(separator) + 4).equals(payload));
+  return { totalMs, done, memory, ok, stalled: stalledIndex >= 0 };
+}
+
+const CONFIGS = [
+  { name: "1 carrier, no stalled stream", carriers: 1, stall: false },
+  { name: "1 carrier, 1 stalled stream", carriers: 1, stall: true },
+  { name: "2 carriers, 1 stalled stream", carriers: 2, stall: true },
+  { name: "2 carriers, stalled stream alone on one", carriers: 2, stall: true, isolate: true },
+];
+
+let bad = 0;
+const moving = STREAMS - 1;
+console.log(
+  `coupling: ${STREAMS} streams x ${SIZE / 1024} KiB, ${(LOSS * 100).toFixed(0)}% loss, ` +
+    `${2 * DELAY} ms RTT, ${TRIALS} trials per configuration`,
+);
+const rows = [];
+for (const cfg of CONFIGS) {
+  const results = [];
+  for (let t = 0; t < TRIALS; t++) {
+    // The isolated variant is the same work split so that the stalled stream is
+    // the only stream on its carrier; it is the floor a per-stream binding could
+    // reach in v2, not something v1 can do.
+    const r = await run({ carriers: cfg.carriers, stall: cfg.stall, isolate: cfg.isolate });
+    if (!r.ok) bad++;
+    results.push(r);
+  }
+  const totals = results.map((r) => r.totalMs);
+  const perStream = results.flatMap((r) => r.done);
+  const mib = (moving * SIZE) / (1 << 20);
+  const row = {
+    name: cfg.name,
+    medianMs: median(totals),
+    range: `[${Math.min(...totals).toFixed(0)}..${Math.max(...totals).toFixed(0)}]`,
+    mbps: (mib / (median(totals) / 1000)).toFixed(2),
+    p50: median(perStream),
+    p99: quantile(perStream, 0.99),
+    memory: results.map((r) => r.memory),
+    ok: results.every((r) => r.ok),
+  };
+  rows.push(row);
+  const mem = row.memory;
+  console.log(
+    `\n${row.name}\n` +
+      `  other 63 done in ${row.medianMs.toFixed(0)} ms ${row.range}  (${row.mbps} MiB/s)\n` +
+      `  per-stream completion p50 ${row.p50.toFixed(0)} ms, p99 ${row.p99.toFixed(0)} ms\n` +
+      `  peak rss ${median(mem.map((m) => m.peakRssMiB)).toFixed(0)} MiB, ` +
+      `peak relay-held bytes ${median(mem.map((m) => m.peakPendingMiB)).toFixed(2)} MiB, ` +
+      `peak ws outbound ${median(mem.map((m) => m.peakBufferedMiB)).toFixed(2)} MiB` +
+      `  ${row.ok ? "bytes ok" : "BYTES BAD"}`,
+  );
+}
+
+const base = rows[0];
+const stalled = rows[1];
+const second = rows[2];
+const cost = ((stalled.medianMs - base.medianMs) / base.medianMs) * 100;
+const recovered = ((stalled.medianMs - second.medianMs) / (stalled.medianMs - base.medianMs)) * 100;
+console.log(
+  `\n=== answer to draft 01 §16 ===\n` +
+    `one stalled stream costs its neighbours ${cost >= 0 ? "+" : ""}${cost.toFixed(1)}% ` +
+    `(${base.medianMs.toFixed(0)} -> ${stalled.medianMs.toFixed(0)} ms for the other 63);\n` +
+    `a second carrier recovers ${Number.isFinite(recovered) ? recovered.toFixed(0) : "n/a"}% of that ` +
+    `(${second.medianMs.toFixed(0)} ms).`,
+);
+
+origin.close();
+relayServer.close();
+console.log(bad === 0 ? "\nall responses byte-identical" : `\n${bad} failed or corrupted runs`);
+process.exit(bad === 0 ? 0 : 1);

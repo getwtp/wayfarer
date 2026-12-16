@@ -20,7 +20,7 @@ function loadCore() {
   return corePromise;
 }
 
-export async function connect(port) {
+export async function connect(port, { maxStreams = 64, streamWindow = 262_144, sessionWindow = 8_388_608 } = {}) {
   const e = await loadCore();
   const ws = new WebSocket(`ws://127.0.0.1:${port}/`, "wayfarer-transport");
   ws.binaryType = "nodebuffer";
@@ -32,17 +32,17 @@ export async function connect(port) {
     ws.once("error", rej);
   });
   ws.off("message", buffering);
-  const driver = new Driver(e, ws);
+  const driver = new Driver(e, ws, { maxStreams, streamWindow, sessionWindow });
   for (const b of buffered) driver.onMessage(b);
   return driver;
 }
 
 class Driver {
-  constructor(e, ws) {
+  constructor(e, ws, { maxStreams, streamWindow, sessionWindow }) {
     this.e = e;
     this.ws = ws;
     this.mem = () => new Uint8Array(e.memory.buffer);
-    this.h = e.waf_client_new(64, 262_144, 8_388_608, 65_536, 0, 0);
+    this.h = e.waf_client_new(maxStreams, streamWindow, sessionWindow, 65_536, 0, 0);
     if (!this.h) throw new Error("waf_client_new returned 0");
     this.buf = e.waf_alloc(BUF);
     this.in = e.waf_alloc(BUF);
@@ -133,6 +133,25 @@ class Driver {
       }
       off += n;
       this.pump();
+    }
+  }
+
+  /// One read of at most `max` bytes: what a consumer that stops after a while
+  /// does. Waits for it to be there, then returns whatever arrived.
+  async readSome(id, max) {
+    const deadline = Date.now() + 20_000;
+    for (;;) {
+      const n = this.e.waf_read(this.h, id, this.buf, Math.min(max, BUF));
+      if (n > 0) {
+        const out = Buffer.from(this.mem().slice(this.buf, this.buf + n));
+        this.pump();
+        return out;
+      }
+      if (n === 0) return Buffer.alloc(0);
+      if (n < 0 && n !== -11) throw new Error(`waf_read: ${n}`);
+      if (this.closed) throw new Error("closed while reading");
+      if (Date.now() > deadline) throw new Error(`stream ${id} idle`);
+      await this.waitReadable(id, Math.max(50, deadline - Date.now()));
     }
   }
 

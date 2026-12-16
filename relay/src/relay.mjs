@@ -23,6 +23,12 @@ export function createRelay({
   connectTimeoutMs = 10_000,
   idleTimeoutMs = 60_000,
   maxPendingBytes = 4 << 20,
+  // §9 and draft 02 §3.5: bytes one carrier may hold in the WebSocket ahead of
+  // the socket's own drain, the service one unit of weight earns per round, and
+  // whether this relay schedules by them at all (which is what it advertises).
+  burstBytes = 1 << 20,
+  quantumBytes = 1024,
+  priority = true,
   maxConnectionsPerIp = 32,
   sessionByteLimit = 0,
   // §2.2: the newest version this relay speaks. A build that only knows v1
@@ -44,6 +50,9 @@ export function createRelay({
     connectTimeoutMs,
     idleTimeoutMs,
     maxPendingBytes,
+    burstBytes,
+    quantumBytes,
+    priority,
     sessionByteLimit,
     maxVersion,
     maxCarriersPerSession,

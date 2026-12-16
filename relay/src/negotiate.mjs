@@ -75,11 +75,14 @@ export const WS_CARRIER = 1;
 /// `stream-resume` is deliberately absent: `RESUME`/`RESUMED` are not
 /// implemented, so a relay that advertised it would promise a stream survives
 /// a carrier change and then drop it.
-export function serverCaps(version) {
+export function serverCaps(version, { priority = false } = {}) {
   const caps = [
     { id: CAPS.CARRIER, value: Buffer.from([WS_CARRIER]) },
     { id: CAPS.RESOLVE, value: Buffer.alloc(0) },
   ];
+  // �3.5: `priority = 1` means weight and parent are actually scheduled by, so
+  // only a relay with a scheduler advertises it.
+  if (priority) caps.push({ id: CAPS.PRIORITY, value: Buffer.from([1]) });
   if (version >= VERSION_V2) caps.push({ id: CAPS.SESSION_RESUME, value: Buffer.alloc(0) });
   return caps;
 }

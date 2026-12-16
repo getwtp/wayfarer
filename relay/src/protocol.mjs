@@ -336,6 +336,19 @@ export function decodeConnect(buf) {
   }
   const weight = opts.find((o) => o.id === OPTS.WEIGHT);
   out.weight = weight ? weight.value[0] : 16;
+  // §4.2, §9: the parent is a varint, and a stream that names one is not served
+  // ahead of it while it is alive. A malformed value is a CONNECT fault, not a
+  // number to guess at.
+  const parent = opts.find((o) => o.id === OPTS.PARENT);
+  if (parent) {
+    try {
+      out.parent = new Reader(parent.value).varint();
+    } catch {
+      throw new ProtocolError("connect parent is not a varint");
+    }
+  } else {
+    out.parent = null;
+  }
   return out;
 }
 
