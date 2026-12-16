@@ -32,6 +32,14 @@ WAF_IMPORT_X("waf", waf_client_new) int32_t waf_client_new(uint32_t max_streams,
                        const uint8_t *token, uint32_t token_len);
 WAF_IMPORT_X("waf", waf_client_free) void waf_client_free(uint32_t handle);
 
+/* The same, with a flags word. Bit 0 asks for datagrams: the HELLO offers the
+   datagram capabilities and waf_open_udp works. Every other bit is reserved and
+   zero, and a client that passes 0 sends exactly the bytes waf_client_new did. */
+#define WAF_FLAG_DATAGRAMS 0x1
+WAF_IMPORT_X("waf", waf_client_new_flags) int32_t waf_client_new_flags(uint32_t max_streams, uint32_t init_stream_window,
+                       uint32_t init_session_window, uint32_t max_frame,
+                       const uint8_t *token, uint32_t token_len, uint32_t flags);
+
 /* 1 once both HELLOs have been exchanged. */
 WAF_IMPORT_X("waf", waf_ready) int32_t waf_ready(uint32_t handle);
 /* The last connection-level error code, or 0. */
@@ -43,6 +51,21 @@ WAF_IMPORT_X("waf", waf_open) int32_t waf_open(uint32_t handle, const char *host
 /* The same, with draft 01 §9's scheduling metadata: weight 1..=255, and the
    stream this one waits behind, or 0 for none. */
 WAF_IMPORT_X("waf", waf_open_ex) int32_t waf_open_ex(uint32_t handle, const char *host, uint32_t host_len, uint16_t port, uint8_t weight, uint32_t parent);
+
+/* A UDP association: a stream that carries DATAGRAM frames instead of bytes,
+   one connected address pair (draft 02 §6.5). Returns the stream id, or a
+   negative code — -0x0104 (BLOCKED_BY_POLICY) before anything is sent when the
+   client was not created with WAF_FLAG_DATAGRAMS. */
+WAF_IMPORT_X("waf", waf_open_udp) int32_t waf_open_udp(uint32_t handle, const char *host, uint32_t host_len, uint16_t port);
+
+/* Datagrams, one each way. Sending answers 1 sent, 0 dropped — draft 02 §5.2
+   makes a datagram best effort, so losing one is not an error — or a negative
+   code. Receiving answers the datagram's length and consumes it only when cap
+   holds all of it, so a boundary is never split; waf_datagram_len sizes that
+   buffer, and -11 means nothing is queued. */
+WAF_IMPORT_X("waf", waf_send_datagram) int32_t waf_send_datagram(uint32_t handle, uint32_t stream, const uint8_t *buf, uint32_t len);
+WAF_IMPORT_X("waf", waf_datagram_len) int32_t waf_datagram_len(uint32_t handle, uint32_t stream);
+WAF_IMPORT_X("waf", waf_recv_datagram) int32_t waf_recv_datagram(uint32_t handle, uint32_t stream, uint8_t *buf, uint32_t cap);
 
 /* Writes into a stream, bounded by peer credit. Returns bytes accepted. */
 WAF_IMPORT_X("waf", waf_write) int32_t waf_write(uint32_t handle, uint32_t stream, const uint8_t *buf, uint32_t len);
