@@ -167,13 +167,13 @@ impl Carrier {
     pub async fn read(&mut self) -> Vec<Frame> {
         let message = tokio::time::timeout(Duration::from_secs(5), self.ws.next())
             .await
-            .expect("relay wrote nothing in five seconds")
-            .expect("carrier open")
-            .expect("carrier read");
+            .expect("relay wrote nothing in five seconds");
         match message {
-            Message::Binary(bytes) => decode(&bytes),
-            Message::Close(_) => Vec::new(),
-            other => panic!("unexpected carrier message: {other:?}"),
+            Some(Ok(Message::Binary(bytes))) => decode(&bytes),
+            // A carrier the relay closed under us — which is what §7.5's fence
+            // is — arrives either as a close or as a reset. Both mean "gone".
+            None | Some(Ok(Message::Close(_))) | Some(Err(_)) => Vec::new(),
+            Some(Ok(other)) => panic!("unexpected carrier message: {other:?}"),
         }
     }
 
