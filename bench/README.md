@@ -213,7 +213,9 @@ And one still open:
   at 5% loss. With the idle fix in place the relay is verifiably idle for 38 s —
   no frames in either direction — while the client has its 8 MiB queued in QUIC
   and has opened no per-stream stream yet. That is a path-throughput question
-  about this harness, not a relay accounting one.
+  about this harness, not a relay accounting one. Filed as
+  [#86](https://github.com/getwtp/wayfarer/issues/86) with the evidence; owner,
+  nobody yet.
 
 ## Priorities — `fairness.mjs`
 
