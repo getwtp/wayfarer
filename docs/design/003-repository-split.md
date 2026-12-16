@@ -138,12 +138,19 @@ Two things the note did not anticipate:
   applies to it unchanged: the expected answers are the Node egress gate's, so
   the table is the contract's, and the Rust port is tested against a vendored
   copy rather than a copy that can drift.
-- **`wayfarer` had no release tag to pin this relay's CI at.** Its tag namespace
-  already carried the split libraries' tags — `v1.1.0`–`v1.7.0` and `v2.0.0`
-  point at translator, wtls and wayfarer-http commits — so `getwtp/posthouse`'s
-  CI pins this repository by commit (`df45e80`, the split base) until a real
-  wayfarer release is tagged, and the workflow says so. Pinning by tag once one
-  exists is the intended end state.
+- **The contract had no release tag that contains the v2 wire.** `wayfarer`'s
+  last real release is `v1.1.0` (2026-12-15), and its `relay/` predates version 2
+  and resumption, so `getwtp/posthouse`'s CI pins this repository by commit
+  (`df45e80`, the split base) until a release is tagged from here. Pinning by tag
+  is the intended end state.
+- **A shared clone's tag refs are not a repository's tags.** Every split-out
+  crate keeps `origin` on `wayfarer` and adds a `*-repo` remote; fetching tags
+  from those remotes writes their `v*` tags into that one object database. In
+  this device's clone, `v1.2.0`–`v1.7.0`, `v0.1.0` and `v2.0.0` resolve to
+  translator, wtls and http commits, while `getwtp/wayfarer` itself carries only
+  `v1.0.0` and `v1.1.0`. The remote is not wrong; the local view is. Read a tag
+  with `gh api repos/<owner>/<repo>/git/ref/tags/<name>` before pinning,
+  deleting, or trusting one.
 
 ## What the split costs, and how to pay it early
 
