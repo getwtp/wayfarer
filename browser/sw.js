@@ -17,7 +17,14 @@ import { PREFIX, mapUrl, mapRefresh, mapBody } from "./rewrite.js";
 
 const params = new URL(self.location.href).searchParams;
 const RELAY = params.get("relay") ?? "ws://127.0.0.1:8081";
-const session = new RelaySession(RELAY, "/wtp.wasm");
+// The carrier the page asked for: the v1 WebSocket by default, or a WebTransport
+// connection named by its url and the digest of the certificate the relay
+// printed (draft 02 §3.5.1).
+const session = new RelaySession(RELAY, "/wtp.wasm", {
+  carrier: params.get("carrier") ?? "websocket",
+  wtUrl: params.get("wt"),
+  wtHash: params.get("wt-hash"),
+});
 const encoder = new TextEncoder();
 const jar = createJar();
 

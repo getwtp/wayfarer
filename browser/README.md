@@ -9,7 +9,10 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | File | What |
 |---|---|
 | `sw.js` | The service worker. A request under `/sw/<absolute target url>` is decoded back to a target, carried over a WTP stream, and answered with the origin's response — streamed, or rewritten first when it is HTML or CSS. |
-| `wtp.js` | The browser's JS face over `wtp.wasm`: one WebSocket to the relay, one WTP client, one stream per request. Knows no frames — only `waf_*`. |
+| `wtp.js` | The browser's JS face over `wtp.wasm`: one carrier to the relay, one WTP client, one stream per request. Knows no frames — only `waf_*`. |
+| `transport.js` | Which carrier to open: the built-in WebSocket by default, WebTransport when the page asks for it (`carrier=webtransport`, `wt`, `wt-hash`). |
+| `wt.js` | The WebTransport carrier (draft 02 §3.5.1, capability value 3): one QUIC connection per carrier, a control stream, one QUIC stream per WTP stream. |
+| `frames.js` | The little of the wire a carrier must read itself: a frame header, and a `HELLO`'s capabilities. |
 | `body.js` | Incremental body decoders: fixed length, chunked, close-delimited. |
 | `jar.js` | Target origins' cookies: `Set-Cookie` is filed here instead of on the `Response`, and matched back onto upstream requests. |
 | `channel.js` | One shape for both schemes: a plain channel over a WTP stream, and a secure one that runs the TLS 1.3 handshake from `tls.js` and writes plaintext into records. |
@@ -17,7 +20,11 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `rewrite.js` | The mapping itself: `Location` and `Refresh` values in the head, and the `rewriter.wasm` call that maps URLs in a body. A URL that leaves the target origin is left as sent. |
 | `index.html` | The harness: registers the worker and points an iframe at `/sw/<target>`. |
 | `serve.mjs` | Static server for the harness, the worker and the three pinned wasm modules — `wtp.wasm`, `wtls.wasm`, `rewriter.wasm` — on `http://127.0.0.1` (loopback is a secure context, so service workers are allowed without TLS). |
-| `test.mjs` | Headless Chrome (or Edge) over CDP, no dependencies. |
+| `test.mjs` | Headless Chrome (or Edge) over CDP, no dependencies: the service worker over the WebSocket carrier. |
+| `test-webtransport.mjs` | The same, over QUIC: the worker and the carrier against `relayd --wt-port`, plus a stalled stream under loss and the v1 refusals. |
+| `probe.html`, `probe.js` | The page `test-webtransport.mjs` drives: many streams at once, one of them never read, and raw `HELLO`s for the refusal checks. Not part of the proxy. |
+| `cdp.mjs` | Launch, open a page, evaluate, poll — shared by both browser gates. |
+| `wt.test.mjs` | `node --test`: the frame header and the capability the carrier adds to the core's offer. |
 
 ## Run it by hand
 
@@ -71,8 +78,24 @@ What is still out of reach, and named rather than hidden:
 ## Test
 
 ```sh
-node browser/test.mjs
+node browser/test.mjs               # the WebSocket carrier
+node --test browser/wt.test.mjs     # the carrier's own two pieces of wire
 ```
+
+And over QUIC, which needs the Rust relay:
+
+```sh
+(cd relayd && cargo build --release)
+node browser/test-webtransport.mjs
+```
+
+`relayd` is started on port 0 with `--wt-port=0` and prints the certificate
+digest to pin; the harness page asks for the carrier with
+`?relay=…&carrier=webtransport&wt=https://127.0.0.1:<port>&wt-hash=<digest>`.
+The first check gives the worker a **dead** WebSocket address, so a page that
+loads can only have been carried by QUIC. What each check proved, the numbers,
+and where the browser stops are in
+[design/005](../docs/design/005-webtransport-carrier.md).
 
 Drives headless Chrome over the DevTools protocol with Node's built-in
 WebSocket client:
@@ -82,3 +105,9 @@ WebSocket client:
 | HTML, CSS, image, script `fetch("api")` | a real browser parses and executes a proxied page: styles apply, the image decodes, a script's fetch returns JSON — and the origin log shows every request came through the relay |
 | `http://example.com/` | a real page loads over the plain channel (title "Example Domain") |
 | `https://example.com/` | the same page loads through `wtls.wasm`, so the worker's TLS 1.3 client completes a real handshake and the relay carries ciphertext |
+
+`test-webtransport.mjs` adds: the same page over QUIC with the WebSocket carrier
+unreachable; 8 streams × 256 KiB byte-identical over one carrier on 9 QUIC
+streams; 7 streams that finish beside one that is never read, through a 5% UDP
+loss proxy; and the v1 path — a v1 peer sees no WebTransport, an attach that does
+not name the carrier is refused on it, and the relay keeps serving.

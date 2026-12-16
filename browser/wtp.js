@@ -1,17 +1,22 @@
 // The browser's JS face over the translator.
 //
-// One WebSocket to the relay, one WTP client in WASM, one stream per HTTP
+// One carrier to the relay, one WTP client in WASM, one stream per HTTP
 // request. Nothing here knows what a frame is: the C ABI (`waf_*`) is the whole
 // interface, exactly as it is for the C client in `c/`. The browser supplies
-// the carrier (the built-in WebSocket) and the host drives the state machine.
+// the carrier — the built-in WebSocket by default, WebTransport when the page
+// asks for it — and the host drives the state machine.
+
+import { openTransport } from "./transport.js";
 
 const SCRATCH = 1 << 20;
 const WOULD_BLOCK = -11;
 
 export class RelaySession {
-  constructor(relayUrl, wasmUrl = "/wtp.wasm") {
+  /** `options.carrier` is `"websocket"` (default) or `"webtransport"`. */
+  constructor(relayUrl, wasmUrl = "/wtp.wasm", options = {}) {
     this.relayUrl = relayUrl;
     this.wasmUrl = wasmUrl;
+    this.options = options;
     this.connecting = null;
     this.closed = false;
     this.error = null;
@@ -41,32 +46,31 @@ export class RelaySession {
     this.handle = core.waf_client_new(64, 262_144, 8_388_608, 65_536, 0, 0);
     if (!this.handle) throw new Error("waf_client_new returned 0");
 
-    this.ws = new WebSocket(this.relayUrl, "wayfarer-transport");
-    this.ws.binaryType = "arraybuffer";
-    this.ws.addEventListener("message", (ev) => this.#onMessage(new Uint8Array(ev.data)));
-    this.ws.addEventListener("close", () => {
-      this.closed = true;
-      this.#notifyAll();
-    });
-    this.ws.addEventListener("error", () => {
-      this.error = new Error("relay connection failed");
-      this.#notifyAll();
-    });
-
-    await new Promise((resolve, reject) => {
-      this.ws.addEventListener("open", resolve, { once: true });
-      this.ws.addEventListener("error", () => reject(new Error("relay unreachable")), { once: true });
+    this.transport = await openTransport({
+      relayUrl: this.relayUrl,
+      carrier: this.options.carrier,
+      wtUrl: this.options.wtUrl,
+      wtHash: this.options.wtHash,
+      onBytes: (bytes) => this.#onMessage(bytes),
+      onClose: () => {
+        this.closed = true;
+        this.#notifyAll();
+      },
+      onError: (err) => {
+        this.error = err;
+        this.#notifyAll();
+      },
     });
     this.#pump();
     await this.#waitUntil(() => core.waf_ready(this.handle) === 1, "handshake with the relay");
   }
 
   #pump() {
-    if (!this.core || this.ws.readyState !== WebSocket.OPEN) return;
+    if (!this.core || !this.transport) return;
     for (;;) {
       const n = this.core.waf_take_output(this.handle, this.out, SCRATCH);
       if (n <= 0) break;
-      this.ws.send(this.mem().slice(this.out, this.out + n));
+      this.transport.send(this.mem().slice(this.out, this.out + n));
     }
   }
 
@@ -192,6 +196,28 @@ export class RelaySession {
       this.#pump();
     } catch {
       // The session is gone; the stream went with it.
+    }
+  }
+
+  /**
+   * What the peer said when it ended a stream, or the carrier for `stream = 0`:
+   * `{ code, reason }`, or null when it said nothing (`waf_peer_error`, the ABI
+   * record behind a closed stream).
+   */
+  peerError(stream = 0) {
+    const cap = 512;
+    const at = this.core.waf_alloc(cap);
+    try {
+      const n = this.core.waf_peer_error(this.handle, stream, at, cap);
+      if (n <= 0) return null;
+      const view = new DataView(this.core.memory.buffer);
+      const len = view.getUint16(at + 6, true);
+      return {
+        code: view.getUint16(at, true),
+        reason: new TextDecoder().decode(this.mem().subarray(at + 8, at + 8 + len)),
+      };
+    } finally {
+      this.core.waf_dealloc(at, cap);
     }
   }
 }
