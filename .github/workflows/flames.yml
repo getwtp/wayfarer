@@ -11,6 +11,11 @@ name: flames
 
 on:
   workflow_dispatch:
+  # A tag is how this runs from a branch before it is on the default branch:
+  # dispatch needs the file there, a tag push does not.
+  push:
+    tags:
+      - "flames-*"
 
 env:
   CARGO_TERM_COLOR: always
