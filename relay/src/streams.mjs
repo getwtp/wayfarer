@@ -20,6 +20,7 @@ import {
   resetFrame,
   encodeResolved,
 } from "./protocol.mjs";
+import { Resumption } from "./resume.mjs";
 import { blockReason } from "./address.mjs";
 
 /// The resolver a socket uses when the destination is a name. Every address
@@ -62,6 +63,9 @@ export class StreamTable {
     // §8.5: one monotonic id sequence for the whole session, above the highest
     // id already used, and never reused — not across carriers, not after a reset.
     this.lastStreamId = 0;
+    // §7's replay ledgers, §8.4's retained table and the handshake: one
+    // responsibility, one module, so the forwarding path below stays readable.
+    this.resumption = new Resumption(this);
   }
 
   /// The stream a frame names, or null once the fault is answered. `unknown` is
@@ -73,8 +77,12 @@ export class StreamTable {
       if (unknown) carrier.send(resetFrame(id, CODE.INVALID_STREAM, "unknown stream"));
       return null;
     }
+    // §8.3: a stream is pinned to one carrier. A frame from any other carrier,
+    // or for a stream waiting on a resume, is refused and the session survives.
+    // The `RESET` goes to the carrier carrying the stream, which for a stream
+    // with no carrier left is the one that sent the offending frame.
     if (stream.carrier !== carrier) {
-      this.abort(stream, CODE.PROTOCOL_VIOLATION, "wrong carrier");
+      this.abort(stream, CODE.PROTOCOL_VIOLATION, "wrong carrier", stream.carrier ?? carrier);
       return null;
     }
     return stream;
@@ -119,6 +127,20 @@ export class StreamTable {
       recvWindow: this.config.initStreamWindow,
       recvConsumed: 0,
       sendConsumed: 0,
+      // Draft 02 §7.2, §7.4: two offsets per stream, counted from its start and
+      // never renumbered. `sentOffset` is the high-water mark of bytes this
+      // relay has put on a carrier; `replay` holds those bytes from
+      // `consumedOffset` up, so a resume can send again exactly what the client
+      // missed without touching the origin socket.
+      recvOffset: 0,
+      sentOffset: 0,
+      consumedOffset: 0,
+      replay: [],
+      replayBytes: 0,
+      // Bytes at the front of `pending` that are a retransmission, already in
+      // `replay` and already counted in `sentOffset`.
+      replayed: 0,
+      resetCode: null,
       connected: false,
       finSent: false,
       finReceived: false,
@@ -217,6 +239,7 @@ export class StreamTable {
     }
     stream.recvWindow -= len;
     stream.recvConsumed += len;
+    stream.recvOffset += len;
     carrier.recvWindow -= len;
     carrier.recvConsumed += len;
     this.grantCarrier(carrier);
@@ -280,6 +303,9 @@ export class StreamTable {
     const stream = this.owner(carrier, f.stream, { unknown: false });
     if (!stream) return;
     stream.sendWindow += decodeWindow(f.payload);
+    // §7.4: a `WINDOW` increment is the client confirming it consumed that many
+    // bytes, so they never go out again — trim the replay buffer's front.
+    this.resumption.confirm(stream, decodeWindow(f.payload));
     this.flush(stream);
   }
 
@@ -287,6 +313,7 @@ export class StreamTable {
   /// stream's bytes go out first is a scheduling decision (§9), and this is
   /// where they become available for one.
   flush(stream) {
+    if (!stream.carrier) return;
     if (stream.pendingBytes > 0) stream.carrier.schedule.ready(stream);
     else this.settle(stream);
   }
@@ -294,6 +321,9 @@ export class StreamTable {
   /// A stream the rotation has emptied, or cannot serve right now: let its
   /// origin run again if the queue drained, and end it if the origin is done.
   settle(stream) {
+    // §7.5: a stream with no carrier is waiting for a resume, not draining; it
+    // is not parked on room a dead carrier will never give back.
+    if (!stream.carrier) return;
     if (stream.paused && stream.pendingBytes <= this.config.maxPendingBytes / 2) {
       stream.paused = false;
       stream.socket?.resume();
@@ -306,6 +336,7 @@ export class StreamTable {
   /// ends truncates any response larger than the client's window, and the
   /// bytes left in the queue would arrive after FIN, which is illegal.
   finish(stream) {
+    if (!stream.carrier) return;
     if (!stream.originEnded || stream.finSent || stream.pendingBytes > 0) return;
     if (this.streams.get(stream.id) !== stream) return;
     stream.finSent = true;
@@ -329,12 +360,13 @@ export class StreamTable {
     this.abort(stream, null);
   }
 
-  /// End one stream from the relay's side. `code` sends a RESET on the stream's
-  /// own carrier; a peer's RESET is answered with nothing (draft 01 §4.4).
-  abort(stream, code, reason = "") {
+  /// End one stream from the relay's side. `code` sends a RESET on the carrier
+  /// that carried the offending frame; a peer's RESET is answered with nothing
+  /// (draft 01 §4.4).
+  abort(stream, code, reason = "", carrier = stream.carrier) {
     stream.socket?.destroy();
     this.drop(stream);
-    if (code !== null) stream.carrier.send(resetFrame(stream.id, code, reason));
+    if (code !== null && carrier) carrier.send(resetFrame(stream.id, code, reason));
   }
 
   async resolve(carrier, payload) {
@@ -370,19 +402,32 @@ export class StreamTable {
   drop(stream) {
     if (this.streams.get(stream.id) !== stream) return;
     this.streams.delete(stream.id);
-    stream.carrier.streamCount--;
-    stream.carrier.schedule.forget(stream);
+    const carrier = stream.carrier;
+    stream.carrier = null;
+    if (carrier) {
+      carrier.streamCount--;
+      carrier.schedule.forget(stream);
+    }
   }
 
-  /// A carrier is gone: its streams go with it (§8.3 — a stream is pinned to
-  /// its carrier, so losing the carrier is losing the stream, unless
-  /// `stream-resume` moves it, which this build does not advertise).
-  dropCarrier(carrier) {
-    for (const stream of [...this.streams.values()]) {
-      if (stream.carrier !== carrier) continue;
-      stream.socket?.destroy();
-      this.drop(stream);
-    }
+  /// A carrier is gone: with `stream-resume` (§7.5) its streams are retained
+  /// rather than lost, and §8.4's budgets are applied in the same step.
+  release(carrier) {
+    this.resumption.release(carrier);
+  }
+
+  /// §7.1: a client that sends no `RESUME` retains nothing.
+  dropUnbound() {
+    this.resumption.dropUnbound();
+  }
+
+  get hasUnbound() {
+    return this.resumption.hasUnbound;
+  }
+
+  /// §7.2, §7.3: the `RESUME` handshake, reconciled with this table.
+  resume(carrier, payload) {
+    return this.resumption.resume(carrier, payload);
   }
 
   destroy() {

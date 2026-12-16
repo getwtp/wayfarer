@@ -38,6 +38,16 @@ export function createRelay({
   // may hold, and how long it outlives its last one waiting for a reattach.
   maxCarriersPerSession = 4,
   sessionGraceMs = 30_000,
+  // §3.5.2 and §8.4: whether a session outlives its carriers at all, and
+  // whether a stream survives one. Both default on, matching relayd; turning
+  // either off removes the capability as well as the behaviour, so a peer never
+  // reads a promise the relay does not keep.
+  sessionResume = true,
+  streamResume = true,
+  // §8.4's budgets for what a resume may still claim: a count, and bytes sized
+  // by what the negotiated windows could ever put there (see `retainedByteCap`).
+  retainedStreams = 64,
+  retainedBytes = 1 << 23,
   log = () => {},
 } = {}) {
   const config = {
@@ -57,6 +67,16 @@ export function createRelay({
     maxVersion,
     maxCarriersPerSession,
     sessionGraceMs,
+    sessionResume,
+    streamResume,
+    retainedStreams,
+    retainedBytes,
+    // §8.4: a cap above what the windows could ever retain cannot bind, and one
+    // below it is the relay choosing to forget sooner. Same rule as relayd.
+    retainedByteCap: Math.min(
+      retainedBytes,
+      Math.max(1, maxStreams) * Math.max(0, initStreamWindow),
+    ),
     log,
     lookup: guardedLookup(log),
   };

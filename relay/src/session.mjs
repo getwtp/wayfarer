@@ -7,7 +7,7 @@
 // windows, its PING state and its lifetime (§8.2).
 
 import crypto from "node:crypto";
-import { VERSION_V2, CODE, ProtocolError } from "./protocol.mjs";
+import { CAPS, VERSION_V2, CODE, ProtocolError } from "./protocol.mjs";
 import { advertisedCarriers, sessionCapsKey, WS_CARRIER } from "./negotiate.mjs";
 import { StreamTable } from "./streams.mjs";
 
@@ -29,9 +29,15 @@ export class Sessions {
     return session;
   }
 
-  lookup(token) {
+  /// §13: a token is bound to the identity that was issued it. Here the only
+  /// identity a tokenless relay has is the address the session was
+  /// authenticated from, so a token presented from another address is not that
+  /// session's and grants nothing (§8.4's fail-closed rule).
+  lookup(token, ip) {
     if (!token || token.length === 0) return null;
-    return this.tokens.get(token.toString("hex")) ?? null;
+    const session = this.tokens.get(token.toString("hex")) ?? null;
+    if (session && ip !== undefined && session.ip !== ip) return null;
+    return session;
   }
 
   register(token, session) {
@@ -69,6 +75,10 @@ export class Session {
     this.token = null;
     this.grace = null;
     this.closed = false;
+    // §3.5.2: both sides advertised `stream-resume`, so `RESUME`/`RESUMED` are
+    // available on this session and the bytes a resume may need are retained.
+    // Decided once, on the first carrier; every later carrier must agree.
+    this.streamResume = false;
   }
 
   /// §8.2: every carrier has its own version, yet a session whose carriers
@@ -90,8 +100,15 @@ export class Session {
         throw new ProtocolError("ws is not in the offered carriers", CODE.PROTOCOL_VIOLATION);
       }
       const key = sessionCapsKey(caps);
-      if (this.capsKey === null) this.capsKey = key;
-      else if (key !== this.capsKey) {
+      if (this.capsKey === null) {
+        this.capsKey = key;
+        // §3.5.2: `stream-resume` requires `session-resume` on the same side, so
+        // it is only ever on where both are and where the peer offered it too.
+        this.streamResume =
+          this.config.sessionResume === true &&
+          this.config.streamResume === true &&
+          caps.some((c) => c.id === CAPS.STREAM_RESUME);
+      } else if (key !== this.capsKey) {
         throw new ProtocolError("carrier capabilities differ from the session's", CODE.PROTOCOL_VIOLATION);
       }
     }
@@ -115,9 +132,36 @@ export class Session {
 
   detach(carrier) {
     if (!this.carriers.delete(carrier)) return;
-    this.streams.dropCarrier(carrier);
+    this.streams.release(carrier);
     if (this.closed) return;
     if (this.carriers.size === 0) this.armGrace();
+  }
+
+  /// §7.5: carriers still alive that hold any of `ids` are fenced — closed
+  /// without `GOAWAY`, because `GOAWAY`'s implicit reset would kill the very
+  /// streams that are about to move. The caller only retransmits after this
+  /// returns, so two carriers never write one stream.
+  ///
+  /// Everything the fenced carrier held is released in the same step (§8.1):
+  /// its streams become retained, its queue and its credit are gone.
+  fence(keep, ids) {
+    const doomed = new Set();
+    for (const id of ids) {
+      const stream = this.streams.streams.get(id);
+      if (stream && stream.carrier && stream.carrier !== keep) doomed.add(stream.carrier);
+    }
+    for (const carrier of doomed) carrier.fence();
+  }
+
+  /// §7.1: a client that promised `stream-resume` and sent no `RESUME` retains
+  /// nothing. Its retained streams are dropped and the carrier proceeds
+  /// normally; saying nothing about them is the whole message.
+  dropUnbound() {
+    this.streams.dropUnbound();
+  }
+
+  get hasUnbound() {
+    return this.streams.hasUnbound;
   }
 
   /// §8.4: the session exists while at least one carrier is attached or until
