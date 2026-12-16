@@ -475,7 +475,7 @@ mod tests {
         let mut served_b = 0;
         for _ in 0..200 {
             match sched.next(&window, 64) {
-                Some(Emit::Data(id, _)) if id == 1 => served_a += 1,
+                Some(Emit::Data(1, _)) => served_a += 1,
                 Some(Emit::Data(_, _)) => served_b += 1,
                 _ => {}
             }
