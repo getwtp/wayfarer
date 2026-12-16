@@ -11,6 +11,10 @@ import { openTransport } from "./transport.js";
 const SCRATCH = 1 << 20;
 const WOULD_BLOCK = -11;
 
+/** §11: the `max_datagram` this client advertises. The effective size is the
+ * smaller of this and what the relay's `HELLO` accepts. */
+export const MAX_DATAGRAM = 1200;
+
 /** The waf_client_new_flags bit FLAG_DATAGRAMS: offer the WebTransport carrier and its datagram channel. */
 const FLAG_DATAGRAMS = 0x1;
 
@@ -156,6 +160,62 @@ export class RelaySession {
     return id;
   }
 
+  /**
+   * §6: one connected UDP association to `host:port`. Returns its stream id —
+   * every datagram on it goes to that destination and nothing else.
+   */
+  openUdp(host, port) {
+    const hostBytes = new TextEncoder().encode(host);
+    this.mem().set(hostBytes, this.in);
+    const id = this.core.waf_open_udp(this.handle, this.in, hostBytes.length, port);
+    if (id < 0) throw new Error(`waf_open_udp: ${id}`);
+    this.#pump();
+    return id;
+  }
+
+  /** The payload size this association may send: §11.1's `min(peer, carrier)`. */
+  datagramLimit() {
+    const peer = this.transport?.peerMaxDatagram ?? 0;
+    return peer > 0 ? Math.min(MAX_DATAGRAM, peer) : MAX_DATAGRAM;
+  }
+
+  /**
+   * Sends one datagram (§5). One call is one boundary: nothing here splits a
+   * message, and `sent: false` is §11.1's answer for one that does not fit, not
+   * an error — WTP never promised a datagram it dropped (§5.2).
+   */
+  sendDatagram(stream, bytes) {
+    const limit = this.datagramLimit();
+    if (bytes.length > SCRATCH) return { sent: false, limit, length: bytes.length };
+    this.mem().set(bytes, this.in);
+    const n = this.core.waf_send_datagram(this.handle, stream, this.in, bytes.length);
+    if (n < 0) throw new Error(`waf_send_datagram: ${n}`);
+    this.#pump();
+    return { sent: n === 1, limit, length: bytes.length };
+  }
+
+  /**
+   * Resolves with the next datagram on an association, boundary intact. It asks
+   * `waf_recv_datagram` directly rather than `waf_datagram_len` first, because a
+   * zero-length datagram is a real datagram (§5.1) and its length reads as 0 —
+   * the same number an empty queue gives. Here a non-negative return is one whole
+   * datagram and `-11` is "none yet".
+   */
+  async recvDatagram(stream, cap = 65_536) {
+    for (;;) {
+      if (this.closed) throw this.error ?? new Error("carrier closed");
+      const room = Math.min(Math.max(cap, MAX_DATAGRAM), SCRATCH);
+      const n = this.core.waf_recv_datagram(this.handle, stream, this.out, room);
+      if (n >= 0) {
+        const bytes = this.mem().slice(this.out, this.out + n);
+        this.#pump();
+        return bytes;
+      }
+      if (n !== WOULD_BLOCK) throw new Error(`waf_recv_datagram: ${n}`);
+      await this.#waitStream(stream);
+    }
+  }
+
   async write(stream, bytes) {
     let off = 0;
     while (off < bytes.length) {
@@ -185,21 +245,26 @@ export class RelaySession {
       }
       if (n === 0) return new Uint8Array(0);
       if (n !== WOULD_BLOCK) throw new Error(`waf_read: ${n}`);
-      await new Promise((resolve) => {
-        const wake = () => {
-          this.streamWaiters.get(stream)?.delete(wake);
-          this.anyWaiters.delete(wake);
-          resolve();
-        };
-        let set = this.streamWaiters.get(stream);
-        if (!set) {
-          set = new Set();
-          this.streamWaiters.set(stream, set);
-        }
-        set.add(wake);
-        this.anyWaiters.add(wake);
-      });
+      await this.#waitStream(stream);
     }
+  }
+
+  /** Resolves at the next call to `#notifyAll`, having registered for `stream`. */
+  #waitStream(stream) {
+    return new Promise((resolve) => {
+      const wake = () => {
+        this.streamWaiters.get(stream)?.delete(wake);
+        this.anyWaiters.delete(wake);
+        resolve();
+      };
+      let set = this.streamWaiters.get(stream);
+      if (!set) {
+        set = new Set();
+        this.streamWaiters.set(stream, set);
+      }
+      set.add(wake);
+      this.anyWaiters.add(wake);
+    });
   }
 
   closeStream(stream) {

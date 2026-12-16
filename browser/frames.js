@@ -5,7 +5,9 @@
 
 export const PREFACE = Uint8Array.of(0x57, 0x46, 0x41, 0x52, 0x2f, 0x31, 0x0d, 0x0a); // "WFAR/1" and CR LF
 
-const HELLO = 0x01;
+export const HELLO = 0x01;
+/** §5: exactly one datagram, raw bytes, on the stream of one UDP association. */
+export const DATAGRAM = 0x07;
 const CAP_CARRIER = 0x01;
 const CARRIER_WEBTRANSPORT = 0x03;
 
@@ -119,7 +121,9 @@ export function readHello(frame, { encoding = "offer" } = {}) {
   let at = 2;
   at += 1 + payload[at];
   at += 2 + (payload[at] | (payload[at + 1] << 8));
-  at += 4 * 4 + 2;
+  at += 4 * 4;
+  const maxDatagram = payload[at] | (payload[at + 1] << 8);
+  at += 2;
   const capsLength = readVarint(payload, at);
   if (!capsLength) throw new Error("the HELLO's caps length is missing");
   const caps = payload.subarray(capsLength.next, capsLength.next + capsLength.value);
@@ -128,6 +132,7 @@ export function readHello(frame, { encoding = "offer" } = {}) {
   }
   return {
     version,
+    maxDatagram,
     capsLength: capsLength.value,
     capsAt: header.payload + at,
     capsEnd: header.end,

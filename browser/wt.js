@@ -1,4 +1,5 @@
-// The browser's WebTransport carrier (capability value 3, draft 02 §3.5.1).
+// The browser's WebTransport carrier (capability values 3 and 4, draft 02
+// §3.5.1).
 //
 // One QUIC connection is one carrier (§8.2). Its first client-opened
 // bidirectional stream is the control channel: the preface first, then stream-0
@@ -11,7 +12,7 @@
 // field that decides where the frame goes (`frames.js`). What a frame means stays
 // the core's.
 
-import { CONTROL_FRAMES, frameAt, PREFACE, writeVarint } from "./frames.js";
+import { CONTROL_FRAMES, DATAGRAM, frameAt, HELLO, PREFACE, readHello, writeVarint } from "./frames.js";
 
 const EMPTY = new Uint8Array(0);
 
@@ -51,6 +52,14 @@ export class WebTransportCarrier {
     this.controlTail = Promise.resolve();
     this.quicStreams = 0;
     this.closed = false;
+    // §5.3: a datagram is legal only where both sides offered the channel, so the
+    // size the relay said it will accept is what limits a send, and 0 until its
+    // `HELLO` arrives.
+    this.peerMaxDatagram = 0;
+    this.datagramsSent = 0;
+    this.datagramsReceived = 0;
+    this.datagramWriter = null;
+    this.datagramTail = Promise.resolve();
   }
 
   async open() {
@@ -63,6 +72,7 @@ export class WebTransportCarrier {
     this.quicStreams = 1;
     this.control = writable.getWriter();
     this.#readControl(readable);
+    this.#readDatagrams();
     this.connection.closed.then(
       () => this.#closed(),
       (err) => {
@@ -94,8 +104,49 @@ export class WebTransportCarrier {
     while (at < bytes.length) {
       const frame = frameAt(bytes, at);
       if (!frame) throw new Error("the core handed the carrier half a frame");
-      this.#route(frame.type, frame.stream, bytes.subarray(frame.start, frame.end));
+      if (frame.type === DATAGRAM) this.#sendDatagram(bytes.subarray(frame.start, frame.end));
+      else this.#route(frame.type, frame.stream, bytes.subarray(frame.start, frame.end));
       at = frame.end;
+    }
+  }
+
+  /**
+   * One `DATAGRAM` frame is one QUIC datagram: never split, never joined, never
+   * retried. A datagram the transport will not take is a loss, which is all WTP
+   * ever promised one (§5.2), so it is counted rather than raised.
+   */
+  #sendDatagram(frame) {
+    this.datagramTail = this.datagramTail
+      .then(async () => {
+        if (!this.connection?.datagrams) throw new Error("this connection has no datagram channel");
+        if (!this.datagramWriter) this.datagramWriter = this.connection.datagrams.writable.getWriter();
+        await this.datagramWriter.write(frame);
+        this.datagramsSent += 1;
+      })
+      .catch((err) => this.onError(err));
+  }
+
+  /**
+   * The relay's datagram channel, in: every QUIC datagram is handed to the core
+   * as the one whole frame it is. A datagram that is not a `DATAGRAM` frame is a
+   * peer that cannot keep its carriers apart, so the carrier closes.
+   */
+  async #readDatagrams() {
+    if (!this.connection?.datagrams) return;
+    const reader = this.connection.datagrams.readable.getReader();
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const frame = value && frameAt(value, 0);
+        if (!frame || frame.type !== DATAGRAM || frame.end !== value.length) {
+          throw new Error("the datagram channel carried something that is not one DATAGRAM frame");
+        }
+        this.datagramsReceived += 1;
+        this.onBytes(value);
+      }
+    } catch (err) {
+      this.onError(err);
     }
   }
 
@@ -189,10 +240,22 @@ export class WebTransportCarrier {
     for (;;) {
       const frame = frameAt(buffer, at);
       if (!frame) break;
+      // §11.1: the relay's `max_datagram` is the size it will accept, so the host
+      // reads it off its `HELLO` rather than guessing at 1200.
+      if (frame.type === HELLO && frame.stream === 0) this.#readPeerHello(buffer.subarray(at, frame.end));
       this.onBytes(buffer.subarray(at, frame.end));
       at = frame.end;
     }
     return at === 0 ? buffer : buffer.subarray(at);
+  }
+
+  #readPeerHello(frame) {
+    try {
+      const hello = readHello(frame, { encoding: "settled" });
+      if (hello.version >= 2) this.peerMaxDatagram = hello.maxDatagram;
+    } catch {
+      // Not a HELLO this carrier understands: the core's own reading decides.
+    }
   }
 
   close() {

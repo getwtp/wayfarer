@@ -5,7 +5,8 @@ per stream (§6), `DATAGRAM` (`0x07`) carries exactly one datagram per frame wit
 no fragmentation, retransmission, ordering or window accounting (§5), and all of
 it is legal only on a carrier with an unreliable datagram channel — which in v2
 means the WebTransport connection (§3.5.1 value `4`, §5.3). This is what A3
-implemented in `posthouse`, what the gate measured, and where the browser stops.
+implemented in `posthouse`, what the gate measured, and how the browser drives it
+since the ABI learned to.
 
 ## What the relay does
 
@@ -74,10 +75,11 @@ the path:
 That repository's `test/webtransport.mjs` still passes 5/5, and its carrier assertion now
 expects `[1, 3, 4]` for a v2 peer.
 
-## Where the browser stops, with evidence
+## Where the browser used to stop, with evidence
 
-The browser client cannot carry a datagram today, and this milestone does not
-pretend otherwise. The pinned core (`wtp` v1.5.1, `browser/wtp.wasm`) exposes
+Until `wtp` v1.7.0 the browser client could not carry a datagram, and this
+document said so. The pinned core of the time (`wtp` v1.5.1, `browser/wtp.wasm`)
+exposed
 exactly:
 
 ```
@@ -121,3 +123,30 @@ Until a translator release carries that, a browser attach cannot use `proto = 2`
 the relay will refuse it (`0x0104`) exactly as it refuses any carrier without a
 datagram channel, which is the honest outcome rather than a capability advertised
 and unimplemented.
+
+## Where the browser picks it up
+
+`wtp` v1.7.0 added everything the list above asked for and `v1.8.0` is what this
+tree pins, so the gap is closed on the host side too:
+
+| Piece | Where | What it decides |
+|---|---|---|
+| The flags word | `browser/wtp.js::clientFlags` | `waf_client_new_flags` with `FLAG_DATAGRAMS` (bit 0): the core offers `carrier = 3` and `4` and refuses every `DATAGRAM` without it. |
+| The association | `browser/wtp.js::openUdp` | `waf_open_udp(handle, host, port)` — one connected association, one destination (§6.1). |
+| One datagram a call | `browser/wtp.js::sendDatagram` | `waf_send_datagram`, whose `0` is §11.1's answer for a message over the negotiated size: dropped, never split. The host reads the peer's `max_datagram` off the relay's `HELLO` (`browser/frames.js::readHello`) so the sentence can quote it. |
+| The boundary back | `browser/wtp.js::recvDatagram` | `waf_recv_datagram` only: its `0` is a **zero-length datagram**, not "nothing queued", which is why `waf_datagram_len` alone cannot decide the empty case. |
+| The channel | `browser/wt.js` | `DATAGRAM` frames go to `connection.datagrams.writable` and come back from `.readable`, one QUIC datagram each, on the same connection as the control and per-stream channels. |
+
+Measured by `node browser/test-dns.mjs` against `posthouse` at v0.1.1 with
+`--udp-ports=53`: 20 names × A/AAAA resolve in Chromium and Firefox, 40 datagrams
+out and 40 back, every answer equal (as a set, with a resolver's rotation asked
+for again) to what the host's own resolver returns. A zero-length datagram and a
+1024-byte one each echo boundary-exact on a second association, and a 1304-byte
+DNS message is refused by the page with a sentence: *"a 1304-byte DNS message is
+larger than this association's max_datagram of 1200 bytes, so the page refused to
+send it"*.
+
+What is still not true, and is not claimed: datagrams on a WebSocket carrier (a
+lie, §5.3), any reliability for a datagram (§5.2), UDP to an arbitrary address or
+port (§6.1, and the relay's `udp_ports` allowlist still defaults to `443`), or a
+WebRTC path.

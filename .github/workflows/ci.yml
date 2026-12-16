@@ -98,7 +98,7 @@ jobs:
       - run: npm ci --prefix relay
       - run: npm run build:wasm --prefix relay
       - run: node browser/size.mjs
-      - run: node --test browser/jar.test.mjs browser/rewrite.test.mjs browser/wt.test.mjs
+      - run: node --test browser/jar.test.mjs browser/rewrite.test.mjs browser/wt.test.mjs browser/dns-wire.test.mjs
       - run: node browser/test.mjs
 
   corpus:
@@ -166,6 +166,36 @@ jobs:
         run: POSTHOUSE_DIR=posthouse node browser/test-webtransport.mjs
       - name: Throughput — one trial per relay, a correctness check
         run: TRIALS=1 POSTHOUSE_DIR=posthouse node bench/posthouse-throughput.mjs --bytes=33554432 --client=rust
+
+
+  dns:
+    name: dns — a UDP association from a browser, Chromium and Firefox
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the Rust relay at the pinned tag
+        uses: actions/checkout@v4
+        with:
+          repository: getwtp/posthouse
+          ref: v0.1.1
+          path: posthouse
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            relay/package-lock.json
+            corpus/package-lock.json
+      - run: npm ci --prefix relay
+      - run: npm ci --prefix corpus
+      - name: The browsers the gate drives
+        working-directory: corpus
+        run: npx playwright install --with-deps chromium firefox
+      - run: npm run build:wasm --prefix relay
+      - run: cargo build --release --manifest-path posthouse/Cargo.toml
+      - name: 20 names, A and AAAA, one datagram each way
+        run: POSTHOUSE_DIR=posthouse node browser/test-dns.mjs
 
   interop:
     name: interop — the A6 matrix, carrier × version × feature

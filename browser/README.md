@@ -9,9 +9,9 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | File | What |
 |---|---|
 | `sw.js` | The service worker. A request under `/sw/<absolute target url>` is decoded back to a target, carried over a WTP stream, and answered with the origin's response — streamed, or rewritten first when it is HTML or CSS. |
-| `wtp.js` | The browser's JS face over `wtp.wasm`: one carrier to the relay, one WTP client, one stream per request. Knows no frames — only `waf_*`. |
+| `wtp.js` | The browser's JS face over `wtp.wasm`: one carrier to the relay, one WTP client, one stream per request, and a UDP association with one datagram per call. Knows no frames — only `waf_*`. |
 | `transport.js` | Which carrier to open: the built-in WebSocket by default, WebTransport when the page asks for it (`carrier=webtransport`, `wt`, `wt-hash`). |
-| `wt.js` | The WebTransport carrier (draft 02 §3.5.1, capability value 3): one QUIC connection per carrier, a control stream, one QUIC stream per WTP stream. |
+| `wt.js` | The WebTransport carrier (draft 02 §3.5.1, capability values 3 and 4): one QUIC connection per carrier, a control stream, one QUIC stream per WTP stream, and the connection's datagram channel for `DATAGRAM` frames. |
 | `frames.js` | The little of the wire a carrier must read itself: a frame header, and a `HELLO`'s capabilities. |
 | `body.js` | Incremental body decoders: fixed length, chunked, close-delimited. |
 | `jar.js` | Target origins' cookies: `Set-Cookie` is filed here instead of on the `Response`, and matched back onto upstream requests. |
@@ -25,6 +25,10 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `probe.html`, `probe.js` | The page `test-webtransport.mjs` drives: many streams at once, one of them never read, and raw `HELLO`s for the refusal checks. Not part of the proxy. |
 | `cdp.mjs` | Launch, open a page, evaluate, poll — shared by both browser gates. |
 | `wt.test.mjs` | `node --test`: the frame header and the capability the carrier adds to the core's offer. |
+| `dns.html`, `dns.js` | The DNS-over-UDP demo: one connected association to a resolver, A and AAAA, the boundary sizes, and the over-`max_datagram` refusal. |
+| `dns-wire.js` | The DNS message itself — query with an EDNS(0) OPT record, answers read through their compression pointers. |
+| `dns-wire.test.mjs` | `node --test`: the query's bytes, a compressed answer, a truncated answer, an rcode, and IPv6 text. |
+| `test-dns.mjs` | The demo's gate in Chromium and Firefox: 20 names, A and AAAA, compared with this host's resolver. |
 
 ## Run it by hand
 
@@ -75,11 +79,34 @@ What is still out of reach, and named rather than hidden:
 - The session lives in the worker; if the browser kills an idle worker the next
   request reconnects and redoes the handshake.
 
+## DNS over UDP
+
+The demo page asks a resolver for A and AAAA records over **one connected UDP
+association** (draft 02 §6), one `DATAGRAM` frame per question and one per answer
+(§5). The carrier is the WebTransport connection's datagram channel (value 4) —
+never a WebSocket, where §5.3 says a datagram is a lie — and the page prints the
+association's destination and port, the relay it attached to, and the
+`max_datagram` the two sides negotiated.
+
+```sh
+cargo build --release --manifest-path ../posthouse/Cargo.toml
+cd corpus && npm install && npx playwright install chromium firefox && cd ..
+node browser/test-dns.mjs           # 20 names × A/AAAA in Chromium and Firefox
+```
+
+`posthouse` is started with `--udp-ports=53,<echo>` because its UDP allowlist
+defaults to `443`; port 53 is the deployment change this demo needs and nothing
+in the relay's code. The gate compares every answer with `dns.resolve4`/`resolve6`
+on this host, counts the datagrams the carrier sent and received, shows a
+zero-length and a 1024-byte datagram surviving an echo, and shows a genuine
+1300-byte DNS message refused with a sentence rather than split.
+
 ## Test
 
 ```sh
 node browser/test.mjs               # the WebSocket carrier
 node --test browser/wt.test.mjs     # the carrier's own two pieces of wire
+node --test browser/dns-wire.test.mjs
 ```
 
 And over QUIC, which needs the Rust relay:
