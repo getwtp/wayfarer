@@ -100,23 +100,29 @@ RELAY=posthouse TRIALS=5 node bench/coupling.mjs   # Rust relay
 node posthouse/bench/coupling-wt.mjs   # WebTransport, 32 streams, 5% loss
 ```
 
-CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node 22.23.5), 2026-12-16, median of
-3 trials; every run byte-identical:
+CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node 22.23.5), 2026-12-16, the range
+of 3 trials; every run byte-identical:
 
 | 64 × 256 KiB, 1% loss, 40 ms RTT | Node reference | Rust relay (`posthouse`) |
 |---|---|---|
-| one carrier, no stalled stream | 25.29 s [24.02..27.07] | 25.29 s [24.95..25.33] |
-| one carrier, one stalled stream | 24.85 s [22.65..26.40] | 24.38 s [22.94..24.53] |
-| stall cost to the other 63 | **−1.7%** | **−3.6%** |
-| two carriers, one stalled stream | 12.82 s [12.29..14.10] (1.94×) | 12.21 s [11.77..12.57] (2.00×) |
-| stalled stream alone on its own carrier | 23.89 s | 23.39 s |
+| one carrier, no stalled stream | 24.02–27.07 s | 24.95–25.33 s |
+| one carrier, one stalled stream | 22.65–26.40 s | 22.94–24.53 s |
+| two carriers, one stalled stream | 12.29–14.10 s (1.94×) | 11.77–12.57 s (2.00×) |
+| stalled stream alone on its own carrier | 23.45–26.46 s | 23.07–25.30 s |
 | peak sampled relay RSS | 128–157 MiB (in-process, counts the client too) | 20.9–24.5 MiB |
 
-**A stalled stream costs its neighbours nothing measurable.** −1.7% on Node and
-−3.6% on Rust are inside the trial range and in the wrong direction. Per-stream
-flow control is what bounds it: an unread stream can hold one 256 KiB stream
-window, 3% of the 8 MiB session window, and nothing else. Both relays agree, so
-this is a property of the wire design, not of an implementation.
+The rows are ranges and not medians on purpose: the spread here is wider than the
+differences between the rows the measurement is used to argue about, so a point
+figure would be false precision.
+
+**A stalled stream costs its neighbours nothing measurable.** The stalled and
+unstalled ranges overlap completely on both relays, and the sign of the
+difference is not stable: the same bench on the same host has given −1.7%, −3.6%,
++9.8% and −1.9% across runs. No percentage is quoted, because a number smaller
+than its own error bar is not a measurement. Per-stream flow control is what
+bounds the effect: an unread stream can hold one 256 KiB stream window, 3% of the
+8 MiB session window, and nothing else. Both relays agree, so this is a property
+of the wire design, not of an implementation.
 
 **What a second carrier recovers is capacity, not stall immunity.** 1.94× on
 Node and 2.00× on Rust: the other 63 finish in about half the time because two
@@ -165,22 +171,57 @@ gap was the harness in all three forms above.
 
 ### WebTransport: one QUIC stream per WTP stream
 
-A2's gate (`posthouse/test/webtransport.mjs`) transfers 7 × 1 MiB beside a stalled
-stream through a proxy dropping 5% of datagrams both ways; the seven neighbours
-complete, the stalled stream moves none of its last MiB, and the run takes 8 ms
-on loopback. `posthouse/bench/coupling-wt.mjs` runs the same shape at 32 streams ×
-256 KiB: 0.0% stall cost (32 ms in both configurations, 242 MiB/s), peak relay
-RSS 19.5 MiB against 23.9 MiB stalled, every moving stream byte-exact.
+A2's gate (`posthouse/test/webtransport.mjs`) transfers 15 × 1 MiB beside a stalled
+stream through a proxy dropping 5% of datagrams both ways; the fifteen neighbours
+complete and the stalled stream moves none of its last MiB. That is 16 MiB of
+total in-flight data through the 8 MiB session window, so the gate crosses the
+window instead of sitting on it.
 
-Two limits found while building that bench, both open:
+`posthouse/bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB, 5%
+datagram loss and no added propagation delay. The CI bench host on 2026-12-16,
+median of 3 trials, every moving stream checked byte for byte:
 
-- **The carrier drains 8 MiB and stops.** 64 streams × 256 KiB moves exactly the
-  first 32 streams; the remaining 31 never send a byte. A2's 8 × 1 MiB is exactly
-  the 8 MiB session window, so the gate stops one byte short of the boundary and
-  cannot see it. The 32-stream measurement above is below that ceiling.
-- With 20 ms one-way delay added to the datagram proxy the run stalls after
-  48 KiB per stream (one relay per-stream writer queue) and completes no further;
-  the no-delay path is what the 32-stream number comes from. Not yet understood.
+| | completion | peak relay RSS |
+|---|---|---|
+| no stalled stream | 2.19 s `[2.03..2.41]` (3.54 MiB/s) | 32.2 MiB |
+| one stalled stream | 2.15 s `[2.05..2.33]` (3.61 MiB/s) | 61.8 MiB |
+
+One stalled stream costs its 31 neighbours −2.0%, which is inside the trial range
+and in the wrong direction: the per-stream layout has no measurable stall cost at
+this concurrency. What it does cost is relay memory — about 30 MiB more with one
+stream the client stops reading — and that is the number to watch if `max_streams`
+or the per-stream queues grow.
+
+**This row replaces a set of figures that were never measurements.** The bench
+read its timing with `/ms=(\d+)/`, which matched `streams=32`, so "0.0% stall
+cost, 32 ms in both configurations, 242 MiB/s" was the stream count compared with
+itself, and the RSS figures it was published beside came from a run that ended
+early. The parser is fixed; the numbers above are the first real ones.
+
+**Do not compare this row with the WebSocket carrier's.** The two use different
+parameters — 32 streams at 5% loss with no added delay here, 64 streams at 1%
+loss with 40 ms RTT there — so the 3.54 MiB/s above and the 0.62–0.71 MiB/s in
+the §16 table are not a comparison of carriers. A like-for-like run is a separate
+piece of work.
+
+One limit found while building that bench, now fixed:
+
+- **The carrier was closed as idle while it was writing.** The relay's connection
+  idle timeout counted inbound frames only, so a carrier draining a slow origin
+  into a peer with nothing left to say was reaped mid-transfer. Draft 01 §12
+  defines that timer as "no frames at all"; the relay now counts written frames
+  too (`wayfarer#83`). The "drains 8 MiB and stops" this section first carried was
+  not a measurement — see draft 02 §16.3.
+
+And one still open:
+
+- With 20 ms one-way delay added to the datagram proxy the run does not complete
+  at 5% loss. With the idle fix in place the relay is verifiably idle for 38 s —
+  no frames in either direction — while the client has its 8 MiB queued in QUIC
+  and has opened no per-stream stream yet. That is a path-throughput question
+  about this harness, not a relay accounting one. Filed as
+  [#86](https://github.com/getwtp/wayfarer/issues/86) with the evidence; owner,
+  nobody yet.
 
 ## Priorities — `fairness.mjs`
 
