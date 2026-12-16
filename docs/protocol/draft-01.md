@@ -319,7 +319,14 @@ All are negotiable in `HELLO`; the effective value is the minimum of the two sid
 
 ### 13.1 Capabilities
 
-A TLV list in `HELLO`. Each entry is `id:u16 | flags:u8 | len:u8 | value`. `flags` bit0 means **required**: if a peer does not understand a required capability, it must refuse the connection.
+> **Erratum, 2026-12-16 — prose only, the wire did not move.** The layout printed in this
+> section is not the v1 wire and never was. Both v1 implementations encode and parse
+> `id:u8 | len:u8 | value`, with no flags byte and a one-byte id, so no v1 peer has ever
+> sent or accepted the TLV shown here. The flags byte, and the `required` rule below it,
+> belong to the version-2 encoding that [draft 02](draft-02.md) §3 defines
+> (`id:u8 | flags:u8 | len:u8 | value`). v1 layouts are unchanged and no vector changes.
+
+A TLV list in `HELLO`. In the **version-2** encoding each entry is `id:u8 | flags:u8 | len:u8 | value`; in the v1 encoding it is `id:u8 | len:u8 | value` and there is no flags byte (`draft-02.md` §3). `flags` bit0 means **required**: if a peer does not understand a required capability, it must refuse the connection.
 
 | id | name | value |
 |---|---|---|

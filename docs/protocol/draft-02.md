@@ -115,7 +115,7 @@ The encoding of the caps field is determined by the version **that `HELLO` settl
 - A sender that does not yet know the selected version **MUST** use the version-1 encoding (§3.1). That is every client's first `HELLO`, because that frame can be answered with version 1.
 - A sender that already knows version 2 is selected **MUST** use the version-2 encoding (§3.2). That is every server `HELLO` that selects 2, and every `HELLO` on a carrier attaching to a session the client already knows is version 2 — which it knows because the session token it presents came from a version-2 `HELLO`.
 
-The consequence is worth stating plainly: **no v1 peer ever decodes the version-2 encoding.** A client's version-offering `HELLO` is plain v1 TLVs, so a v1 server parses it, ignores the ids it does not know, and answers with version 1. The `required` flag is therefore available to the side that answers, and on later carriers. A client that needs a capability the server did not advertise abandons the connection itself; it does not need to signal the requirement in a frame a v1 server might choke on.
+The consequence is worth stating plainly: **no v1 peer ever decodes the version-2 encoding.** A client's version-offering `HELLO` is plain v1 TLVs, so a v1 server parses it, ignores the ids it does not know, and answers with version 1. The `required` flag is therefore available to the side that answers, and on later carriers, and that asymmetry costs a client nothing: what it must check is the **server's** advertised set, and the server's `HELLO` is sent once the version is settled, so it always carries flags. A capability the server does not advertise and the client cannot proceed without means the client closes before it opens a stream — it does not need a flag to say so, and it must never "fix" this by putting flags in its offer, which is what breaks downgrade.
 
 ### 3.5 Registry
 
@@ -548,7 +548,7 @@ Every question this draft had to answer, with the answer it chose. Anything a re
 
 **Decided here, because the plan did not:**
 
-1. **Which caps encoding a `HELLO` uses** (§3.4). Keyed on the version the frame settles, so a client's version-offering `HELLO` is always v1-encoded and a v1 peer never sees the v2 encoding. The cost is that a *client* cannot mark a capability `required` in its first `HELLO`; it abandons the connection instead.
+1. **Which caps encoding a `HELLO` uses** (§3.4). Keyed on the version the frame settles, so a client's version-offering `HELLO` is always v1-encoded and a v1 peer never sees the v2 encoding. A client never needs `required` in its own offer: the set it checks is the server's, and that is always v2-encoded.
 2. **Draft 01 §13.1 prints a caps TLV no v1 peer implements** — `id:u16` with a flags byte, where both implementations use `id:u8` and no flags. §3.1 states the v1 wire as it is and §3.2 adds the flag in v2. Draft 01 needs an erratum on that one line; its wire is not changed by this draft. (getwtp/wayfarer#34 is a documentation problem, not a code change.)
 3. **Session-window ceiling** (§9.3): the same `2^31−1` as a stream, with `ERROR`/`FLOW_CONTROL_ERROR` as the remedy because stream 0 cannot be reset. Answers getwtp/translator#21.
 4. **`DATA` on a reset stream is a stream fault** (§10.2): discard, credit back, no second `RESET`, never a connection fault. This is the reading draft 01 §6 and §2.2 support, and the one the RESET race requires. It answers getwtp/translator#22 with "stream fault", against that issue's title.
