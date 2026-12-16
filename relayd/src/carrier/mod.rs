@@ -563,6 +563,9 @@ impl Conn {
     }
 
     async fn close(&mut self) {
+        // Nothing this carrier was holding will ever be written, so the streams
+        // still queued here get their room back before anyone waits on it again.
+        self.sched.discard();
         if let Some(session) = self.session.take() {
             self.sessions.detach(&session, self.id);
         }
