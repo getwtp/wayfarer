@@ -170,10 +170,14 @@ async fn forward(mut stream: Stream, socket: TcpStream) {
                             // on: a resumed stream takes the new carrier's windows
                             // anyway (§9.4).
                             let taken = bytes.len() as u32;
-                            stream.slot.route.send_now(CarrierMsg::Consumed {
-                                id: stream.id,
-                                bytes: taken,
-                            });
+                            stream
+                                .slot
+                                .route
+                                .send_or_drop(CarrierMsg::Consumed {
+                                    id: stream.id,
+                                    bytes: taken,
+                                })
+                                .await;
                             Outcome::Continue
                         }
                         Err(err) => Outcome::Reset(err.into()),

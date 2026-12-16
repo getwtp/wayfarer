@@ -88,11 +88,13 @@ impl Route {
         }
     }
 
-    /// Sends only when a carrier is bound right now. For news that is meaningless
-    /// on a later carrier — credit for bytes a dead carrier already carried.
-    pub fn send_now(&self, message: CarrierMsg) -> bool {
+    /// Sends if a carrier is bound right now, and gives up if there is none. For
+    /// news that is meaningless on a later carrier — credit for bytes a dead
+    /// carrier already carried — but never dropped while a carrier *is* there:
+    /// a credit lost to a full channel is a stream that stops.
+    pub async fn send_or_drop(&self, message: CarrierMsg) -> bool {
         match self.target() {
-            Some((_, tx)) => tx.try_send(message).is_ok(),
+            Some(_) => self.send(message).await,
             None => false,
         }
     }
