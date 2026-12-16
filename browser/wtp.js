@@ -11,6 +11,18 @@ import { openTransport } from "./transport.js";
 const SCRATCH = 1 << 20;
 const WOULD_BLOCK = -11;
 
+/** The waf_client_new_flags bit FLAG_DATAGRAMS: offer the WebTransport carrier and its datagram channel. */
+const FLAG_DATAGRAMS = 0x1;
+
+/**
+ * The flags word this host asks the core for. A WebTransport connection has a
+ * datagram channel, so the core advertises carrier 3 and 4 for it; a WebSocket
+ * carrier has neither and asks for nothing.
+ */
+export function clientFlags(carrier) {
+  return carrier === "webtransport" ? FLAG_DATAGRAMS : 0;
+}
+
 export class RelaySession {
   /** `options.carrier` is `"websocket"` (default) or `"webtransport"`. */
   constructor(relayUrl, wasmUrl = "/wtp.wasm", options = {}) {
@@ -43,8 +55,8 @@ export class RelaySession {
     this.mem = () => new Uint8Array(core.memory.buffer);
     this.in = core.waf_alloc(SCRATCH);
     this.out = core.waf_alloc(SCRATCH);
-    this.handle = core.waf_client_new(64, 262_144, 8_388_608, 65_536, 0, 0);
-    if (!this.handle) throw new Error("waf_client_new returned 0");
+    this.handle = core.waf_client_new_flags(64, 262_144, 8_388_608, 65_536, 0, 0, clientFlags(this.options.carrier));
+    if (!this.handle) throw new Error("waf_client_new_flags returned 0");
 
     this.transport = await openTransport({
       relayUrl: this.relayUrl,

@@ -148,9 +148,9 @@ const wtUrl = `https://127.0.0.1:${relay.wtPort}`;
 const harness = await startServer(0);
 const harnessBase = `http://127.0.0.1:${harness.port}`;
 
-/** A probe page on the WebTransport carrier, with a script API in it. */
-async function probePage(browser, { relayUrl, wt = wtUrl }) {
-  const query = new URLSearchParams({ relay: relayUrl, carrier: "webtransport", wt, "wt-hash": relay.digest });
+/** A probe page on a chosen carrier, with a script API in it. */
+async function probePage(browser, { relayUrl, wt = wtUrl, carrier = "webtransport" }) {
+  const query = new URLSearchParams({ relay: relayUrl, carrier, wt, "wt-hash": relay.digest });
   const page = await openPage(browser, `${harnessBase}/probe.html?${query}`);
   await poll(page, "typeof window.probe === 'object'", (ready) => ready === true);
   return page;
@@ -207,6 +207,30 @@ try {
     }
   });
 
+  // ---- 1b. what the client itself advertised ----------------------------
+  await test("the client advertises the WebTransport carrier, one value per entry", async () => {
+    const page = await probePage(browser, { relayUrl: `ws://127.0.0.1:${relay.port}` });
+    try {
+      const wt = await page.evaluate(`window.probe.advertised({ carrier: "webtransport" })`);
+      // §3.5.1: 3 is the WebTransport carrier and 4 its datagram channel. The
+      // WebSocket entry is always there. If the ABI stops emitting 3, this list
+      // shrinks and the relay refuses every WebTransport attach (§3.5.2).
+      if (wt.carriers.join(",") !== "1,3,4") {
+        throw new Error(`the WebTransport client advertises carriers ${wt.carriers}`);
+      }
+      // §3.5: repeat the entry once per value. A packed entry has value length
+      // above one and posthouse reads it as no carrier at all.
+      if (wt.packed !== 0) throw new Error(`${wt.packed} carrier entries carry more than one value`);
+      const ws = await page.evaluate(`window.probe.advertised({ carrier: "websocket" })`);
+      if (ws.carriers.join(",") !== "1") {
+        throw new Error(`the WebSocket client advertises carriers ${ws.carriers}`);
+      }
+      return `webtransport flags ${wt.flags} → carriers ${wt.carriers.join(",")}; websocket flags ${ws.flags} → ${ws.carriers.join(",")}`;
+    } finally {
+      page.close();
+    }
+  });
+
   // ---- 2. one carrier, many streams, byte-identical ----------------------
   //
   // 64 × 256 KiB is 16 MiB through an 8 MiB session window, so the session ledger
@@ -225,8 +249,28 @@ try {
       if (result.quicStreams !== streams + 1) {
         throw new Error(`expected ${streams + 1} QUIC streams, got ${result.quicStreams}`);
       }
-      return `${mib(result.moved)} MiB in ${result.ms} ms (${mib(result.moved / (result.ms / 1000))} MiB/s), ` +
-        `${result.quicStreams} QUIC streams`;
+      return `${result.carrier} carrier, ${mib(result.moved)} MiB in ${result.ms} ms ` +
+        `(${mib(result.moved / (result.ms / 1000))} MiB/s), ${result.quicStreams} QUIC streams`;
+    } finally {
+      page.close();
+    }
+  });
+
+  // ---- 2b. the negative control: the same page on the WebSocket carrier --
+  //
+  // A gate that cannot tell the two carriers apart is testing the page, not
+  // the transport, so the same probe page and transfer run over `/wt` and must
+  // report the WebSocket carrier and no QUIC streams.
+  await test("the same page on /wt reports the WebSocket carrier, no QUIC streams", async () => {
+    const page = await probePage(browser, { relayUrl: `ws://127.0.0.1:${relay.port}`, carrier: "websocket" });
+    try {
+      const result = await page.evaluate(
+        `window.probe.transfer({ host: "127.0.0.1", port: ${echoPort}, streams: 2, bytes: 65536 })`,
+      );
+      if (result.carrier !== "websocket") throw new Error(`the page reported carrier ${result.carrier}`);
+      if (result.quicStreams !== 0) throw new Error(`${result.quicStreams} QUIC streams on the WebSocket carrier`);
+      if (result.streams.some((s) => !s.identical)) throw new Error("the WebSocket carrier did not echo the bytes");
+      return `${result.carrier} carrier, ${result.quicStreams} QUIC streams, ${mib(result.moved)} MiB byte-identical`;
     } finally {
       page.close();
     }

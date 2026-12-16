@@ -65,12 +65,11 @@ export function writeVarint(value) {
 }
 
 /**
- * §3.5.1: `carrier` describes the carrier the `HELLO` arrives on, and the host is
- * the only side that knows which transport it is carrying. The pinned `wtp.wasm`
- * has no parameter for that — its client offers the WebSocket carrier alone — so
- * the offer is completed here, where the transport is the one fact this layer
- * owns. A one-byte `carrier = 3` entry goes on the end of the caps list and the
- * list's length grows by three.
+ * §3.5.1: `carrier` describes the carrier the `HELLO` arrives on. The browser
+ * client declares its own carriers through `waf_client_new_flags`; this is for
+ * the probe page, which speaks a chosen peer's `HELLO` to the relay before any
+ * session exists. A one-byte `carrier = 3` entry goes on the end of the caps list
+ * and the list's length grows by three.
  */
 export function declareTransport(frame) {
   const hello = readHello(frame);
