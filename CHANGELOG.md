@@ -8,6 +8,19 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **The WebTransport test client drives resumption and priorities, closing
+  A6's last three interop gaps.** `relayd-wt-client` offers `session-resume`
+  and `stream-resume`, captures the rotating token its `HELLO` is issued,
+  reattaches a second QUIC carrier with it, sends `RESUME`, applies `RESUMED`
+  and retransmits only above the relay's reported offset; `--priority` opens a
+  parent against a firehose origin and a child with `weight`/`parent`, holding
+  credit so the child is observably not served while the parent has queued
+  bytes. It reuses the pinned crate's `wire::resume` codec, so it adds no
+  protocol of its own. `docs/interop-matrix.md` now has no gaps: 22 cells, all
+  run by the `interop` job. Also fixes the client's control-stream preface
+  reader, which could hand a whole read buffer to the frame parser when a QUIC
+  read ended exactly at the last preface byte.
+
 - **Node relay: session and stream resumption, and the A6 interop matrix.** The
   reference relay now speaks the same resumption the Rust relay does, so the
   matrix can compare the two implementations instead of one of them being the

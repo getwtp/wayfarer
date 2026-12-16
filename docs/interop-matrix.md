@@ -53,19 +53,16 @@ readable reference implementation; "Rust" is `relayd`.
 | `wt/v2-to-v2/transfer` | WebTransport | v2 client → Rust v2 relay | transport + transfer | Two QUIC streams × 128 KiB over the control-stream/stream-per-stream carrier come back byte-identical. |
 | `wt/v2-to-v2/udp-connect` | WebTransport | v2 client → Rust v2 relay | UDP `CONNECT proto = 2` | A connected association opens, the client reports no refusal, and the session is still serving. |
 | `wt/v2-to-v2/datagrams` | WebTransport | v2 client → Rust v2 relay | datagrams | `carrier = 4` and `max_datagram = 1200` are advertised; 8 datagrams cross both ways with every reply boundary-exact and none corrupt. |
+| `wt/v2-to-v2/stream-resume` | WebTransport | v2 client → Rust v2 relay | stream resume | 128 KiB is sent and echoed, the QUIC carrier is closed mid-flight, a second carrier attaches with the session token and sends `RESUME`; the client retransmits only above the relay's reported offset and all 256 KiB finish byte-identically. |
+| `wt/v2-to-v2/session-resume` | WebTransport | v2 client → Rust v2 relay | session resume | The client prints the 16-byte token its `HELLO` was issued; a second QUIC carrier attaches with it, continues the session's id space and moves 64 KiB. |
+| `wt/v2-to-v2/priorities` | WebTransport | v2 client → Rust v2 relay | priorities/`parent` | A parent stream to a firehose origin is held backed up; a child with `weight = 16` and `parent` is not served while the parent has queued bytes, and is served once the parent drains. |
 
 ## Gaps
 
-| Cell | Why it cannot run yet | Owner |
-|---|---|---|
-| `wt/v2-to-v2/stream-resume` | No in-tree WebTransport client sends `RESUME`. `relayd` runs the handshake on the same `Conn` path for both links, but nothing drives it over QUIC, so it is not claimed. | A6 follow-up: `relayd-wt-client` RESUME support |
-| `wt/v2-to-v2/session-resume` | `relayd-wt-client` neither prints the token it was issued nor offers to chain one, so a second QUIC carrier cannot be attached in a test. | A6 follow-up: `relayd-wt-client` token chaining |
-| `wt/v2-to-v2/priorities` | `relayd-wt-client`'s `CONNECT` carries no `weight` or `parent` option. The scheduler is shared by both carriers and the WebSocket cell proves the ordering, but the QUIC carrier is not asserted separately. | A6 follow-up: `relayd-wt-client` CONNECT options |
-
-All three are client gaps, not relay gaps: the Rust relay's resumption and
-scheduler are carrier-agnostic, and the missing piece is the WebTransport test
-client that would let a cell observe them. They are named here so no reader takes
-the WebSocket columns as evidence about QUIC.
+None. Every cell above runs in the `interop` CI job. The three WebTransport
+cells that used to be attributed gaps became proofs when `relayd-wt-client`
+grew `RESUME`, token chaining and `weight`/`parent`; the client reuses the
+pinned crate's `wire::resume` codec and adds no protocol of its own.
 
 ## Shared vectors
 
