@@ -142,20 +142,34 @@ jobs:
         run: |
           set -o pipefail
           node bench/profile/run.mjs --suite=full --pin 2>&1 | tee profile.txt
+      - name: Where the WebTransport carrier stops — a boundary, not a guess
+        if: always()
+        run: |
+          set -o pipefail
+          : > wt-bracket.txt
+          for shape in "1 1 67108864" "1 4 16777216" "1 4 67108864" "4 4 16777216"; do
+            set -- $shape
+            echo "# sessions=$1 streams=$2 bytes=$3" | tee -a wt-bracket.txt
+            timeout 90 node bench/profile/run.mjs --only=bulk --carrier=wt               --sessions=$1 --streams=$2 --bytes=$3 --pin 2>&1 | tee -a wt-bracket.txt ||               echo "TIMEOUT or failure: sessions=$1 streams=$2 bytes=$3" | tee -a wt-bracket.txt
+          done
       - name: Counters and stack samples, WebSocket steady state
+        if: always()
         run: |
           set -o pipefail
           node bench/profile/run.mjs --only=bulk --carrier=ws --attach=reports/profile/ws 2>&1 | tee attach-ws.txt
       - name: Counters and stack samples, WebTransport steady state
+        if: always()
         run: |
           set -o pipefail
           node bench/profile/run.mjs --only=bulk --carrier=wt --attach=reports/profile/wt 2>&1 | tee attach-wt.txt
       - name: Allocations per frame, WebSocket steady state
+        if: always()
         run: |
           set -o pipefail
           cargo build --release --features alloc-stats --target-dir relayd/target/alloc --manifest-path relayd/Cargo.toml
           node bench/profile/run.mjs --only=bulk --carrier=ws --alloc             --relay=relayd/target/alloc/release/relayd 2>&1 | tee alloc-ws.txt
       - name: Flamegraphs
+        if: always()
         run: |
           cargo install inferno --locked || true
           for tag in ws wt; do
@@ -174,5 +188,6 @@ jobs:
             profile.txt
             attach-*.txt
             alloc-*.txt
+            wt-bracket.txt
             reports/profile/
           retention-days: 90

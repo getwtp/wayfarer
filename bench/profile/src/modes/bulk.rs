@@ -81,10 +81,12 @@ pub async fn run(args: &Args, meter: &Meter, factory: &Factory) -> Result<(), St
             .map(|us| format!("{:.3}", us as f64 / kib.max(1.0)))
             .unwrap_or_else(|| "na".into())
     };
+    // MiB per relay-CPU-second, the same unit the published throughput table
+    // uses, so the two can be compared without a conversion in the head.
     let per_cpu_second = delta
         .relay_us
         .filter(|us| *us > 0)
-        .map(|us| format!("{:.0}", total as f64 / (us as f64 / 1e6)))
+        .map(|us| format!("{:.1}", total as f64 / 1048576.0 / (us as f64 / 1e6)))
         .unwrap_or_else(|| "na".into());
     let mib_s = total as f64 / (1024.0 * 1024.0) / (elapsed_us as f64 / 1e6);
 
@@ -101,7 +103,7 @@ pub async fn run(args: &Args, meter: &Meter, factory: &Factory) -> Result<(), St
             ("bytes", total.to_string()),
             ("wall_us", elapsed_us.to_string()),
             ("mib_s", format!("{mib_s:.1}")),
-            ("bytes_per_relay_cpu_s", per_cpu_second),
+            ("mib_per_relay_cpu_s", per_cpu_second),
             ("relay_cpu_us_per_kib", per_kib(delta.relay_us)),
             ("generator_cpu_us_per_kib", per_kib(delta.generator_us)),
             ("origin_cpu_us_per_kib", per_kib(delta.origin_us)),

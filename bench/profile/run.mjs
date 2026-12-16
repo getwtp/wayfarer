@@ -330,7 +330,7 @@ async function tail(relay, origins, carrier, stall = 0) {
           // a run that stops mid-transfer saturates nothing.
           "--sessions=8",
           carrier === "wt" ? "--streams=1" : "--streams=4",
-          `--bytes=${carrier === "wt" ? 32 * 1024 * 1024 : 4 * 1024 * 1024 * 1024}`,
+          `--bytes=${carrier === "wt" ? 128 * 1024 * 1024 : 4 * 1024 * 1024 * 1024}`,
           "--concurrency=8",
           `--stall=${carrier === "wt" ? 0 : stall}`,
           `--origin-port=${origins.stream.port}`,
@@ -382,6 +382,15 @@ async function main() {
           await holdSweep(relay, origins, carrier, 1000, 4);
         }
         if (!ONLY || ONLY === "bulk") {
+          if (args.bytes || args.sessions || args.streams) {
+            // An explicit shape: one run, no suite, so the WebTransport
+            // boundary can be bracketed without running everything else.
+            await bulk(relay, origins, carrier, {
+              sessions: Number(args.sessions ?? 1),
+              streams: Number(args.streams ?? 1),
+              bytes: Number(args.bytes ?? 67108864),
+            });
+          } else {
           const bytes = SUITE === "full" ? 256 * 1024 * 1024 : 64 * 1024 * 1024;
           await bulk(relay, origins, carrier, { bytes });
           if (carrier === "wt") {
@@ -389,10 +398,14 @@ async function main() {
             // several streams (reported in reports/WAYF-60.md, measured by this
             // harness): 4 × 16 MiB completes, 4 × 32 MiB stops mid-transfer. The
             // steady-state numbers are taken below that boundary.
-            await bulk(relay, origins, carrier, { sessions: 4, streams: 4, bytes: 16 * 1024 * 1024 });
+            // One stream per session: the carrier stalls a session with several
+            // large streams (reports/WAYF-60.md), so a multi-stream WT number
+            // would be a number for a stall.
+            await bulk(relay, origins, carrier, { sessions: 4, streams: 1, bytes: 64 * 1024 * 1024 });
           } else {
             await bulk(relay, origins, carrier, { sessions: 8, streams: 4, bytes });
             await bulk(relay, origins, carrier, { sessions: 8, streams: 4, bytes, stall: 1 });
+          }
           }
         }
         if (!ONLY || ONLY === "tail") {
