@@ -311,7 +311,7 @@ The stream-reattach handshake. Available only when both sides advertised `sessio
 
 ### 7.1 When it runs
 
-A client that attaches a carrier to an existing session with a `session` token, on a version-2 carrier, **MUST** send `RESUME` as the first frame after its `HELLO` when both sides advertised `stream-resume`. Both halves exchange their per-stream state *before* any retransmission, so that neither side guesses what the other already has.
+A client that attaches a carrier to an existing session with a `session` token, on a version-2 carrier, **MUST** send `RESUME` as the first frame after the relay's `HELLO` when both sides advertised `stream-resume`. That is the only implementable order: the client's `HELLO` is answered by the relay's `HELLO`, and only that frame tells the client that `stream-resume` was negotiated. The client **MUST** send nothing else on the carrier before `RESUMED`. Both halves exchange their per-stream state *before* any retransmission, so that neither side guesses what the other already has.
 
 ```mermaid
 sequenceDiagram
@@ -356,10 +356,11 @@ Identical layout, same field meanings, from the relay's side. One layout for bot
 - **Impossible offsets are a stream fault.** `recv_offset` greater than the peer's own `sent_offset`, an offset below bytes the receiver has already consumed and discarded, or a repeated `stream` id in one frame, is a protocol error **on that stream**: `RESET` it with `PROTOCOL_VIOLATION` and do not resume it. It is never a silent overlap and never a connection fault.
 - **No retransmission below the reported offset.** After `RESUMED`, each side sends only bytes at or above the peer's reported `recv_offset`. Bytes below it **MUST NOT** be re-sent.
 - **Retransmission runs on fresh credit.** The new carrier's `HELLO` sets its windows, and retransmitted bytes are charged against them like new data. A stream resumed onto a carrier starts with that carrier's `init_stream_window` and `init_session_window`.
-- **If the replay buffer no longer holds the bytes, the stream ends.** The buffer is bounded by flow-control credit; if the peer reports an offset below what is retained, the stream is `RESET` with `INTERNAL` and is not resumed. That is a relay limit, not a peer fault, so the code says so.
+- **If the replay buffer no longer holds the bytes, the stream ends.** The buffer is bounded by flow-control credit; if the peer reports an offset below what is retained, the stream is `RESET` with `INTERNAL` and is not resumed. That is a local retention limit, not a peer fault, so the code says so. The rule is symmetric and binds both sides: a client whose retained outbound bytes begin above the `recv_offset` the relay reports in `RESUMED` cannot fill the gap either, and it **MUST** `RESET` that stream with `INTERNAL` rather than resume it with a hole. Each side applies the rule to its own buffer.
 - **The buffer holds what a carrier took, and only that.** Its range ends at the last byte this side has *handed to a carrier*: bytes read from an origin and still waiting for a carrier are not in it. They are in the hand that read them and will follow on the new carrier. A buffer that counted them would have the resume replay bytes the reader still owes, and the peer would receive them twice; one that forgot them would lose them. The two ranges must be disjoint by construction, not by luck. A replay buffer **MAY** also hold origin bytes a carrier has not yet taken; the offset a client reports is what that carrier took, and replay starts there, never at `read`.
 - **New streams wait.** A `CONNECT` that arrives before `RESUMED` is `RESET` with `PROTOCOL_VIOLATION` and its id is consumed. The client **MUST NOT** send one.
 - **Once per carrier.** A second `RESUME` on one carrier is `ERROR`/`PROTOCOL_VIOLATION`.
+- **Only the client sends `RESUME`.** `RESUME` is the client's half of the handshake and the relay answers it with `RESUMED`; the relay **MUST NOT** send `RESUME` or initiate the exchange. A client that receives `RESUME` answers `ERROR`/`PROTOCOL_VIOLATION`, because a peer that sends it has the two roles backwards.
 - **Only when negotiated.** A `RESUME` on a connection that did not negotiate `stream-resume` is `ERROR`/`PROTOCOL_VIOLATION` (draft 01 §5: a frame type that must be understood is declared in caps).
 - **Ids are the session's.** A resumed stream keeps its id. Nothing in the handshake renumbers anything (§8.5).
 
@@ -369,7 +370,7 @@ If the carrier the session was on is still alive when its token is presented on 
 
 Closing, not `GOAWAY`, and that is deliberate. Draft 01 §4.7 makes `GOAWAY`'s `last_stream` implicitly reset every id above it — which would reset precisely the streams that have just moved. A fenced carrier therefore ends with a transport close, and the client learns the outcome from `RESUMED` on the new carrier. `GOAWAY` remains the right frame for a carrier that is draining without resumption (§8.6).
 
-A close is abrupt, so it may reach the client as a close or as a transport reset, and bytes the fenced carrier had already written may still arrive on it. Neither is an error: a client that has resumed a stream has closed that carrier, discards whatever it carried, and takes the stream's state from `RESUMED` (§7.3). A client **MUST NOT** treat a reset on a fenced carrier as a session failure, and a relay **MUST NOT** wait for the fenced carrier to drain before it answers.
+A close is abrupt, so it may reach the client as a close or as a transport reset, and bytes the fenced carrier had already written may still arrive on it. Neither is an error: a client that has resumed a stream **MUST** close the fenced carrier once `RESUMED` has given the stream a home, discards whatever that carrier carried, and takes the stream's state from `RESUMED` (§7.3). Closing it is not optional: a client that keeps writing to a fenced carrier after the stream has moved is the split-brain write fencing exists to prevent. A client **MUST NOT** treat a reset on a fenced carrier as a session failure, and a relay **MUST NOT** wait for the fenced carrier to drain before it answers.
 
 ## 8. Session and carriers
 
