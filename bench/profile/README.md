@@ -41,7 +41,10 @@ SUMMARY carries its own CPU beside the relay's utilization during the window. In
 session (`tail_ws_stall2`), which is the "one stalled stream must not degrade
 its neighbours" property at the level a user feels it.
 
-`--suite=full` sweeps 100, 1000 and 5000 idle sessions. The runner's soft
+`--suite=full` sweeps 100, 1000 and 5000 idle sessions, and **each `hold` point
+starts its own relay process**: a baseline measured after a previous point has
+already grown the process is not a baseline, and a closed session does not hand
+its arena back to the OS (`rss_after_close_bytes` is that effect, measured). The runner's soft
 file-descriptor limit is raised to 131072 by the driver, because at 1024 the run
 fails on the harness before the relay is ever the limit.
 
@@ -64,6 +67,7 @@ never that it was zero.
 | `rss_baseline_bytes` | relay RSS before the first session was opened, after 300 ms of settle | `/proc/<relay-pid>/status` `VmRSS` |
 | `rss_opened_bytes` | relay RSS 500 ms after the last session opened | same |
 | `rss_per_session_bytes` | `(rss_opened - rss_baseline) / live sessions` | same |
+| `rss_after_close_bytes` | relay RSS 2 s after every session closed: what the allocator gives back | same |
 | `rss_per_stream_bytes` | the marginal cost of the 2nd..Nth stream, from the `streams=4` point | same |
 | `idle_relay_cpu_us_per_session_sec` | CPU the relay spends keeping an idle session alive | `relay_cpu_us / sessions / seconds` |
 | `relay_cpu_us_per_kib` | steady-state cost per KiB of payload | `relay_cpu_us / (bytes/1024)` |

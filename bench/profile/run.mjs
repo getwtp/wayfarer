@@ -284,7 +284,12 @@ async function handshakes(relay, origins, carrier, connections, concurrency = 32
   }
 }
 
-async function holdSweep(relay, origins, carrier, sessions, streams) {
+async function holdSweep(origins, carrier, sessions, streams) {
+  // A fresh relay per point: the baseline is only a baseline if nothing has
+  // grown the process before it, and a freed session does not return its arena
+  // to the OS (the `rss_after_close_bytes` column is that effect, measured).
+  const relay = await startRelay();
+  try {
   await measure(`hold_${carrier}_${sessions}x${streams}`, relay, {}, [
     "--mode=hold",
     ...base(carrier, relay),
@@ -295,6 +300,9 @@ async function holdSweep(relay, origins, carrier, sessions, streams) {
     `--origin-port=${origins.hold.port}`,
     "--timeout-secs=300",
   ]);
+  } finally {
+    stop(relay.state);
+  }
 }
 
 async function bulk(relay, origins, carrier, { sessions = 1, streams = 1, bytes = 268435456, stall = 0 } = {}) {
@@ -370,6 +378,20 @@ async function main() {
         if (!ONLY || ONLY === "handshake") {
           const connections = SUITE === "full" ? 1000 : 200;
           await handshakes(relay, origins, carrier, connections);
+          if (SUITE === "full") {
+            await measure(
+              `handshake_${carrier}_unloaded`,
+              relay,
+              {},
+              [
+                "--mode=handshake",
+                ...base(carrier, relay),
+                "--connections=100",
+                "--concurrency=1",
+                "--timeout-secs=120",
+              ],
+            );
+          }
         }
         if (!ONLY || ONLY === "hold") {
           // 5000 idle sessions is a WebSocket point: each WebTransport
@@ -378,8 +400,8 @@ async function main() {
           // point is run on both carriers, and the report says why.
           const points =
             SUITE === "full" && carrier === "ws" ? [100, 1000, 5000] : [100, 1000];
-          for (const sessions of points) await holdSweep(relay, origins, carrier, sessions, 1);
-          await holdSweep(relay, origins, carrier, 1000, 4);
+          for (const sessions of points) await holdSweep(origins, carrier, sessions, 1);
+          await holdSweep(origins, carrier, 1000, 4);
         }
         if (!ONLY || ONLY === "bulk") {
           if (args.bytes || args.sessions || args.streams) {

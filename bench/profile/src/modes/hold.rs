@@ -84,17 +84,25 @@ pub async fn run(args: &Args, meter: &Meter, factory: &Factory) -> Result<(), St
     }
     let hold_cost = meter.since(&hold_before);
 
+    // What the relay gives back when every session closes: freed memory that
+    // the allocator keeps is still memory a public endpoint has to buy, so it is
+    // reported rather than assumed away.
+    let opened = live.len();
+    drop(live);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let rss_after_close = meter.relay_rss();
+
     let per = |total: Option<u64>, count: usize, base: Option<u64>| match (total, base) {
         (Some(total), Some(base)) if count > 0 => {
             format!("{:.0}", total.saturating_sub(base) as f64 / count as f64)
         }
         _ => "na".into(),
     };
-    let per_session = per(opened_rss, live.len(), baseline_rss);
+    let per_session = per(opened_rss, opened, baseline_rss);
     // The marginal cost of one stream is the difference between a session with
     // no streams and one with `streams`, so measure both when the driver asks.
     let per_stream = if streams > 1 {
-        per(opened_rss, live.len() * (streams - 1), baseline_rss)
+        per(opened_rss, opened * (streams - 1), baseline_rss)
     } else {
         "na".into()
     };
@@ -103,7 +111,7 @@ pub async fn run(args: &Args, meter: &Meter, factory: &Factory) -> Result<(), St
         .map(|us| {
             format!(
                 "{:.2}",
-                us as f64 / live.len().max(1) as f64 / seconds.max(1) as f64
+                us as f64 / opened.max(1) as f64 / seconds.max(1) as f64
             )
         })
         .unwrap_or_else(|| "na".into());
@@ -114,7 +122,7 @@ pub async fn run(args: &Args, meter: &Meter, factory: &Factory) -> Result<(), St
             ("mode", "hold".into()),
             ("carrier", factory.carrier.name().into()),
             ("sessions", sessions.to_string()),
-            ("live", live.len().to_string()),
+            ("live", opened.to_string()),
             ("failed", failures.to_string()),
             ("streams_per_session", streams.to_string()),
             ("seconds", seconds.to_string()),
@@ -136,18 +144,23 @@ pub async fn run(args: &Args, meter: &Meter, factory: &Factory) -> Result<(), St
                     .map(|v| v.to_string())
                     .unwrap_or_else(|| "na".into())
             ),
+            (
+                "rss_after_close_bytes",
+                rss_after_close
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "na".into())
+            ),
             ("rss_per_session_bytes", per_session),
             ("rss_per_stream_bytes", per_stream),
             (
                 "open_relay_cpu_us_per_session",
                 open_cost
                     .relay_us
-                    .map(|us| format!("{:.1}", us as f64 / live.len().max(1) as f64))
+                    .map(|us| format!("{:.1}", us as f64 / opened.max(1) as f64))
                     .unwrap_or_else(|| "na".into())
             ),
             ("idle_relay_cpu_us_per_session_sec", idle_per_session_sec),
         ])
     );
-    drop(live);
     Ok(())
 }
