@@ -269,6 +269,23 @@ test("v2 client, v1 relay: the client downgrades and finishes a stream on v1", a
     const [, back] = await Promise.all([d.write(id, payload), d.read(id, payload.length)]);
     assert.ok(back.equals(payload), `${back.length} of ${payload.length} bytes came back intact`);
 
+    // The client half-closes, the origin answers with its own end, and the end
+    // of stream has to reach the host: translator#31 was a client that retired a
+    // half-closed stream without leaving the readiness event behind, so a host
+    // that reads only when `waf_poll` says so waited on -11 forever while the
+    // answer was already there. One announcement, one `waf_read` of 0, and the
+    // stream is then unknown — never a second 0, never a second announcement.
+    const announced = d.waitReadable(id);
+    d.fin(id);
+    await announced;
+    assert.equal(d.e.waf_read(d.h, id, d.buf, 64), 0, "the end of stream is read as 0");
+    assert.ok(d.e.waf_read(d.h, id, d.buf, 64) < 0, "the end of stream is reported once, not twice");
+    await assert.rejects(
+      () => d.waitReadable(id, 250),
+      /not readable within/,
+      "a stream whose end was taken is never announced again",
+    );
+
     // §2.3: nothing v2-only may be sent to a peer that selected 1.
     const sent = outboundFrames(d);
     assert.deepEqual(
