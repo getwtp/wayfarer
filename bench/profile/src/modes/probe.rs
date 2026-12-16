@@ -85,7 +85,7 @@ pub async fn run(args: &Args, meter: &Meter, factory: &Factory) -> Result<(), St
         .unwrap_or_else(|| "na".into());
 
     println!(
-        "{} {} {} {}",
+        "{} {} setup_{} transfer_{}",
         delta.line(&[
             ("mode", "probe".into()),
             ("carrier", factory.carrier.name().into()),
@@ -95,8 +95,8 @@ pub async fn run(args: &Args, meter: &Meter, factory: &Factory) -> Result<(), St
             ("relay_utilization", utilization),
         ]),
         total.line("us"),
-        format!("setup_{}", setup.line("us")),
-        format!("transfer_{}", transfer.line("us"))
+        setup.line("us"),
+        transfer.line("us")
     );
     Ok(())
 }

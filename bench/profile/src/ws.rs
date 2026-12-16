@@ -31,11 +31,10 @@ impl Ws {
         let (ws, _) = tokio_tungstenite::connect_async(request)
             .await
             .map_err(|err| format!("websocket connect: {err}"))?;
-        match ws.get_ref() {
-            tokio_tungstenite::MaybeTlsStream::Plain(socket) => socket
+        if let tokio_tungstenite::MaybeTlsStream::Plain(socket) = ws.get_ref() {
+            socket
                 .set_nodelay(true)
-                .map_err(|err| format!("nodelay: {err}"))?,
-            _ => {}
+                .map_err(|err| format!("nodelay: {err}"))?;
         }
         Ok(Self {
             ws,

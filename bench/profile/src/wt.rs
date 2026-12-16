@@ -101,8 +101,10 @@ impl Wt {
         // §3.5.1: a HELLO on a WebTransport carrier must offer the carriers this
         // half will attach on. The crate's default offer is WebSocket-only, so a
         // WebTransport client has to say it can use one.
-        let mut config = Config::default();
-        config.datagrams = true;
+        let config = Config {
+            datagrams: true,
+            ..Config::default()
+        };
         Ok(Self {
             connection,
             control,
