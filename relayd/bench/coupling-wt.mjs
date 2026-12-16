@@ -2,8 +2,9 @@
 // its neighbours when every WTP stream has its own QUIC stream.
 //
 //   (cd relayd && cargo build --release)
-//   node bench/coupling-wt.mjs                 # 64 streams, 5% loss, 3 trials
+//   node bench/coupling-wt.mjs                 # 32 streams, 5% loss, 3 trials
 //   node bench/coupling-wt.mjs --streams=8 --trials=1 --loss=0.01
+//   node bench/coupling-wt.mjs --delay=20      # propagation delay; see below
 //
 // The WebSocket side of the same question is `bench/coupling.mjs` in the tree
 // root, over the TCP emulator. This one uses the UDP loss proxy the A2 gate
@@ -11,6 +12,11 @@
 // nothing below the datagram to model. The comparison that decides draft 02's
 // `webtransport` carrier default is the *stall penalty within a carrier*:
 // no-stall and stalled runs on the same path, same streams, same payload.
+//
+// Delay is off by default: with `--delay=20` the 32-stream run stalls after
+// 48 KiB per stream and never completes (draft 02 §16.3), so a delayed number
+// would not be trustworthy yet. The no-delay path measures isolation, not
+// throughput on a real path.
 
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -30,7 +36,7 @@ const STREAMS = Number(args.streams ?? 32);
 const TRIALS = Number(args.trials ?? 3);
 const BYTES = Number(args.bytes ?? 256 * 1024);
 const LOSS = Number(args.loss ?? 0.05);
-const DELAY = Number(args.delay ?? 20);
+const DELAY = Number(args.delay ?? 0);
 const EXE = process.platform === "win32" ? ".exe" : "";
 
 const BIN = (name) => {
