@@ -165,22 +165,35 @@ gap was the harness in all three forms above.
 
 ### WebTransport: one QUIC stream per WTP stream
 
-A2's gate (`relayd/test/webtransport.mjs`) transfers 7 × 1 MiB beside a stalled
-stream through a proxy dropping 5% of datagrams both ways; the seven neighbours
-complete, the stalled stream moves none of its last MiB, and the run takes 8 ms
-on loopback. `relayd/bench/coupling-wt.mjs` runs the same shape at 32 streams ×
-256 KiB: 0.0% stall cost (32 ms in both configurations, 242 MiB/s), peak relay
-RSS 19.5 MiB against 23.9 MiB stalled, every moving stream byte-exact.
+A2's gate (`relayd/test/webtransport.mjs`) transfers 15 × 1 MiB beside a stalled
+stream through a proxy dropping 5% of datagrams both ways; the fifteen neighbours
+complete and the stalled stream moves none of its last MiB. That is 16 MiB of
+total in-flight data through the 8 MiB session window, so the gate crosses the
+window instead of sitting on it.
 
-Two limits found while building that bench, both open:
+`relayd/bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB. Its
+peak relay RSS was 19.5 MiB against 23.9 MiB with one stream stalled, and every
+moving stream was byte-exact. **Its timing figures are withdrawn**: the bench read
+them with `/ms=(\d+)/`, which matched `streams=32`, so "0.0% stall cost, 32 ms in
+both configurations, 242 MiB/s" was the stream count compared with itself. The
+parser is fixed and the row is empty until the bench is re-run.
 
-- **The carrier drains 8 MiB and stops.** 64 streams × 256 KiB moves exactly the
-  first 32 streams; the remaining 31 never send a byte. A2's 8 × 1 MiB is exactly
-  the 8 MiB session window, so the gate stops one byte short of the boundary and
-  cannot see it. The 32-stream measurement above is below that ceiling.
-- With 20 ms one-way delay added to the datagram proxy the run stalls after
-  48 KiB per stream (one relay per-stream writer queue) and completes no further;
-  the no-delay path is what the 32-stream number comes from. Not yet understood.
+One limit found while building that bench, now fixed:
+
+- **The carrier was closed as idle while it was writing.** The relay's connection
+  idle timeout counted inbound frames only, so a carrier draining a slow origin
+  into a peer with nothing left to say was reaped mid-transfer. Draft 01 §12
+  defines that timer as "no frames at all"; the relay now counts written frames
+  too (`wayfarer#83`). The "drains 8 MiB and stops" this section first carried was
+  not a measurement — see draft 02 §16.3.
+
+And one still open:
+
+- With 20 ms one-way delay added to the datagram proxy the run does not complete
+  at 5% loss. With the idle fix in place the relay is verifiably idle for 38 s —
+  no frames in either direction — while the client has its 8 MiB queued in QUIC
+  and has opened no per-stream stream yet. That is a path-throughput question
+  about this harness, not a relay accounting one.
 
 ## Priorities — `fairness.mjs`
 
