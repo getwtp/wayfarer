@@ -5,7 +5,7 @@ per stream (§6), `DATAGRAM` (`0x07`) carries exactly one datagram per frame wit
 no fragmentation, retransmission, ordering or window accounting (§5), and all of
 it is legal only on a carrier with an unreliable datagram channel — which in v2
 means the WebTransport connection (§3.5.1 value `4`, §5.3). This is what A3
-implemented in `relayd`, what the gate measured, and where the browser stops.
+implemented in `posthouse`, what the gate measured, and where the browser stops.
 
 ## What the relay does
 
@@ -53,7 +53,7 @@ oversize datagram is never split and never an error.
 
 ## The gate, and its numbers
 
-`node relayd/test/datagram.mjs` — 12 checks, `relayd-wt-client` speaking the wire,
+`node posthouse/test/datagram.mjs` — 12 checks, `posthouse-wt-client` speaking the wire,
 a Node UDP echo origin as the peer, and `test/loss.mjs` (now with reordering) as
 the path:
 
@@ -71,7 +71,7 @@ the path:
 | Idle | `udp-idle-ms = 200`, 900 ms of silence → `RESET`/`0x0203` |
 | Wrong frame kinds | `DATA` on an association and `DATAGRAM` on a TCP stream → `0x0001` each, session alive |
 
-`node relayd/test/webtransport.mjs` still passes 5/5, and its carrier assertion now
+`node posthouse/test/webtransport.mjs` still passes 5/5, and its carrier assertion now
 expects `[1, 3, 4]` for a v2 peer.
 
 ## Where the browser stops, with evidence

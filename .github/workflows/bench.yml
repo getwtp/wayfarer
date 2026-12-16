@@ -11,7 +11,7 @@ name: bench
 #   gh workflow run bench.yml
 #   gh run watch
 #
-# The device numbers in relayd/README.md are a different host and are labelled
+# The device numbers in posthouse/README.md are a different host and are labelled
 # as such. Never copy one host's number into the other host's table.
 
 on:
@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: relayd
+        working-directory: posthouse
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -53,7 +53,7 @@ jobs:
         if: always()
         with:
           name: throughput
-          path: relayd/throughput-*.txt
+          path: posthouse/throughput-*.txt
           retention-days: 30
 
   soak:
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: relayd
+        working-directory: posthouse
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -71,19 +71,19 @@ jobs:
       - run: npm ci --prefix ../relay
       - run: cargo build --release
       - name: The Rust relay
-        run: node test/soak.mjs --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-relayd.txt
+        run: node test/soak.mjs --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-posthouse.txt
       - name: The Node reference, in its own process
         run: node test/soak.mjs --relay=node --bytes=1073741824 --streams=100 --seconds=30 2>&1 | tee soak-node.txt
       - name: The Node reference's own soak, with its queue assertions
         working-directory: relay
         run: |
           npm run build:wasm
-          node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100 2>&1 | tee ../relayd/soak-node-own.txt
+          node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100 2>&1 | tee ../posthouse/soak-node-own.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: soak
-          path: relayd/soak-*.txt
+          path: posthouse/soak-*.txt
           retention-days: 30
 
   coupling:
@@ -102,13 +102,13 @@ jobs:
       - run: npm ci --prefix relay
       - run: npm ci --prefix bench
       - run: npm run build:wasm --prefix relay
-      - run: cargo build --release --manifest-path relayd/Cargo.toml
+      - run: cargo build --release --manifest-path posthouse/Cargo.toml
       - name: WebSocket carrier, Node reference
         run: TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-node.txt
       - name: WebSocket carrier, Rust relay
-        run: RELAY=relayd TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-relayd.txt
+        run: RELAY=posthouse TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-posthouse.txt
       - name: WebTransport carrier, Rust relay
-        run: node relayd/bench/coupling-wt.mjs --trials=3 2>&1 | tee coupling-wt.txt
+        run: node posthouse/bench/coupling-wt.mjs --trials=3 2>&1 | tee coupling-wt.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

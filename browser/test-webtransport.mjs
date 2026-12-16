@@ -1,7 +1,7 @@
 // A2's gate, in a browser: the WebTransport carrier carrying a page's traffic,
 // beside the WebSocket gate in `test.mjs`.
 //
-//   (cd relayd && cargo build --release)
+//   (cd posthouse && cargo build --release)
 //   node browser/test-webtransport.mjs
 //
 // What it proves, in the order the plan asks for it:
@@ -12,12 +12,12 @@
 //   2. eight WTP streams move their bytes byte-identically over one carrier, on
 //      one QUIC stream per stream plus the control stream;
 //   3. one stalled WTP stream leaves its neighbours unaffected under emulated
-//      loss, the same shape `relayd`'s own check uses;
+//      loss, the same shape `posthouse`'s own check uses;
 //   4. the v1 rejection path still holds: a v1 peer sees no WebTransport, and an
 //      attach the relay did not negotiate is refused on that carrier (§3.5.2,
 //      §8.2) without taking the session with it.
 //
-// The relay is the real one (`relayd`), started the way `relayd/test/webtransport.mjs`
+// The relay is the real one (`posthouse`), started the way `posthouse/test/webtransport.mjs`
 // starts it; the client is the browser's own carrier in `wt.js`.
 
 import { spawn } from "node:child_process";
@@ -26,7 +26,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { lossyLink } from "../relayd/test/loss.mjs";
+import { lossyLink } from "../posthouse/test/loss.mjs";
 import { launchBrowser, openPage, poll, sleep } from "./cdp.mjs";
 import { startServer } from "./serve.mjs";
 
@@ -38,11 +38,11 @@ for (const name of ["wtp.wasm"]) {
     process.exit(2);
   }
 }
-const RELAYD = ["release", "debug"]
-  .map((profile) => path.join(HERE, "..", "relayd", "target", profile, `relayd${EXE}`))
+const POSTHOUSE = ["release", "debug"]
+  .map((profile) => path.join(HERE, "..", "posthouse", "target", profile, `posthouse${EXE}`))
   .find((candidate) => fs.existsSync(candidate));
-if (!RELAYD) {
-  console.error("build the relay first: (cd relayd && cargo build --release)");
+if (!POSTHOUSE) {
+  console.error("build the relay first: (cd posthouse && cargo build --release)");
   process.exit(2);
 }
 
@@ -100,7 +100,7 @@ const origin = http.createServer((req, res) => {
 await new Promise((r) => origin.listen(0, "127.0.0.1", r));
 const originPort = origin.address().port;
 
-/** A TCP echo server, the same origin shape `relayd`'s own check uses. */
+/** A TCP echo server, the same origin shape `posthouse`'s own check uses. */
 const echo = net.createServer((socket) => {
   socket.on("error", () => {});
   socket.on("data", (chunk) => {
@@ -114,12 +114,12 @@ const echoPort = echo.address().port;
 // --- the relay: both carriers, one process --------------------------------
 
 function rustRelay(args = []) {
-  const child = spawn(RELAYD, ["--port=0", "--wt-port=0", ...args], {
+  const child = spawn(POSTHOUSE, ["--port=0", "--wt-port=0", ...args], {
     stdio: ["ignore", "pipe", "inherit"],
   });
   return new Promise((resolve, reject) => {
     let buffered = "";
-    const timer = setTimeout(() => reject(new Error("relayd did not start")), 20_000);
+    const timer = setTimeout(() => reject(new Error("posthouse did not start")), 20_000);
     const done = () => {
       const ws = buffered.match(/listening on 127\.0\.0\.1:(\d+)/);
       const wt = buffered.match(/webtransport on 127\.0\.0\.1:(\d+) cert-sha256=([0-9a-f:]+)/);
@@ -132,7 +132,7 @@ function rustRelay(args = []) {
       buffered += chunk.toString();
       done();
     });
-    child.on("exit", (code) => reject(new Error(`relayd exited ${code}`)));
+    child.on("exit", (code) => reject(new Error(`posthouse exited ${code}`)));
   });
 }
 
@@ -169,7 +169,7 @@ const SNAPSHOT = `(() => {
 
 const browser = await launchBrowser();
 console.log(`browser: ${browser.exe}`);
-console.log(`relayd:  ws :${relay.port}, webtransport :${relay.wtPort}`);
+console.log(`posthouse:  ws :${relay.port}, webtransport :${relay.wtPort}`);
 
 try {
   // ---- 1. the page's own traffic, carried over QUIC -----------------------

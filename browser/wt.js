@@ -38,7 +38,7 @@ function same(a, b) {
 export class WebTransportCarrier {
   /**
    * `hash` pins the relay's self-signed certificate (a SHA-256 digest, as
-   * `relayd` prints it); without it the browser verifies the certificate chain
+   * `posthouse` prints it); without it the browser verifies the certificate chain
    * the ordinary way.
    */
   constructor({ url, hash, onBytes, onClose, onError }) {

@@ -90,20 +90,20 @@ and `docs/v2-plan.md` A6 asks the same question of both relays before draft 02
 fixes carrier binding. The method is the same emulated TCP path as above and the
 same client: 64 streams of 256 KiB, 1% loss, 40 ms RTT, one stream reading 8 KiB
 and then stopping for good, every response checked byte for byte. `RELAY=node`
-runs the Node reference in-process; `RELAY=relayd` runs the `cargo build
+runs the Node reference in-process; `RELAY=posthouse` runs the `cargo build
 --release` binary on the same link and samples its process RSS.
 
 ```sh
-(cd relayd && cargo build --release)
+(cd posthouse && cargo build --release)
 TRIALS=5 node bench/coupling.mjs                # Node reference
-RELAY=relayd TRIALS=5 node bench/coupling.mjs   # Rust relay
-node relayd/bench/coupling-wt.mjs               # WebTransport, 32 streams, 5% loss
+RELAY=posthouse TRIALS=5 node bench/coupling.mjs   # Rust relay
+node posthouse/bench/coupling-wt.mjs   # WebTransport, 32 streams, 5% loss
 ```
 
 CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node 22.23.5), 2026-12-16, the range
 of 3 trials; every run byte-identical:
 
-| 64 × 256 KiB, 1% loss, 40 ms RTT | Node reference | Rust relay (`relayd`) |
+| 64 × 256 KiB, 1% loss, 40 ms RTT | Node reference | Rust relay (`posthouse`) |
 |---|---|---|
 | one carrier, no stalled stream | 24.02–27.07 s | 24.95–25.33 s |
 | one carrier, one stalled stream | 22.65–26.40 s | 22.94–24.53 s |
@@ -134,7 +134,7 @@ pinned, per stream, with the client free to attach a second carrier.
 
 **Device run (DESKTOP-OKF8SI2, Windows 11, Node 24, Ryzen 5 5500GT; 2 trials
 each).** The device reproduces the CI result within its own link penalty:
-`relayd` 34.57 s base [34.12..34.57], 31.76 s stalled [28.10..31.76] (−8.1%),
+`posthouse` 34.57 s base [34.12..34.57], 31.76 s stalled [28.10..31.76] (−8.1%),
 17.25 s on two carriers (1.84×), 34.80 s with the stalled stream alone on one,
 peak relay RSS 23.5–27.1 MiB, every run byte-identical. The Node reference in the
 same session: 36.14 s base [30.92..36.64], 33.79 s in the earlier device run.
@@ -157,13 +157,13 @@ coupling bench itself:
   violation would leave a WER record. The harness now names the configuration,
   trial and exit code of any relay that dies without being asked, and fails the
   run, so this can never again be reported as an opaque exit.
-- **The 100-stream soak timeout.** `relayd/test/soak.mjs` sampled the same way,
+- **The 100-stream soak timeout.** `posthouse/test/soak.mjs` sampled the same way,
   synchronously, so its own client was blocked through a 2 s frame deadline; the
   relay was healthy throughout. On Windows the sampler is now opt-in (`--rss`),
   and the default soak completes: 1024 MiB byte-identical in 4.7 s, 100 streams
   in 2.9 s, 30 s of churn alive, peak relay RSS 16.1 MiB measured with `--rss`.
 
-One difference against the Node reference came out of the same reading: relayd's
+One difference against the Node reference came out of the same reading: posthouse's
 accepted WebSocket socket never set `TCP_NODELAY`, while `ws` sets it on every
 socket it accepts. It is worth no measurable time on this workload (34.57 s with,
 34.83 s without) and the relay now sets it for parity, not as a fix. The Windows
@@ -171,13 +171,13 @@ gap was the harness in all three forms above.
 
 ### WebTransport: one QUIC stream per WTP stream
 
-A2's gate (`relayd/test/webtransport.mjs`) transfers 15 × 1 MiB beside a stalled
+A2's gate (`posthouse/test/webtransport.mjs`) transfers 15 × 1 MiB beside a stalled
 stream through a proxy dropping 5% of datagrams both ways; the fifteen neighbours
 complete and the stalled stream moves none of its last MiB. That is 16 MiB of
 total in-flight data through the 8 MiB session window, so the gate crosses the
 window instead of sitting on it.
 
-`relayd/bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB, 5%
+`posthouse/bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB, 5%
 datagram loss and no added propagation delay. The CI bench host on 2026-12-16,
 median of 3 trials, every moving stream checked byte for byte:
 
@@ -252,7 +252,7 @@ path — a clean 2 ms link puts the same request at 32 ms — so what the relay
 removed is the part the relay was holding.
 
 The weight ratio itself is measured off the wire in `relay/test/priority.test.mjs`
-and `relayd/src/sched.rs`: with one carrier window of credit to spend, a stream
+and `posthouse/src/sched.rs`: with one carrier window of credit to spend, a stream
 weighted 8 gets more than three times the bytes of one weighted 1, and no child's
 bytes precede a live parent's.
 
@@ -290,11 +290,11 @@ that sees the relay, and its per-CPU column is the one the plan's gate is about.
 
 ### Soak, 1 GiB and 100 streams
 
-`relayd/test/soak.mjs` spawns each relay as its own process and samples that
+`posthouse/test/soak.mjs` spawns each relay as its own process and samples that
 process's RSS, so the two memory figures are like for like. Every transfer is
 hashed and compared byte for byte.
 
-| | Node reference | Rust relay (`relayd`) |
+| | Node reference | Rust relay (`posthouse`) |
 |---|---|---|
 | 1 GiB byte-identical | 3.24 s (316.2 MiB/s) | 4.63 s (221.2 MiB/s) |
 | 100 × 256 KiB, concurrent | 0.36 s | 0.24 s |

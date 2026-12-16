@@ -9,7 +9,7 @@ All notable changes to Wayfarer are documented here. The format follows
 ### Added
 
 - **The WebTransport test client drives resumption and priorities, closing
-  A6's last three interop gaps.** `relayd-wt-client` offers `session-resume`
+  A6's last three interop gaps.** `posthouse-wt-client` offers `session-resume`
   and `stream-resume`, captures the rotating token its `HELLO` is issued,
   reattaches a second QUIC carrier with it, sends `RESUME`, applies `RESUMED`
   and retransmits only above the relay's reported offset; `--priority` opens a
@@ -40,14 +40,14 @@ All notable changes to Wayfarer are documented here. The format follows
   address they were issued to. `sessionResume`, `streamResume` and the two
   retention budgets are `createRelay` options and default on.
   `relay/test/resume.test.mjs` pins the happy path and every fail-closed case.
-  New: `docs/interop-matrix.md` and `relayd/test/matrix.mjs`, the latter run by
+  New: `docs/interop-matrix.md` and `posthouse/test/matrix.mjs`, the latter run by
   the `interop` CI job — carrier × peer version × feature, each cell a real
   transfer or refusal against both relays, with the three WebTransport cells the
   in-tree QUIC client cannot drive yet recorded as gaps and their owner named.
 
 - **Stream resumption (v2-plan A5, the stream half).** A carrier that dies
   mid-transfer no longer takes its streams with it. On a session where both sides
-  advertise `stream-resume`, `relayd` keeps a per-stream received and sent offset,
+  advertise `stream-resume`, `posthouse` keeps a per-stream received and sent offset,
   a replay buffer of the bytes the client has not confirmed, and the stream's
   `FIN`/`RESET` state; the stream's task outlives the carrier through a movable
   route and waits for a `RESUME` instead of ending. The handshake is §7's, to the
@@ -60,14 +60,14 @@ All notable changes to Wayfarer are documented here. The format follows
   the move waits for it to answer, so two carriers never write one stream. An
   offset the client cannot have is `PROTOCOL_VIOLATION` on that stream; one whose
   bytes the relay has already released is `INTERNAL`; a second `RESUME` or a
-  `CONNECT` before `RESUMED` is a fault. The gate: `relayd/tests/stream_resume.rs`
+  `CONNECT` before `RESUMED` is a fault. The gate: `posthouse/tests/stream_resume.rs`
   drops a carrier mid-transfer and compares the finished megabyte byte for byte
   (304 KiB received, 208 KiB replayed, no gap and no duplicate), and pins the
   replay, expiry and fencing failures. Memory: a session holds at most
   `retained_bytes` (8 MiB by default) for streams it may still resume, whatever
   was in flight — measured at exactly 8 MiB with 8 MiB in flight and trimmed to a
   configured 2 MiB in the budget test. `stream-resume` is advertised only with
-  `session-resume` and only when `--stream-resume` is not `off`; new in `relayd`:
+  `session-resume` and only when `--stream-resume` is not `off`; new in `posthouse`:
   `src/replay.rs`, `src/route.rs`, `src/carrier/resume.rs`.
 
 - **Session resumption (v2-plan A5, the session half).** A session now outlives
@@ -85,7 +85,7 @@ All notable changes to Wayfarer are documented here. The format follows
   is told to forget has nothing to forget. `session-resume` is advertised only
   when this is on — `--session-resume=off`, `--retained-streams=N`,
   `--retained-bytes=N` — and with it off no token is issued and a session ends
-  with its last carrier. New in `relayd`: `src/retain.rs` and the session's
+  with its last carrier. New in `posthouse`: `src/retain.rs` and the session's
   retained-table accessors.
 
 - **The browser's WebTransport carrier (v2-plan A2, the browser half).** The
@@ -101,7 +101,7 @@ All notable changes to Wayfarer are documented here. The format follows
   read), `cdp.mjs` (the DevTools plumbing both browser gates share),
   `probe.html`/`probe.js` (the page the gate drives), and
   `test-webtransport.mjs`. A headless page now proves, against
-  `relayd --wt-port`: the worker loading a page with its WebSocket address dead
+  `posthouse --wt-port`: the worker loading a page with its WebSocket address dead
   (5 requests, 252 ms), 8 streams × 256 KiB byte-identical over 9 QUIC streams,
   and 7 streams finishing beside one that is never read through a 5% loss proxy.
   The pinned `wtp.wasm` (v1.5.1) cannot say which transport it is on — its client
@@ -114,9 +114,16 @@ All notable changes to Wayfarer are documented here. The format follows
   associations, resumption and the wire itself are untouched; the capability is
   claimed only when the relay serves the endpoint.
 
+### Changed
+
+- **The Rust relay was renamed from `relayd` to `posthouse` before its first
+  release.** Its directory is `posthouse/`, the crate and library `posthouse`,
+  and the three binaries `posthouse`, `posthouse-client` and
+  `posthouse-wt-client`. The wire, the policy and every test are unchanged.
+
 ### Fixed
 
-- **A WTP `FIN` could overtake the bytes its stream still owed.** `relayd`'s
+- **A WTP `FIN` could overtake the bytes its stream still owed.** `posthouse`'s
   per-stream WebTransport writer drained its control queue first, so a `FIN` the
   scheduler queued after the last `DATA` frames was written before them and the
   client saw data after the end of its stream — a `PROTOCOL_VIOLATION` for the
@@ -136,13 +143,13 @@ All notable changes to Wayfarer are documented here. The format follows
   64 bulk streams on a 1% loss carrier went from up to 27.6 s to first byte to 5.1 s, with the
   relay's held bytes down from 7.81 MiB to 1.00 MiB and no bulk regression (33.1 s against
   35.1 s). Both relays advertise `priority = 1`, which draft 02 §3.5 says they may only do if
-  they schedule; the Node reference keeps the simple rotation and `relayd` carries the same
+  they schedule; the Node reference keeps the simple rotation and `posthouse` carries the same
   controller with a queue gate the origin-reading task parks on. The crate gains `parent` on
   `ConnectOpts` and `waf_open_ex`, an additive ABI export, so a host can ask for both. Measured
   in `bench/README.md`; the wire, the vectors and every capability value are unchanged, and
   nothing of WebTransport, UDP, datagrams or resumption is implemented.
 
-- **`relayd/`, the production relay: a Rust server over the `wtp` wire codec, WebSocket carrier
+- **`posthouse/`, the production relay: a Rust server over the `wtp` wire codec, WebSocket carrier
   only.** It speaks draft 01 and draft 02 — `min(peer, ours)` version selection, both caps
   encodings keyed on the version a `HELLO` settles, `required` capabilities that fail closed,
   the single-use rotating session token chain, and frames pinned to the carrier that carried
@@ -156,7 +163,7 @@ All notable changes to Wayfarer are documented here. The format follows
   Rust `wtp` client ↔ Node relay), the soak moves 1 GiB byte-identically and 100 concurrent
   streams, and the crate README states the dependency fallbacks, the queue caps as numbers, and
   the measured throughput per core (1.71× the Node relay with the Rust client on this machine).
-  CI gains one `relayd` job; the Node relay is unchanged and stays the reference for every frame.
+  CI gains one `posthouse` job; the Node relay is unchanged and stays the reference for every frame.
 
 - **Draft 02 §12's interop matrix, run against the shipped client and the shipped relay.**
   `relay/test/interop.test.mjs` drives the `wtp` core from `browser/wtp.wasm` — the same

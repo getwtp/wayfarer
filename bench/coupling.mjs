@@ -59,21 +59,21 @@ const relay = createRelay({
 });
 let relayServer = null;
 let relayPort = 0;
-let relayd = null;
+let posthouse = null;
 // The configuration in flight, so a relay that dies mid-run is named with the
 // workload it died under; and every such death, so the run cannot pass.
 let running = null;
 const deaths = [];
 
-/// The Rust relay, in its own process, when `RELAY=relayd`. It takes no
+/// The Rust relay, in its own process, when `RELAY=posthouse`. It takes no
 /// per-run knobs for the windows: its defaults are the ones published, and the
 /// point of the comparison is that the same client and the same emulated path
 /// run against both relays.
-async function startRelayd() {
-  const exe = [path.join(HERE, "..", "relayd", "target", "release", `relayd${process.platform === "win32" ? ".exe" : ""}`),
-    path.join(HERE, "..", "relayd", "target", "debug", `relayd${process.platform === "win32" ? ".exe" : ""}`)]
+async function startPosthouse() {
+  const exe = [path.join(HERE, "..", "posthouse", "target", "release", `posthouse${process.platform === "win32" ? ".exe" : ""}`),
+    path.join(HERE, "..", "posthouse", "target", "debug", `posthouse${process.platform === "win32" ? ".exe" : ""}`)]
     .find((p) => fs.existsSync(p));
-  if (!exe) throw new Error("build first: (cd relayd && cargo build --release)");
+  if (!exe) throw new Error("build first: (cd posthouse && cargo build --release)");
   const child = spawn(exe, ["--port=0", "--allow-private", "--ports=any", `--max-streams=${STREAMS}`], {
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -86,15 +86,15 @@ async function startRelayd() {
     if (!running) return;
     const where = `"${running.name}" trial ${running.trial}`;
     console.error(
-      `relayd died during ${where}: code=${code} signal=${signal} — the harness did not ask it to exit`,
+      `posthouse died during ${where}: code=${code} signal=${signal} — the harness did not ask it to exit`,
     );
     deaths.push(`${where}: code=${code} signal=${signal}`);
   });
 
-  child.on("error", (error) => console.error(`relayd spawn error: ${error}`));
+  child.on("error", (error) => console.error(`posthouse spawn error: ${error}`));
   return new Promise((resolve, reject) => {
     let buffered = "";
-    const timer = setTimeout(() => reject(new Error("relayd did not start")), 10_000);
+    const timer = setTimeout(() => reject(new Error("posthouse did not start")), 10_000);
     child.stdout.on("data", (chunk) => {
       buffered += chunk.toString();
       const match = buffered.match(/listening on 127\.0\.0\.1:(\d+)/);
@@ -131,13 +131,13 @@ function rssMb(pid, done) {
   }
 }
 
-if (RELAY === "relayd") {
-  if (process.env.RELAYD_PORT) {
-    relayd = { child: { pid: Number(process.env.RELAYD_PID ?? 0), kill() {} }, port: Number(process.env.RELAYD_PORT) };
+if (RELAY === "posthouse") {
+  if (process.env.POSTHOUSE_PORT) {
+    posthouse = { child: { pid: Number(process.env.POSTHOUSE_PID ?? 0), kill() {} }, port: Number(process.env.POSTHOUSE_PORT) };
   } else {
-    relayd = await startRelayd();
+    posthouse = await startPosthouse();
   }
-  relayPort = relayd.port;
+  relayPort = posthouse.port;
 } else {
   relayServer = http.createServer((req, res) => {
     res.writeHead(200);
@@ -176,14 +176,14 @@ class Meter {
     this.sampling = false;
     this.timer = setInterval(
       () => this.sample(),
-      relayd ? (process.platform === "win32" ? 1000 : 50) : 20,
+      posthouse ? (process.platform === "win32" ? 1000 : 50) : 20,
     );
   }
   sample() {
-    if (relayd) {
+    if (posthouse) {
       if (this.sampling) return;
       this.sampling = true;
-      rssMb(relayd.child.pid, (value) => {
+      rssMb(posthouse.child.pid, (value) => {
         this.sampling = false;
         if (value !== null && value > this.processRss) this.processRss = value;
       });
@@ -304,7 +304,7 @@ for (const cfg of CONFIGS) {
   };
   rows.push(row);
   const mem = row.memory;
-  const memory = relayd
+  const memory = posthouse
     ? `  peak relay rss ${median(mem.map((m) => m.peakRelayRssMiB)).toFixed(1)} MiB`
     : `  peak rss ${median(mem.map((m) => m.peakRssMiB)).toFixed(0)} MiB, ` +
       `peak relay-held bytes ${median(mem.map((m) => m.peakPendingMiB)).toFixed(2)} MiB, ` +
@@ -334,10 +334,10 @@ if (rows.length === 4) {
 running = null;
 origin.close();
 relayServer?.close();
-relayd?.child.kill();
+posthouse?.child.kill();
 if (deaths.length) {
   console.error(
-    `\nrelayd died under its own steam in ${deaths.length} run(s), so no number here is a measurement:\n` +
+    `\nposthouse died under its own steam in ${deaths.length} run(s), so no number here is a measurement:\n` +
       deaths.map((death) => `  ${death}`).join("\n"),
   );
 }

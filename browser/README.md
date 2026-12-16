@@ -21,7 +21,7 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `index.html` | The harness: registers the worker and points an iframe at `/sw/<target>`. |
 | `serve.mjs` | Static server for the harness, the worker and the three pinned wasm modules — `wtp.wasm`, `wtls.wasm`, `rewriter.wasm` — on `http://127.0.0.1` (loopback is a secure context, so service workers are allowed without TLS). |
 | `test.mjs` | Headless Chrome (or Edge) over CDP, no dependencies: the service worker over the WebSocket carrier. |
-| `test-webtransport.mjs` | The same, over QUIC: the worker and the carrier against `relayd --wt-port`, plus a stalled stream under loss and the v1 refusals. |
+| `test-webtransport.mjs` | The same, over QUIC: the worker and the carrier against `posthouse --wt-port`, plus a stalled stream under loss and the v1 refusals. |
 | `probe.html`, `probe.js` | The page `test-webtransport.mjs` drives: many streams at once, one of them never read, and raw `HELLO`s for the refusal checks. Not part of the proxy. |
 | `cdp.mjs` | Launch, open a page, evaluate, poll — shared by both browser gates. |
 | `wt.test.mjs` | `node --test`: the frame header and the capability the carrier adds to the core's offer. |
@@ -85,11 +85,11 @@ node --test browser/wt.test.mjs     # the carrier's own two pieces of wire
 And over QUIC, which needs the Rust relay:
 
 ```sh
-(cd relayd && cargo build --release)
+(cd posthouse && cargo build --release)
 node browser/test-webtransport.mjs
 ```
 
-`relayd` is started on port 0 with `--wt-port=0` and prints the certificate
+`posthouse` is started on port 0 with `--wt-port=0` and prints the certificate
 digest to pin; the harness page asks for the carrier with
 `?relay=…&carrier=webtransport&wt=https://127.0.0.1:<port>&wt-hash=<digest>`.
 The first check gives the worker a **dead** WebSocket address, so a page that

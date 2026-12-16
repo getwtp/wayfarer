@@ -39,7 +39,7 @@ export function createRelay({
   maxCarriersPerSession = 4,
   sessionGraceMs = 30_000,
   // §3.5.2 and §8.4: whether a session outlives its carriers at all, and
-  // whether a stream survives one. Both default on, matching relayd; turning
+  // whether a stream survives one. Both default on, matching posthouse; turning
   // either off removes the capability as well as the behaviour, so a peer never
   // reads a promise the relay does not keep.
   sessionResume = true,
@@ -72,7 +72,7 @@ export function createRelay({
     retainedStreams,
     retainedBytes,
     // §8.4: a cap above what the windows could ever retain cannot bind, and one
-    // below it is the relay choosing to forget sooner. Same rule as relayd.
+    // below it is the relay choosing to forget sooner. Same rule as posthouse.
     retainedByteCap: Math.min(
       retainedBytes,
       Math.max(1, maxStreams) * Math.max(0, initStreamWindow),
