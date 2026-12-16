@@ -641,10 +641,24 @@ to argue about, so a point figure here would be false precision.
   inside the trial range), every moving stream byte-exact. A shared QUIC stream
   would put every neighbour behind one stalled stream's data in the transport,
   which is the head-of-line blocking §3.5.1 exists to remove.
-- **What it costs in relay memory.** Peak relay RSS was 32.2 MiB with no stalled
-  stream and 61.8 MiB with one, so at this concurrency a stream the client stops
-  reading costs the relay about 30 MiB. That is the figure to watch if
-  `max_streams` or the per-stream queues grow; it is not a wire rule.
+- **What it costs in relay memory.** On one device (DESKTOP-OKF8SI2, Windows 11,
+  Node 24), 32 streams × 256 KiB through 5% datagram loss peaks at 24.7–25.7 MiB
+  of relay working set for 0, 1, 2, 4, 8 and 16 stalled streams, 3 trials per row,
+  the relay a fresh process per trial and its idle baseline 8–9.5 MiB, every
+  moving stream byte-exact. **A stalled stream costs no measurable relay memory
+  at this concurrency.** The "about 30 MiB per stalled stream" this section first
+  carried (32.2 MiB against 61.8 MiB) was the bench: it started one relay before
+  every row and read that process's lifetime peak, so each row inherited the
+  high-water mark of the rows before it (`wayfarer#87`). Windows working-set
+  numbers, comparable only with each other. The figure to watch if `max_streams`
+  or the per-stream queues grow is this peak, not a per-stall cost.
+- **One memory question this opened that is not about stalls.** Reusing one relay
+  for back-to-back 32-stream runs ratchets its working set ~9.5 MiB per run — the
+  same with 0 or 1 stalled streams, still climbing at 15 runs (151.7 MiB) and
+  released to 11.5 MiB within ~20 s of idling. That is relay lifetime memory, and
+  it is unmeasured: whether it is state held past carrier close or the host heap
+  holding freed pages takes an allocator counter and a churn soak, not this bench
+  (`wayfarer#92`).
 - **What it costs.** One QUIC stream per WTP stream, bounded by `max_streams`
   (§11), plus one writer task per stream. Both are already inside the bounded
   memory table.

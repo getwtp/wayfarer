@@ -13,6 +13,16 @@
 // an emulated lossy path, one of them stalled on purpose, and the other 63
 // timed. Every response is checked byte for byte, so a run that finishes fast
 // by dropping bytes fails instead of winning.
+//
+// Relay memory is measured one relay at a time: `RELAY=posthouse` starts a
+// `posthouse` per trial and reads that one process's `PeakWorkingSet64` (or
+// `/proc`'s `VmHWM`), because a process's peak is a *lifetime* peak — a relay
+// that outlives its rows reports the sum of them, and a row measured later then
+// looks worse than a row measured earlier for no reason but order
+// (getwtp/wayfarer#87). The idle baseline is printed beside the peak, so the
+// number reads as "so much of the run, so much of it the relay being loaded".
+// `POSTHOUSE_PORT`/`POSTHOUSE_PID` still point the bench at a relay the caller
+// owns; that process's peak then spans whatever the caller ran on it.
 
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -61,7 +71,9 @@ const relay = createRelay({
 });
 let relayServer = null;
 let relayPort = 0;
-let posthouse = null;
+/// A relay the caller owns, through `POSTHOUSE_PORT`/`POSTHOUSE_PID`. Otherwise
+/// every run starts and stops its own `posthouse`.
+let externalRelay = null;
 // The configuration in flight, so a relay that dies mid-run is named with the
 // workload it died under; and every such death, so the run cannot pass.
 let running = null;
@@ -76,13 +88,16 @@ async function startPosthouse() {
   const child = spawn(exe, ["--port=0", "--allow-private", "--ports=any", `--max-streams=${STREAMS}`], {
     stdio: ["ignore", "pipe", "inherit"],
   });
+  // This harness kills its own relay at the end of every run; only an exit the
+  // harness did not ask for is a death.
+  let askedToExit = false;
   child.on("exit", (code, signal) => {
-    // The relay is killed by this harness once every configuration has run. Any
-    // other exit is the relay dying on its own, and that must be named here
+    // The relay is killed by this harness at the end of its own run. Any other
+    // exit is the relay dying on its own, and that must be named here
     // rather than surfacing later as a client-side "closed while reading". On
     // Windows such a death reads as `0xFFFFFFFF` (the OS's `TerminateProcess(-1)`),
     // which looks like a relay crash when nothing says who did the killing.
-    if (!running) return;
+    if (!running || askedToExit) return;
     const where = `"${running.name}" trial ${running.trial}`;
     console.error(
       `posthouse died during ${where}: code=${code} signal=${signal} — the harness did not ask it to exit`,
@@ -99,23 +114,41 @@ async function startPosthouse() {
       const match = buffered.match(/listening on 127\.0\.0\.1:(\d+)/);
       if (match) {
         clearTimeout(timer);
-        resolve({ child, port: Number(match[1]) });
+        resolve({
+          child,
+          port: Number(match[1]),
+          async stop() {
+            askedToExit = true;
+            await new Promise((done) => {
+              const fallback = setTimeout(done, 3000);
+              child.once("exit", () => {
+                clearTimeout(fallback);
+                done();
+              });
+              child.kill();
+            });
+          },
+        });
       }
     });
   });
 }
 
-/// One relay's resident bytes, handed to `done` when they are known, or `null`.
+/// One relay process's resident bytes, handed to `done` when they are known, or
+/// `null`: `"now"` is what it is holding, `"peak"` is its own lifetime peak, which
+/// no sampling interval can miss.
 ///
 /// On Windows asking the OS about another process is a PowerShell spawn. It must
 /// not be synchronous: this process is also the client and the emulated link, so
-/// a blocking spawn inside the sampler is charged to the relay's time. Sampling
-/// every 500 ms that way turned a 36 s run into 84 s (`bench/README.md`).
-function rssMb(pid, done) {
+/// a blocking spawn is charged to the relay's time. Sampling every 500 ms that
+/// way turned a 36 s run into 84 s (`bench/README.md`).
+function processMiB(pid, which, done) {
+  if (!pid) return done(null);
   if (process.platform === "win32") {
+    const field = which === "peak" ? "PeakWorkingSet64" : "WorkingSet64";
     execFile(
       "powershell",
-      ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).WorkingSet64`],
+      ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).${field}`],
       { encoding: "utf8" },
       (error, out) => done(error ? null : Number(String(out).trim()) / (1 << 20)),
     );
@@ -123,20 +156,24 @@ function rssMb(pid, done) {
   }
   try {
     const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
-    const match = status.match(/VmRSS:\s+(\d+) kB/);
+    const match = status.match(which === "peak" ? /VmHWM:\s+(\d+) kB/ : /VmRSS:\s+(\d+) kB/);
     done(match ? Number(match[1]) / 1024 : null);
   } catch {
     done(null);
   }
 }
 
+const measure = (pid, which) =>
+  new Promise((resolve) => processMiB(pid, which, resolve));
+
 if (RELAY === "posthouse") {
   if (process.env.POSTHOUSE_PORT) {
-    posthouse = { child: { pid: Number(process.env.POSTHOUSE_PID ?? 0), kill() {} }, port: Number(process.env.POSTHOUSE_PORT) };
-  } else {
-    posthouse = await startPosthouse();
+    externalRelay = {
+      port: Number(process.env.POSTHOUSE_PORT),
+      pid: Number(process.env.POSTHOUSE_PID ?? 0),
+    };
+    relayPort = externalRelay.port;
   }
-  relayPort = posthouse.port;
 } else {
   relayServer = http.createServer((req, res) => {
     res.writeHead(200);
@@ -166,28 +203,18 @@ const quantile = (xs, q) => {
 /// Peak process memory and peak relay-side queueing, sampled while a run is in
 /// flight. `pendingBytes` is what the relay holds for streams whose consumer is
 /// behind; it is the number the bounded-queue requirement is about.
+///
+/// This only covers the Node reference, which runs in this process. A
+/// `posthouse` relay is a process of its own and is read by `processMiB` around
+/// the run instead, so its peak is the relay's and not this process's.
 class Meter {
   constructor() {
     this.rss = 0;
     this.pending = 0;
     this.buffered = 0;
-    this.processRss = 0;
-    this.sampling = false;
-    this.timer = setInterval(
-      () => this.sample(),
-      posthouse ? (process.platform === "win32" ? 1000 : 50) : 20,
-    );
+    this.timer = setInterval(() => this.sample(), 20);
   }
   sample() {
-    if (posthouse) {
-      if (this.sampling) return;
-      this.sampling = true;
-      rssMb(posthouse.child.pid, (value) => {
-        this.sampling = false;
-        if (value !== null && value > this.processRss) this.processRss = value;
-      });
-      return;
-    }
     this.rss = Math.max(this.rss, process.memoryUsage().rss);
     const s = relay.stats();
     this.pending = Math.max(this.pending, s.pendingBytes);
@@ -200,7 +227,6 @@ class Meter {
     this.sample();
     return {
       peakRssMiB: this.rss / (1 << 20),
-      peakRelayRssMiB: this.processRss,
       peakPendingMiB: this.pending / (1 << 20),
       peakBufferedMiB: this.buffered / (1 << 20),
     };
@@ -212,10 +238,29 @@ class Meter {
 /// reading a few kilobytes and then stopping for good. `isolate` puts the
 /// stalled stream alone on its own carrier: that is the floor a v2 per-stream
 /// carrier binding could reach, not something v1 can do.
+///
+/// A `posthouse` relay lives for exactly this run. Its working set is read twice
+/// — once loaded and idle, before any stream, and once for its lifetime peak
+/// after the last one — because a peak read off a process that outlives its row
+/// is the sum of every row, and rows then rank by order rather than by stall
+/// (getwtp/wayfarer#87).
 async function run({ carriers = 1, stall = true, isolate = false }) {
+  const relay = RELAY === "posthouse" && !externalRelay ? await startPosthouse() : null;
+  const port = relay ? relay.port : relayPort;
+  const pid = relay ? relay.child.pid : externalRelay?.pid;
+  try {
+    return await measureRun({ carriers, stall, isolate, port, pid });
+  } finally {
+    await relay?.stop();
+  }
+}
+
+async function measureRun({ carriers, stall, isolate, port, pid }) {
+  // Before anything attaches: the relay loaded and idle.
+  const idleMiB = await measure(pid, "now");
   const links = [];
   for (let i = 0; i < carriers; i++) {
-    links.push(await createLossyLink({ targetPort: relayPort, delayMs: DELAY, loss: LOSS }));
+    links.push(await createLossyLink({ targetPort: port, delayMs: DELAY, loss: LOSS }));
   }
   const drivers = [];
   for (const link of links) {
@@ -254,13 +299,22 @@ async function run({ carriers = 1, stall = true, isolate = false }) {
   const bodies = await Promise.all(work);
   const totalMs = performance.now() - t0;
   const memory = meter.stop();
+  // Before the relay is stopped: its own lifetime peak, so no interval can miss
+  // a spike, plus the idle baseline the run started from.
+  const peakRelayRssMiB = await measure(pid, "peak");
   for (const driver of drivers) driver.close();
   for (const link of links) link.close();
 
   const moving = bodies.filter(Boolean);
   const separator = Buffer.from([13, 10, 13, 10]);
   const ok = moving.every((b) => b.subarray(b.indexOf(separator) + 4).equals(payload));
-  return { totalMs, done, memory, ok, stalled: stalledIndex >= 0 };
+  return {
+    totalMs,
+    done,
+    memory: { ...memory, idleMiB, peakRelayRssMiB },
+    ok,
+    stalled: stalledIndex >= 0,
+  };
 }
 
 const CONFIGS = [
@@ -303,9 +357,11 @@ for (const cfg of CONFIGS) {
   };
   rows.push(row);
   const mem = row.memory;
-  const memory = posthouse
-    ? `  peak relay rss ${median(mem.map((m) => m.peakRelayRssMiB)).toFixed(1)} MiB`
-    : `  peak rss ${median(mem.map((m) => m.peakRssMiB)).toFixed(0)} MiB, ` +
+  const memory =
+    RELAY === "posthouse"
+      ? `  peak relay rss ${median(mem.map((m) => m.peakRelayRssMiB)).toFixed(1)} MiB ` +
+        `over ${median(mem.map((m) => m.idleMiB)).toFixed(1)} MiB idle`
+      : `  peak rss ${median(mem.map((m) => m.peakRssMiB)).toFixed(0)} MiB, ` +
       `peak relay-held bytes ${median(mem.map((m) => m.peakPendingMiB)).toFixed(2)} MiB, ` +
       `peak ws outbound ${median(mem.map((m) => m.peakBufferedMiB)).toFixed(2)} MiB`;
   console.log(
@@ -333,7 +389,6 @@ if (rows.length === 4) {
 running = null;
 origin.close();
 relayServer?.close();
-posthouse?.child.kill();
 if (deaths.length) {
   console.error(
     `\nposthouse died under its own steam in ${deaths.length} run(s), so no number here is a measurement:\n` +
