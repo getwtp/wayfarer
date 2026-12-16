@@ -121,6 +121,13 @@ The rows are ranges and not medians on purpose: the spread here is wider than th
 differences between the rows the measurement is used to argue about, so a point
 figure would be false precision.
 
+The `posthouse` peak in that last row is one relay read across all four
+configurations, so like the WebTransport column above it is a lifetime peak and
+each row inherits the ones before it (`wayfarer#87`). `coupling.mjs` now starts a
+`posthouse` per trial and reports each row's peak against that relay's idle
+baseline; the ranges above are from before that change and are kept only as the
+CI host's order of magnitude.
+
 **A stalled stream costs its neighbours nothing measurable.** The stalled and
 unstalled ranges overlap completely on both relays, and the sign of the
 difference is not stable: the same bench on the same host has given −1.7%, −3.6%,
@@ -184,25 +191,54 @@ total in-flight data through the 8 MiB session window, so the gate crosses the
 window instead of sitting on it.
 
 getwtp/posthouse's `bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB, 5%
-datagram loss and no added propagation delay. The CI bench host on 2026-12-16,
-median of 3 trials, every moving stream checked byte for byte:
+datagram loss and no added propagation delay. Completion, CI bench host
+2026-12-16, median of 3 trials, every moving stream checked byte for byte:
 
-| | completion | peak relay RSS |
-|---|---|---|
-| no stalled stream | 2.19 s `[2.03..2.41]` (3.54 MiB/s) | 32.2 MiB |
-| one stalled stream | 2.15 s `[2.05..2.33]` (3.61 MiB/s) | 61.8 MiB |
+| | completion |
+|---|---|
+| no stalled stream | 2.19 s `[2.03..2.41]` (3.54 MiB/s) |
+| one stalled stream | 2.15 s `[2.05..2.33]` (3.61 MiB/s) |
 
 One stalled stream costs its 31 neighbours −2.0%, which is inside the trial range
 and in the wrong direction: the per-stream layout has no measurable stall cost at
-this concurrency. What it does cost is relay memory — about 30 MiB more with one
-stream the client stops reading — and that is the number to watch if `max_streams`
-or the per-stream queues grow.
+this concurrency.
+
+**Memory: a stalled stream costs nothing measurable, and the RSS that was
+published here was the bench.** A process's `PeakWorkingSet64` is a *lifetime*
+peak, and this bench used to start one relay before every row and read that one
+process, so each row reported the sum of the rows before it and the row measured
+second always looked worse (`wayfarer#87`). `coupling-wt.mjs` now starts a
+`posthouse` per trial, reads that process's own peak, and prints the idle
+baseline beside it. Device run (DESKTOP-OKF8SI2, Windows 11, Node 24), 3 trials
+per row, every moving stream byte-exact:
+
+| stalled of 32 | completion (median) | peak relay working set | idle relay |
+|---|---|---|---|
+| 0 | 3.48 s `[3.35..3.61]` | 24.9 MiB `[24.5..25.0]` | 9.4 MiB |
+| 1 | 3.91 s `[3.11..4.11]` | 24.8 MiB `[24.6..25.6]` | 9.5 MiB |
+| 2 | 3.42 s `[3.24..3.48]` | 24.7 MiB `[24.7..25.6]` | 9.5 MiB |
+| 4 | 3.47 s `[3.32..3.85]` | 24.8 MiB `[24.7..25.2]` | 9.5 MiB |
+| 8 | 3.50 s `[2.94..3.77]` | 25.7 MiB `[24.2..26.0]` | 8.0 MiB |
+| 16 | 3.31 s `[3.25..3.60]` | 25.1 MiB `[25.1..25.4]` | 8.0 MiB |
+
+A 32-stream run peaks around 25 MiB over an idle relay of 8–9.5 MiB, and going
+from 0 to 16 stalled streams moves that peak 0.8 MiB — inside one row's own
+trial range. Windows working-set numbers, comparable only with each other and
+not with the Linux host's `/proc` figures above.
+
+**One open question, and it is not a stall.** Reusing one relay for back-to-back
+32-stream runs ratchets its working set ~9.5 MiB per run, identical with 0 or 1
+stalled streams, still climbing at 15 runs (151.7 MiB) and released to 11.5 MiB
+within ~20 s of idling. That is relay lifetime memory, and it is unmeasured:
+whether it is state held past carrier close or the host heap keeping freed pages
+takes an allocator counter and a churn soak, not this bench (`wayfarer#92`).
 
 **This row replaces a set of figures that were never measurements.** The bench
 read its timing with `/ms=(\d+)/`, which matched `streams=32`, so "0.0% stall
 cost, 32 ms in both configurations, 242 MiB/s" was the stream count compared with
 itself, and the RSS figures it was published beside came from a run that ended
-early. The parser is fixed; the numbers above are the first real ones.
+early. The completion times above are its first real ones; the RSS column it
+carried is withdrawn above.
 
 **Do not compare this row with the WebSocket carrier's.** The two use different
 parameters — 32 streams at 5% loss with no added delay here, 64 streams at 1%
