@@ -30,6 +30,7 @@
   .ok { color: #4ade80; } .bad { color: #fb7185; } .note { color: var(--dim); }
   #log { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); max-height: 200px; overflow: auto; white-space: pre-wrap; }
   #refusal { color: #fbbf24; font-size: 14px; }
+  #summary { color: var(--dim); font-size: 13px; margin: 4px 0 0; }
 </style>
 </head>
 <body>
@@ -63,6 +64,7 @@
       <button id="over" class="ghost">Over max_datagram</button>
       <span id="state">idle</span>
     </div>
+    <p id="summary"></p>
     <p id="refusal"></p>
   </section>
 
@@ -70,7 +72,7 @@
     <h2>Answers</h2>
     <table>
       <thead><tr><th>name</th><th>type</th><th>datagram</th><th>addresses</th></tr></thead>
-      <tbody id="rows"><tr><td colspan="4" class="note">nothing resolved yet</td></tr></tbody>
+      <tbody id="rows"><tr id="placeholder"><td colspan="4" class="note">nothing resolved yet</td></tr></tbody>
     </table>
   </section>
 
@@ -116,7 +118,7 @@ async function connect() {
 
 function paint(row) {
   const body = $("rows");
-  if (body.querySelector("td.note")) body.textContent = "";
+  if (body.querySelector("#placeholder")) body.textContent = "";
   const tr = document.createElement("tr");
   const cells = [row.name, row.type, row.error ? "—" : `${row.bytes} B`];
   for (const text of cells) {
@@ -158,9 +160,9 @@ $("go").onclick = () => guarded("resolving…", async () => {
   const names = $("names").value.split(/\s+/).filter(Boolean);
   const rows = await demo.resolveAll(names);
   const ok = rows.filter((row) => !row.error).length;
-  $("state").textContent = `${ok}/${rows.length} answers`;
   const facts = demo.describe();
   $("counts").textContent = `${facts.sent} / ${facts.received}`;
+  $("summary").textContent = `${ok}/${rows.length} answers, ${facts.sent} datagrams out and ${facts.received} back`;
 });
 
 $("edges").onclick = () => guarded("zero-length and 1024 bytes…", async () => {
@@ -168,7 +170,7 @@ $("edges").onclick = () => guarded("zero-length and 1024 bytes…", async () => 
   const { zero, kilobyte } = await demo.boundaries();
   log(`zero-length: sent 0, received ${zero.echoed}, identical ${zero.identical}`);
   log(`1024 bytes: sent 1024, received ${kilobyte.echoed}, identical ${kilobyte.identical}`);
-  $("state").textContent = `0 B ${zero.identical ? "ok" : "mismatch"}, 1024 B ${kilobyte.identical ? "ok" : "mismatch"}`;
+  $("summary").textContent = `zero-length ${zero.identical ? "survived" : "mismatched"}, 1024 bytes ${kilobyte.identical ? "survived" : "mismatched"}`;
 });
 
 $("over").onclick = () => guarded("over max_datagram…", async () => {

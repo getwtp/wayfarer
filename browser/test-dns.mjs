@@ -197,6 +197,9 @@ try {
     }
     record.engines[key] = { rows: engineRows };
 
+    const painted = await page.evaluate(`document.querySelectorAll("#rows tr").length`);
+    check(label, "every answer is on the page", painted === NAMES.length * 2, `${painted} rows for ${NAMES.length * 2} answers`);
+
     const facts = await page.evaluate("window.dnsDemo.describe()");
     check(label, "one datagram per query and per answer", facts.sent === NAMES.length * 2 && facts.received === NAMES.length * 2,
       `${facts.sent} out, ${facts.received} back for ${facts.queries} questions`);
@@ -243,6 +246,6 @@ try {
 fs.mkdirSync(OUT, { recursive: true });
 const file = path.join(OUT, "dns.json");
 fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
-const total = Object.keys(ENGINE).length * (NAMES.length * 2 + 4);
+const total = Object.keys(ENGINE).length * (NAMES.length * 2 + 5);
 console.log(`\n${total - failed}/${total} DNS-over-UDP checks passed; resolved answers recorded in ${path.relative(process.cwd(), file)}`);
 process.exit(failed === 0 ? 0 : 1);
