@@ -201,15 +201,23 @@ try {
   });
 
   // ---- 2. one carrier, many streams, byte-identical ----------------------
-  await test("8 streams × 256 KiB byte-identical over one carrier, one QUIC stream each", async () => {
+  //
+  // 64 × 256 KiB is 16 MiB through an 8 MiB session window, so the session ledger
+  // has to be replenished twice over for the run to finish. The shape this
+  // replaced was 8 × 256 KiB, which never leaves the window and so cannot tell a
+  // carrier that returns session credit from one that does not.
+  await test("64 streams × 256 KiB byte-identical over one carrier, one QUIC stream each", async () => {
     const page = await probePage(browser, { relayUrl: `ws://127.0.0.1:${relay.port}` });
     try {
+      const streams = 64;
       const result = await page.evaluate(
-        `window.probe.transfer({ host: "127.0.0.1", port: ${echoPort}, streams: 8, bytes: 262144 })`,
+        `window.probe.transfer({ host: "127.0.0.1", port: ${echoPort}, streams: ${streams}, bytes: 262144 })`,
       );
       const wrong = result.streams.filter((s) => !s.identical || s.received !== 262144);
       if (wrong.length > 0) throw new Error(`streams not byte-identical: ${JSON.stringify(wrong)}`);
-      if (result.quicStreams !== 9) throw new Error(`expected 9 QUIC streams, got ${result.quicStreams}`);
+      if (result.quicStreams !== streams + 1) {
+        throw new Error(`expected ${streams + 1} QUIC streams, got ${result.quicStreams}`);
+      }
       return `${mib(result.moved)} MiB in ${result.ms} ms (${mib(result.moved / (result.ms / 1000))} MiB/s), ` +
         `${result.quicStreams} QUIC streams`;
     } finally {
@@ -223,12 +231,17 @@ try {
   // stalled stream fills its window and the relay's own per-stream buffers, and
   // nothing else may wait on that. `docs/design/005-webtransport-carrier.md`
   // records what used to happen here and why it cannot now.
-  await test("7 streams finish beside a stalled one under 5% loss", async () => {
+  //
+  // Sixteen of them is 16 MiB through an 8 MiB session window: the neighbours
+  // finish only if the relay returns session credit, which the 8 × 1 MiB shape
+  // this replaced — exactly one window — could not ask for.
+  await test("15 streams finish beside a stalled one under 5% loss", async () => {
     const link = await lossyLink({ target: { host: "127.0.0.1", port: relay.wtPort }, drop: 0.05 });
     const page = await probePage(browser, { relayUrl: `ws://127.0.0.1:${relay.port}`, wt: `https://127.0.0.1:${link.port}` });
     try {
+      const streams = 16;
       const result = await page.evaluate(
-        `window.probe.stall({ host: "127.0.0.1", port: ${echoPort}, streams: 8, bytes: 1048576, stall: 8 })`,
+        `window.probe.stall({ host: "127.0.0.1", port: ${echoPort}, streams: ${streams}, bytes: 1048576, stall: ${streams} })`,
       );
       const bytes = 1048576;
       for (const stream of result.streams) {
@@ -242,8 +255,8 @@ try {
         }
       }
       // §3.5.1 is the point: loss on one stream's path no longer stalls the rest.
-      return `7 × ${mib(bytes)} MiB byte-identical in ${result.ms} ms beside a stalled stream that moved ` +
-        `${result.stalledRead}/${result.streams[7].sent} bytes, ${link.stats.dropped} datagrams dropped`;
+      return `${streams - 1} × ${mib(bytes)} MiB byte-identical in ${result.ms} ms beside a stalled stream that moved ` +
+        `${result.stalledRead}/${result.streams[streams - 1].sent} bytes, ${link.stats.dropped} datagrams dropped`;
     } finally {
       page.close();
       link.close();
