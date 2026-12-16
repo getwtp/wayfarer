@@ -483,15 +483,18 @@ async function attached(relay, origins, outDir) {
     running.push(child);
   }
   await new Promise((resolve) => setTimeout(resolve, 1500));
+  // A shape the carrier can finish: on WebTransport a session stalls after
+  // ~64-128 MiB with several streams (reports/WAYF-60.md), so the profiled load
+  // is one stream per session there.
   await runLoadgen([
     "--mode=bulk",
     ...base(carrier, relay),
     "--sessions=4",
-    "--streams=2",
-    `--bytes=${2 * 1024 * 1024 * 1024}`,
+    carrier === "wt" ? "--streams=1" : "--streams=2",
+    `--bytes=${carrier === "wt" ? 256 * 1024 * 1024 : 2 * 1024 * 1024 * 1024}`,
     "--concurrency=4",
     `--origin-port=${origins.stream.port}`,
-    "--timeout-secs=300",
+    carrier === "wt" ? "--timeout-secs=120" : "--timeout-secs=300",
   ]);
   await Promise.all(running.map((child) => new Promise((resolve) => child.exitCode != null ? resolve() : child.on("exit", resolve))));
   note(`perf artifacts in ${outDir}`);

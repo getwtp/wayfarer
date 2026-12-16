@@ -174,11 +174,14 @@ jobs:
           cargo install inferno --locked || true
           for tag in ws wt; do
             data="reports/profile/$tag/flame-$tag.data"
-            if [ -s "$data" ]; then
-              inferno-collapse-perf < "$data" > "reports/profile/$tag/flame-$tag.collapsed"
-              inferno-flamegraph --title "relayd $tag steady state" "reports/profile/$tag/flame-$tag.collapsed" > "reports/profile/flame-$tag.svg"
-            fi
+            [ -s "$data" ] || { echo "no $data"; continue; }
+            # perf.data is a binary format: collapse on `perf script` output, not
+            # on the recording itself.
+            perf script -i "$data" --no-inline > "reports/profile/$tag/flame-$tag.script" 2>/dev/null ||               perf script -i "$data" > "reports/profile/$tag/flame-$tag.script"
+            inferno-collapse-perf < "reports/profile/$tag/flame-$tag.script" > "reports/profile/$tag/flame-$tag.collapsed"
+            inferno-flamegraph --title "relayd $tag steady state"               "reports/profile/$tag/flame-$tag.collapsed" > "reports/profile/flame-$tag.svg"
           done
+          cp -f reports/profile/flame-*.svg . 2>/dev/null || true
           ls -l reports/profile || true
       - uses: actions/upload-artifact@v4
         if: always()
@@ -189,5 +192,6 @@ jobs:
             attach-*.txt
             alloc-*.txt
             wt-bracket.txt
+            flame-*.svg
             reports/profile/
           retention-days: 90
