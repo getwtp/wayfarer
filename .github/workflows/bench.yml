@@ -139,13 +139,20 @@ jobs:
           perf --version || true
           sudo sysctl -w kernel.perf_event_paranoid=1 || true
       - name: The per-user suite, WebSocket and WebTransport
-        run: node bench/profile/run.mjs --suite=full --pin 2>&1 | tee profile.txt
+        run: |
+          set -o pipefail
+          node bench/profile/run.mjs --suite=full --pin 2>&1 | tee profile.txt
       - name: Counters and stack samples, WebSocket steady state
-        run: node bench/profile/run.mjs --only=bulk --carrier=ws --attach=reports/profile/ws 2>&1 | tee attach-ws.txt
+        run: |
+          set -o pipefail
+          node bench/profile/run.mjs --only=bulk --carrier=ws --attach=reports/profile/ws 2>&1 | tee attach-ws.txt
       - name: Counters and stack samples, WebTransport steady state
-        run: node bench/profile/run.mjs --only=bulk --carrier=wt --attach=reports/profile/wt 2>&1 | tee attach-wt.txt
+        run: |
+          set -o pipefail
+          node bench/profile/run.mjs --only=bulk --carrier=wt --attach=reports/profile/wt 2>&1 | tee attach-wt.txt
       - name: Allocations per frame, WebSocket steady state
         run: |
+          set -o pipefail
           cargo build --release --features alloc-stats --target-dir relayd/target/alloc --manifest-path relayd/Cargo.toml
           node bench/profile/run.mjs --only=bulk --carrier=ws --alloc             --relay=relayd/target/alloc/release/relayd 2>&1 | tee alloc-ws.txt
       - name: Flamegraphs

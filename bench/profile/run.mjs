@@ -23,9 +23,6 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..", "..");
 const EXE = process.platform === "win32" ? ".exe" : "";
-const RELAY = args.relay
-  ? path.resolve(args.relay)
-  : path.join(ROOT, "relayd", "target", "release", `relayd${EXE}`);
 const LOADGEN = path.join(HERE, "target", "release", `relayd-loadgen${EXE}`);
 
 const args = Object.fromEntries(
@@ -38,6 +35,10 @@ const SUITE = args.suite ?? "quick";
 const PIN = args.pin === "true";
 const ONLY = args.only;
 const ATTACH = args.attach;
+
+const RELAY = args.relay
+  ? path.resolve(args.relay)
+  : path.join(ROOT, "relayd", "target", "release", `relayd${EXE}`);
 
 const HOST = `${os.type()} ${os.release()} ${os.arch()} ${os.cpus().length}cpus ${
   os.cpus()[0]?.model ?? ""
