@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DNS over a UDP association — Wayfarer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; --ink: #e7e9ee; --dim: #9aa3b2; --line: #272c38; --card: #161a22; --accent: #79a7ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d1016; color: var(--ink); font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+  p.lede { color: var(--dim); margin: 0 0 24px; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 12px; font-weight: 600; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .fact b { display: block; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .fact span { color: var(--dim); font-size: 12px; }
+  label { display: block; font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 96px; resize: vertical; background: #0d1016; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  button { background: var(--accent); color: #08101f; border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: default; }
+  #state { color: var(--dim); font-size: 13px; margin-left: auto; }
+  table { width: 100%; border-collapse: collapse; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; }
+  td.addr { overflow-wrap: anywhere; }
+  .ok { color: #4ade80; } .bad { color: #fb7185; } .note { color: var(--dim); }
+  #log { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); max-height: 200px; overflow: auto; white-space: pre-wrap; }
+  #refusal { color: #fbbf24; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>DNS over one UDP association</h1>
+  <p class="lede">
+    Each question leaves this page as one WTP <code>DATAGRAM</code> on a connected
+    UDP association to a resolver, and each answer arrives as one. Nothing is
+    retried, reordered or split.
+  </p>
+
+  <section class="panel">
+    <h2>This association</h2>
+    <div class="facts" id="facts">
+      <div class="fact"><span>relay</span><b id="relay">—</b></div>
+      <div class="fact"><span>carrier</span><b id="carrier">—</b></div>
+      <div class="fact"><span>destination</span><b id="destination">—</b></div>
+      <div class="fact"><span>association port</span><b id="port">—</b></div>
+      <div class="fact"><span>max_datagram</span><b id="max">—</b></div>
+      <div class="fact"><span>datagrams out / in</span><b id="counts">—</b></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Names</h2>
+    <label for="names">One name per line; each is asked for A and AAAA</label>
+    <textarea id="names"></textarea>
+    <div class="row">
+      <button id="go">Resolve</button>
+      <button id="edges" class="ghost">Boundary sizes</button>
+      <button id="over" class="ghost">Over max_datagram</button>
+      <span id="state">idle</span>
+    </div>
+    <p id="refusal"></p>
+  </section>
+
+  <section class="panel">
+    <h2>Answers</h2>
+    <table>
+      <thead><tr><th>name</th><th>type</th><th>datagram</th><th>addresses</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="4" class="note">nothing resolved yet</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Log</h2>
+    <div id="log"></div>
+  </section>
+</main>
+<script type="module">
+import { DnsDemo, NAMES } from "/dns.js";
+
+const params = new URLSearchParams(location.search);
+const options = {
+  relay: params.get("relay") ?? "ws://127.0.0.1:8081",
+  wt: params.get("wt") ?? "",
+  wtHash: params.get("wt-hash") ?? undefined,
+  resolver: params.get("resolver") ?? "1.1.1.1:53",
+  echo: params.get("echo") ?? null,
+};
+
+const $ = (id) => document.getElementById(id);
+const log = (line) => { $("log").textContent += `${line}\n`; $("log").scrollTop = $("log").scrollHeight; };
+$("names").value = NAMES.join("\n");
+
+const demo = new DnsDemo(options);
+window.dnsDemo = demo;
+
+let ready = false;
+async function connect() {
+  if (ready) return;
+  $("state").textContent = "opening the association…";
+  await demo.open();
+  ready = true;
+  const facts = demo.describe();
+  $("relay").textContent = facts.relay;
+  $("carrier").textContent = `${facts.carrier} (carrier 3 + 4)`;
+  $("destination").textContent = `${facts.association.host} port ${facts.association.port}`;
+  $("port").textContent = String(facts.association.port);
+  $("max").textContent = `${facts.maxDatagram} bytes${facts.peerMaxDatagram ? ` (relay offers ${facts.peerMaxDatagram})` : ""}`;
+  log(`association ${facts.association.stream} to ${facts.association.host}:${facts.association.port} over ${facts.relay}`);
+  $("state").textContent = "ready";
+}
+
+function paint(row) {
+  const body = $("rows");
+  if (body.querySelector("td.note")) body.textContent = "";
+  const tr = document.createElement("tr");
+  const cells = [row.name, row.type, row.error ? "—" : `${row.bytes} B`];
+  for (const text of cells) {
+    const td = document.createElement("td");
+    td.textContent = text;
+    tr.append(td);
+  }
+  const addr = document.createElement("td");
+  addr.className = "addr";
+  if (row.error) { addr.textContent = row.error; addr.className = "addr bad"; }
+  else if (row.addresses.length === 0) { addr.textContent = "no records"; addr.className = "addr note"; }
+  else addr.textContent = row.addresses.join(", ");
+  if (row.truncated) addr.textContent += " (truncated)";
+  tr.append(addr);
+  body.append(tr);
+}
+
+document.addEventListener("dns-row", (event) => paint(event.detail));
+
+async function guarded(label, work) {
+  for (const id of ["go", "edges", "over"]) $(id).disabled = true;
+  $("state").textContent = label;
+  try {
+    return await work();
+  } catch (err) {
+    $("refusal").textContent = err.message;
+    log(`failed: ${err.message}`);
+    return null;
+  } finally {
+    $("state").textContent = "ready";
+    for (const id of ["go", "edges", "over"]) $(id).disabled = false;
+  }
+}
+
+$("go").onclick = () => guarded("resolving…", async () => {
+  await connect();
+  $("rows").textContent = "";
+  $("refusal").textContent = "";
+  const names = $("names").value.split(/\s+/).filter(Boolean);
+  const rows = await demo.resolveAll(names);
+  const ok = rows.filter((row) => !row.error).length;
+  $("state").textContent = `${ok}/${rows.length} answers`;
+  const facts = demo.describe();
+  $("counts").textContent = `${facts.sent} / ${facts.received}`;
+});
+
+$("edges").onclick = () => guarded("zero-length and 1024 bytes…", async () => {
+  await connect();
+  const { zero, kilobyte } = await demo.boundaries();
+  log(`zero-length: sent 0, received ${zero.echoed}, identical ${zero.identical}`);
+  log(`1024 bytes: sent 1024, received ${kilobyte.echoed}, identical ${kilobyte.identical}`);
+  $("state").textContent = `0 B ${zero.identical ? "ok" : "mismatch"}, 1024 B ${kilobyte.identical ? "ok" : "mismatch"}`;
+});
+
+$("over").onclick = () => guarded("over max_datagram…", async () => {
+  await connect();
+  const over = await demo.oversize();
+  $("refusal").textContent = over.sentence;
+  log(over.sentence);
+});
+
+connect().catch((err) => {
+  $("state").textContent = "carrier failed";
+  $("refusal").textContent = err.message;
+  log(`carrier failed: ${err.message}`);
+});
+</script>
+</body>
+</html>

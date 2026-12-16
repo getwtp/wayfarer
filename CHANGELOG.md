@@ -4,6 +4,25 @@ All notable changes to Wayfarer are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **The browser path drives a connected UDP association, and a page resolves DNS
+  over it.** Milestone 1.1's host half: `browser/wtp.js` creates its client
+  through `waf_client_new_flags` with the datagram bit, opens an association with
+  `waf_open_udp`, and sends and receives with `waf_send_datagram` /
+  `waf_recv_datagram` — one call, one datagram, no splitting and no retry. The
+  WebTransport carrier (`browser/wt.js`) now carries `DATAGRAM` frames on the
+  connection's datagram channel (draft 02 §3.5.1 value `4`) in both directions,
+  and reads the relay's `max_datagram` off its `HELLO`. `browser/dns.html` and
+  `browser/dns.js` ask a resolver for A and AAAA with a real encoded question,
+  show the association's port and the relay, refuse a message over the negotiated
+  size with a sentence (§11.1), and demonstrate a zero-length and a 1024-byte
+  datagram boundary-exact. `node browser/test-dns.mjs` is the gate: 20 names in
+  Chromium and Firefox, every answer compared with this host's own resolver,
+  against `posthouse` with port 53 opted into its UDP policy.
+
 ## [1.2.0] - 2026-12-16
 
 Wayfarer 1.2.0 is the contract and the product: the wire — WTP v1 (draft 01) and
