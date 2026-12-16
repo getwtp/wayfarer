@@ -139,7 +139,9 @@ class Driver {
   /// One read of at most `max` bytes: what a consumer that stops after a while
   /// does. Waits for it to be there, then returns whatever arrived.
   async readSome(id, max) {
-    const deadline = Date.now() + 20_000;
+    // Under 64 streams on a lossy path the first bytes of one stream can arrive
+    // long after it opened; this waits for the fact, it does not time anything.
+    const deadline = Date.now() + 180_000;
     for (;;) {
       const n = this.e.waf_read(this.h, id, this.buf, Math.min(max, BUF));
       if (n > 0) {
@@ -158,7 +160,10 @@ class Driver {
   async readAll(id, onFirstByte) {
     const chunks = [];
     let first = false;
-    const deadline = Date.now() + 60_000;
+    // 64 streams behind one emulated TCP path at 1% loss can take longer than a
+    // minute to finish even when nothing is wrong; the deadline only stops a
+    // truly wedged run, it is not the measurement.
+    const deadline = Date.now() + 240_000;
     for (;;) {
       const n = this.e.waf_read(this.h, id, this.buf, BUF);
       if (n > 0) {

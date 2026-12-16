@@ -83,28 +83,86 @@ All responses byte-identical in every run.
   lossy link; on what a user feels — time to first byte — we do, and on raw
   throughput we are not behind.
 
-## Carrier coupling and priority — `coupling.mjs` and `fairness.mjs`
+## Carrier coupling on both relays — `coupling.mjs`
 
 Draft 01 §16 and §17 issue 6 ask what one stalled stream costs its 63 neighbours,
-and `docs/v2-plan.md` A4 asks whether priorities and pacing earn their complexity.
-Both are answered here, on the same emulated path, with every response checked
-byte for byte.
+and `docs/v2-plan.md` A6 asks the same question of both relays before draft 02
+fixes carrier binding. The method is the same emulated TCP path as above and the
+same client: 64 streams of 256 KiB, 1% loss, 40 ms RTT, one stream reading 8 KiB
+and then stopping for good, every response checked byte for byte. `RELAY=node`
+runs the Node reference in-process; `RELAY=relayd` runs the `cargo build
+--release` binary on the same link and samples its process RSS.
 
 ```sh
-node bench/coupling.mjs    # 64 streams, one stalled, 1% loss, 1 or 2 carriers
-node bench/fairness.mjs    # 64 bulk streams, then small requests behind them
+(cd relayd && cargo build --release)
+TRIALS=5 node bench/coupling.mjs                # Node reference
+RELAY=relayd TRIALS=5 node bench/coupling.mjs   # Rust relay
+node relayd/bench/coupling-wt.mjs               # WebTransport, 32 streams, 5% loss
 ```
 
-**A stalled stream costs its neighbours nothing measurable.** 64 streams of
-512 KiB, 1% loss, 10 ms RTT, one stream reading 8 KiB and then stopping for good:
-the other 63 finished in 34.1 s against 34.3 s with no stalled stream (−0.6%,
-one trial). Per-stream flow control is what bounds it: an unread stream can hold
-one 256 KiB stream window, 3% of the 8 MiB session window, and nothing else.
+CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node 22.23.5), 2026-12-16, median of
+3 trials; every run byte-identical:
 
-**What a second carrier recovers is capacity, not stall immunity.** The same 63
-streams finish in 17.3 s on two carriers (1.98x) and 35.7 s when the stalled
-stream has one carrier to itself — the stall was never the cost. That is A5's
-question, not A4's, and it is why carrier binding is worth doing.
+| 64 × 256 KiB, 1% loss, 40 ms RTT | Node reference | Rust relay (`relayd`) |
+|---|---|---|
+| one carrier, no stalled stream | 25.29 s [24.02..27.07] | 25.29 s [24.95..25.33] |
+| one carrier, one stalled stream | 24.85 s [22.65..26.40] | 24.38 s [22.94..24.53] |
+| stall cost to the other 63 | **−1.7%** | **−3.6%** |
+| two carriers, one stalled stream | 12.82 s [12.29..14.10] (1.94×) | 12.21 s [11.77..12.57] (2.00×) |
+| stalled stream alone on its own carrier | 23.89 s | 23.39 s |
+| peak sampled relay RSS | 128–157 MiB (in-process, counts the client too) | 20.9–24.5 MiB |
+
+**A stalled stream costs its neighbours nothing measurable.** −1.7% on Node and
+−3.6% on Rust are inside the trial range and in the wrong direction. Per-stream
+flow control is what bounds it: an unread stream can hold one 256 KiB stream
+window, 3% of the 8 MiB session window, and nothing else. Both relays agree, so
+this is a property of the wire design, not of an implementation.
+
+**What a second carrier recovers is capacity, not stall immunity.** 1.94× on
+Node and 2.00× on Rust: the other 63 finish in about half the time because two
+carriers have two congestion windows, not because the stall moved. The isolated
+variant — the stalled stream alone on one carrier, all 63 on the other — lands at
+the one-carrier time, which is the control that says the stall was never the
+cost. That is A5's question, not A4's, and it is why carrier binding defaults to
+pinned, per stream, with the client free to attach a second carrier.
+
+**Device run (DESKTOP-OKF8SI2, Windows 11, Node 24; 5 trials on Node, 3 on
+relayd).** The Node reference reproduced the CI result: 33.79 s base, 33.18 s
+stalled (−1.8%), 16.44 s on two carriers (2.02×). `relayd` on Windows was
+2.9–3.6× slower at this workload (91.1 s base, 81.3 s stalled, 47.1 s on two
+carriers) and **exited with code `0xFFFFFFFF`** during the isolated-carrier
+configuration at 64 streams; 32 streams and both Linux runs complete. That is an
+open defect in this build, not a measurement, and the Linux numbers above are the
+ones the defaults rest on.
+
+### WebTransport: one QUIC stream per WTP stream
+
+A2's gate (`relayd/test/webtransport.mjs`) transfers 7 × 1 MiB beside a stalled
+stream through a proxy dropping 5% of datagrams both ways; the seven neighbours
+complete, the stalled stream moves none of its last MiB, and the run takes 8 ms
+on loopback. `relayd/bench/coupling-wt.mjs` runs the same shape at 32 streams ×
+256 KiB: 0.0% stall cost (32 ms in both configurations, 242 MiB/s), peak relay
+RSS 19.5 MiB against 23.9 MiB stalled, every moving stream byte-exact.
+
+Two limits found while building that bench, both open:
+
+- **The carrier drains 8 MiB and stops.** 64 streams × 256 KiB moves exactly the
+  first 32 streams; the remaining 31 never send a byte. A2's 8 × 1 MiB is exactly
+  the 8 MiB session window, so the gate stops one byte short of the boundary and
+  cannot see it. The 32-stream measurement above is below that ceiling.
+- With 20 ms one-way delay added to the datagram proxy the run stalls after
+  48 KiB per stream (one relay per-stream writer queue) and completes no further;
+  the no-delay path is what the 32-stream number comes from. Not yet understood.
+
+## Priorities — `fairness.mjs`
+
+`docs/v2-plan.md` A4 asks whether priorities and pacing earn their complexity.
+Answered here on the same emulated path, with every response checked byte for
+byte.
+
+```sh
+node bench/fairness.mjs    # 64 bulk streams, then small requests behind them
+```
 
 **What priorities fix is the queue behind bulk traffic.** A 1 KiB response opened
 700 ms into 64 bulk streams on a 1% loss carrier waited up to 27.6 s for its first
@@ -128,6 +186,56 @@ The weight ratio itself is measured off the wire in `relay/test/priority.test.mj
 and `relayd/src/sched.rs`: with one carrier window of credit to spend, a stream
 weighted 8 gets more than three times the bytes of one weighted 1, and no child's
 bytes precede a live parent's.
+
+## Published throughput and memory — the CI bench host
+
+The numbers below are a run of [`.github/workflows/bench.yml`](../.github/workflows/bench.yml)
+on GitHub's `ubuntu-latest` image (`ubuntu-26.04`, AMD EPYC 9V74, Node 22.23.5)
+on **2026-12-16**, not a local build. Reproduce with:
+
+```sh
+gh workflow run bench.yml      # or push a tag matching bench-*
+```
+
+Wall-clock rates on a shared runner are a distribution: the Rust relay's own
+range is 370–1414 MiB/s across seven interleaved trials. The per-core claim is
+therefore **MiB per relay-CPU-second**, the relay process's own `utime + stime`,
+which the client and the kernel copy cannot flatter. Trials are interleaved by
+trial, not by relay, so a drift hits both equally.
+
+### Throughput, one stream
+
+| 256 MiB, Rust `wtp` client, 7 trials | Node reference | Rust relay, 1 thread | Ratio |
+|---|---|---|---|
+| wall median | 656.4 MiB/s (459–744) | 885.8 MiB/s (370–1414) | 1.35× |
+| per relay-CPU-second | 557 MiB/s | 1422 MiB/s | **2.55×** |
+
+| 128 MiB, Node WTP client, 5 trials | Node reference | Rust relay, 1 thread | Ratio |
+|---|---|---|---|
+| wall median | 633.7 MiB/s (321–667) | 653.1 MiB/s (607–723) | 1.03× |
+| per relay-CPU-second | 582 MiB/s | 1422 MiB/s | **2.44×** |
+
+The Node client flattens both relays near 650 MiB/s, so its wall column says
+more about the client than the relays; the Rust client's wall column is the one
+that sees the relay, and its per-CPU column is the one the plan's gate is about.
+
+### Soak, 1 GiB and 100 streams
+
+`relayd/test/soak.mjs` spawns each relay as its own process and samples that
+process's RSS, so the two memory figures are like for like. Every transfer is
+hashed and compared byte for byte.
+
+| | Node reference | Rust relay (`relayd`) |
+|---|---|---|
+| 1 GiB byte-identical | 3.24 s (316.2 MiB/s) | 4.63 s (221.2 MiB/s) |
+| 100 × 256 KiB, concurrent | 0.36 s | 0.24 s |
+| 30 s of stream churn | alive | alive |
+| **peak relay RSS** | **114.0 MiB** | **13.6 MiB** |
+
+The Rust relay is slower on one large stream through this JS client but uses
+8.4× less memory and 2.4–2.6× less CPU per byte. The ten-minute soak stays
+manual; on this device the Node reference passed it and the Rust relay could not
+run 100 streams on Windows (see the device note above).
 
 ## Caveats
 
