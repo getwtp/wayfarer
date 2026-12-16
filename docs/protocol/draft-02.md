@@ -356,6 +356,7 @@ Identical layout, same field meanings, from the relay's side. One layout for bot
 - **No retransmission below the reported offset.** After `RESUMED`, each side sends only bytes at or above the peer's reported `recv_offset`. Bytes below it **MUST NOT** be re-sent.
 - **Retransmission runs on fresh credit.** The new carrier's `HELLO` sets its windows, and retransmitted bytes are charged against them like new data. A stream resumed onto a carrier starts with that carrier's `init_stream_window` and `init_session_window`.
 - **If the replay buffer no longer holds the bytes, the stream ends.** The buffer is bounded by flow-control credit; if the peer reports an offset below what is retained, the stream is `RESET` with `INTERNAL` and is not resumed. That is a relay limit, not a peer fault, so the code says so.
+- **The buffer holds what a carrier took, and only that.** Its range ends at the last byte this side has *handed to a carrier*: bytes read from an origin and still waiting for a carrier are not in it. They are in the hand that read them and will follow on the new carrier. A buffer that counted them would have the resume replay bytes the reader still owes, and the peer would receive them twice; one that forgot them would lose them. The two ranges must be disjoint by construction, not by luck.
 - **New streams wait.** A `CONNECT` that arrives before `RESUMED` is `RESET` with `PROTOCOL_VIOLATION` and its id is consumed. The client **MUST NOT** send one.
 - **Once per carrier.** A second `RESUME` on one carrier is `ERROR`/`PROTOCOL_VIOLATION`.
 - **Only when negotiated.** A `RESUME` on a connection that did not negotiate `stream-resume` is `ERROR`/`PROTOCOL_VIOLATION` (draft 01 §5: a frame type that must be understood is declared in caps).
@@ -366,6 +367,8 @@ Identical layout, same field meanings, from the relay's side. One layout for bot
 If the carrier the session was on is still alive when its token is presented on a new carrier, the relay **MUST** fence the old one: every stream moves to the new carrier atomically, and the old carrier is closed rather than drained.
 
 Closing, not `GOAWAY`, and that is deliberate. Draft 01 §4.7 makes `GOAWAY`'s `last_stream` implicitly reset every id above it — which would reset precisely the streams that have just moved. A fenced carrier therefore ends with a transport close, and the client learns the outcome from `RESUMED` on the new carrier. `GOAWAY` remains the right frame for a carrier that is draining without resumption (§8.6).
+
+A close is abrupt, so it may reach the client as a close or as a transport reset, and bytes the fenced carrier had already written may still arrive on it. Neither is an error: a client that has resumed a stream has closed that carrier, discards whatever it carried, and takes the stream's state from `RESUMED` (§7.3). A client **MUST NOT** treat a reset on a fenced carrier as a session failure, and a relay **MUST NOT** wait for the fenced carrier to drain before it answers.
 
 ## 8. Session and carriers
 
@@ -383,6 +386,8 @@ A v1 connection is simultaneously an authenticated peer, a stream table, a token
 | `max_streams`, windows, `PING`, lifetime | no | yes, per carrier |
 
 The relay caps how many carriers one session may hold and shares the session's quotas across all of them.
+
+What bounds a stream's rate is also split: a stream's windows, its queue and the scheduler that serves it belongs to the carrier it is pinned to, while what lets it outlive that carrier belongs to the session (§7.5). The consequence is a rule for an implementation rather than for the wire: **when a carrier goes away, everything it was holding is released in the same step** — its queued bytes, the queue room its producers were waiting on, and the credit it never spent. A stream retained for a resume **MUST NOT** be left waiting for room a dead carrier will never give back; it waits for a new carrier, which it takes whole (§9.4).
 
 ### 8.2 Carriers
 
@@ -426,6 +431,8 @@ The session ends when its last carrier closes, when it is closed with `ERROR`, o
 ### 9.1 Per carrier
 
 Draft 01 §7's rules apply unchanged, per carrier: two stream windows and two carrier-level windows, all in bytes, `WINDOW` grants credit, and the zero-window probe is still mandatory. A stream's credit belongs to the carrier it is pinned to (§8.3).
+
+A `WINDOW` is an increment to a ledger, not a message an implementation may drop. Credit lost while its carrier is alive is never repaired — no later frame carries it — so the stream it was meant to release stalls for good, and a stalled stream looks exactly like a slow peer. An implementation **MUST NOT** discard credit it has received on a live carrier, however it moves that news around internally. Credit addressed to a carrier that is already gone is a different thing: it is worth nothing, and §9.4 gives the stream the new carrier's windows instead.
 
 ### 9.2 Datagrams are outside it
 
