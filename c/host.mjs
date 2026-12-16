@@ -109,6 +109,21 @@ export async function run(url, { relay = "127.0.0.1:8081", timeoutMs = 15_000 } 
       if (n > 0) get(dst, coreOut, n * 4);
       return n;
     },
+    waf_readable_pending: (h) => core.waf_readable_pending(h),
+    waf_closed_pending: (h) => core.waf_closed_pending(h),
+    waf_take_closed: (h, dst, cap) => {
+      const n = core.waf_take_closed(h, coreOut, cap);
+      if (n > 0) get(dst, coreOut, n * 6);
+      return n;
+    },
+    waf_resolved_pending: (h) => core.waf_resolved_pending(h),
+    waf_resolved_len: (h) => core.waf_resolved_len(h),
+    waf_take_resolved: (h, dst, cap) => {
+      const len = core.waf_resolved_len(h);
+      const n = core.waf_take_resolved(h, coreOut, cap);
+      if (len > 0) get(dst, coreOut, Math.min(len, cap));
+      return n;
+    },
   };
 
   const host = {
