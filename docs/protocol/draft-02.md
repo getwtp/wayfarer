@@ -623,28 +623,47 @@ byte for byte.
 - The `webtransport` carrier (value 3) **always** carries each WTP stream on its
   own QUIC stream, with its own writer; sharing one QUIC stream between WTP
   streams is not a v2 mode.
-- **Why.** A2's gate moves 7 × 1 MiB beside a stalled stream through 5% datagram
+- **Why.** A2's gate moves 15 × 1 MiB beside a stalled stream through 5% datagram
   loss: every neighbour completes and the stalled stream moves none of its last
-  MiB. At 32 streams × 256 KiB the stall costs the neighbours 0.0% (32 ms both
-  ways), with peak relay RSS 19.5 MiB against 23.9 MiB. A shared QUIC stream
-  would put every neighbour behind one stalled stream's data in the transport,
-  which is the head-of-line blocking §3.5.1 exists to remove; the per-stream
-  layout measured no cost to keep.
+  MiB. The per-stream layout measured no memory cost to keep: at 32 streams ×
+  256 KiB, peak relay RSS was 19.5 MiB against 23.9 MiB with one stream stalled.
+  A shared QUIC stream would put every neighbour behind one stalled stream's data
+  in the transport, which is the head-of-line blocking §3.5.1 exists to remove.
+
+  The stall cost this bullet first quoted — "0.0%, 32 ms both ways" — is
+  **withdrawn**: the bench read its timing with `/ms=(\d+)/`, which matched
+  `streams=32`, so both figures were the stream count and the 0.0% was that
+  number compared with itself. The memory figures above do not come from that
+  field and stand. §16.3 records the withdrawal.
 - **What it costs.** One QUIC stream per WTP stream, bounded by `max_streams`
   (§11), plus one writer task per stream. Both are already inside the bounded
   memory table.
 
-### 16.3 One open limit, and one this measurement caused
+### 16.3 One limit this measurement found, and one it caused
 
-These are recorded because a reader of the numbers needs to know where they stop;
-neither changes a wire rule.
+These are recorded because a reader of the numbers needs to know what they rest
+on; neither changes a wire rule.
 
-1. **The WebTransport carrier drains 8 MiB of total in-flight data and stops.**
-   64 streams × 256 KiB moves exactly the first 32 streams and the remaining 31
-   never send a byte, on the CI host and on the device. The A2 gate's 8 × 1 MiB
-   is exactly the 8 MiB session window, so it stops one byte short of the
-   boundary and cannot see this. The 32-stream measurement in §16.2 is below the
-   ceiling.
+1. **The WebTransport carrier was closed as idle while it was writing.** The
+   connection idle timeout was reset by inbound frames only, so a carrier
+   draining a slow origin into a peer that had already granted every byte of
+   credit it would grant was reaped after one idle period and the transfer died
+   mid-stream. Draft 01 §12 defines that timer as "no frames at all"; the relay
+   now counts the frames it writes — control, stream control, data and datagrams
+   — as activity too, and a genuinely stuck carrier is still reaped (measured at
+   ~1.2 s against a 1 s timeout, unchanged). Fixed in `wayfarer#83`; the A2 gate
+   now moves 16 MiB of total in-flight data through the 8 MiB window instead of
+   exactly one window, so a carrier that never returned session credit could not
+   pass it.
+
+   **The "8 MiB in flight" figure this section first carried was not a
+   measurement.** It was 32 × 256 KiB, derived from a bench that read its timing
+   with `/ms=(\d+)/` and so reported `streams=64` as milliseconds; the state
+   observed in the failing run was 48 KiB per stream. No reader should inherit an
+   8 MiB ceiling: the session ledger is replenished correctly, and 16 MiB of
+   total in-flight data through the 8 MiB window completes byte-identically in
+   every shape measured — 64 × 256 KiB, 16 × 1 MiB with one stalled, 1 × 16 MiB,
+   3 × 4 MiB and 2 × 8 MiB — on both the Rust and the browser client.
 2. **The Windows figures this section first carried were the bench, not the
    relay.** `bench/coupling.mjs` and `relayd/test/soak.mjs` asked Windows for the
    relay's resident bytes with a synchronous PowerShell spawn every 500 ms,
