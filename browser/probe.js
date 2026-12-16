@@ -8,7 +8,7 @@
 // Every function returns plain data, so the test can read the numbers back over
 // CDP without interpreting them here.
 
-import { RelaySession } from "./wtp.js";
+import { RelaySession, clientFlags } from "./wtp.js";
 import { declareTransport, frameAt, readHello, PREFACE } from "./frames.js";
 
 const CARRIER = 0x01;
@@ -106,7 +106,13 @@ async function transfer({ host, port, streams, bytes }) {
   }));
   const moved = per.reduce((sum, p) => sum + p.received, 0);
   s.transport.close();
-  return { ms: Math.round(ms), moved, quicStreams: s.transport.quicStreams, streams: per };
+  return {
+    ms: Math.round(ms),
+    moved,
+    carrier: s.options.carrier ?? "websocket",
+    quicStreams: s.transport.quicStreams,
+    streams: per,
+  };
 }
 
 /**
@@ -170,7 +176,13 @@ async function stall({ host, port, streams, bytes, stall }) {
   }));
   const stalledRead = per[stall - 1].received;
   s.transport.close();
-  return { ms: Math.round(ms), quicStreams: s.transport.quicStreams, stalledRead, streams: per };
+  return {
+    ms: Math.round(ms),
+    carrier: s.options.carrier ?? "websocket",
+    quicStreams: s.transport.quicStreams,
+    stalledRead,
+    streams: per,
+  };
 }
 
 /** The `HELLO` frame the pinned core offers, and the preface before it. */
@@ -300,5 +312,34 @@ async function refuse({ version, carrier }) {
   }
 }
 
-window.probe = { transfer, stall, negotiate, refuse };
+/**
+ * The carrier entries of the HELLO this host itself sends on `carrier`, read
+ * back from the core with the same flags `RelaySession` asks for. This is the
+ * advertisement, not a forged peer offer: if the ABI stops emitting carrier 3,
+ * the list shrinks here and the relay would read no WebTransport carrier.
+ */
+async function advertised({ carrier }) {
+  const core = (
+    await WebAssembly.instantiate(await (await fetch("/wtp.wasm")).arrayBuffer(), {})
+  ).instance.exports;
+  const flags = clientFlags(carrier);
+  const handle = core.waf_client_new_flags(64, 262_144, 8_388_608, 65_536, 0, 0, flags);
+  const out = core.waf_alloc(SCRATCH);
+  const n = core.waf_take_output(handle, out, SCRATCH);
+  const message = new Uint8Array(core.memory.buffer).slice(out, out + n);
+  core.waf_client_free(handle);
+  core.waf_dealloc(out, SCRATCH);
+  const frame = frameAt(message, PREFACE.length);
+  const hello = readHello(message.subarray(frame.start, frame.end));
+  const entries = hello.entries.filter((entry) => entry.id === CARRIER);
+  return {
+    carrier,
+    flags,
+    carriers: entries.map((entry) => entry.value[0]),
+    packed: entries.filter((entry) => entry.value.length !== 1).length,
+    capsEntries: hello.entries.length,
+  };
+}
+
+window.probe = { transfer, stall, negotiate, refuse, advertised };
 document.getElementById("status").textContent = "probe ready";

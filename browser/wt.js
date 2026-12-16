@@ -11,9 +11,7 @@
 // field that decides where the frame goes (`frames.js`). What a frame means stays
 // the core's.
 
-import { CONTROL_FRAMES, declareTransport, frameAt, PREFACE, writeVarint } from "./frames.js";
-
-const HELLO = 0x01;
+import { CONTROL_FRAMES, frameAt, PREFACE, writeVarint } from "./frames.js";
 
 const EMPTY = new Uint8Array(0);
 
@@ -49,7 +47,6 @@ export class WebTransportCarrier {
     this.onError = onError ?? (() => {});
     this.streams = new Map();
     this.prefaceSent = false;
-    this.offered = false;
     this.control = null;
     this.controlTail = Promise.resolve();
     this.quicStreams = 0;
@@ -97,12 +94,7 @@ export class WebTransportCarrier {
     while (at < bytes.length) {
       const frame = frameAt(bytes, at);
       if (!frame) throw new Error("the core handed the carrier half a frame");
-      let out = bytes.subarray(frame.start, frame.end);
-      if (frame.type === HELLO && !this.offered) {
-        out = declareTransport(out);
-        this.offered = true;
-      }
-      this.#route(frame.type, frame.stream, out);
+      this.#route(frame.type, frame.stream, bytes.subarray(frame.start, frame.end));
       at = frame.end;
     }
   }
