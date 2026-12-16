@@ -2,7 +2,7 @@
 
 A relay is the server half of WTP. It accepts a WebSocket, opens TCP connections, and forwards bytes. That is the whole job.
 
-Reference implementation: [`relay/src/relay.mjs`](../../relay/src/relay.mjs) (~430 lines, Node). Read it alongside this guide.
+Reference implementation: [`relay/src/`](../../relay/src/) (Node) — `relay.mjs` for the wiring, `carrier.mjs` for one connection, `session.mjs` for what outlives it, `streams.mjs` for forwarding, `negotiate.mjs` for version and capability agreement. Read it alongside this guide.
 
 ## What a relay must never do
 
@@ -17,8 +17,8 @@ If a relay needs to understand the payload, the design is wrong: TLS is terminat
 
 ```
 WebSocket connects
-  └─ send preface + HELLO                    (immediately)
-  └─ expect preface + HELLO from the client  (no other frame is legal before it)
+  └─ exchange preface + HELLO                (one per side, nothing else before it)
+  └─ version 2 selects caps encoding, a session token and per-carrier limits
        └─ CONNECT  ──▶ dial TCP ──▶ stream
             ├─ DATA (client) ──▶ socket.write
             ├─ DATA (socket) ──▶ DATA (client)
@@ -29,7 +29,7 @@ WebSocket connects
 
 ## Ten rules that decide whether it works
 
-1. **Send your preface and `HELLO` immediately**, in the same message. A client that attaches its handler after `open` will otherwise miss them and hang.
+1. **Send your preface and `HELLO` in the same message.** A v1 relay speaks first; a v2 relay answers the client's `HELLO`, because the version that answer settles decides the caps encoding (draft 02 §3.4) and it cannot be written before the offer is read. Either way the preface leads the first binary message, and a client that attaches its handler after `open` must buffer rather than wait for the relay to speak.
 2. **Accept `DATA` right after `CONNECT`.** The spec allows the client to pipeline. Buffer into the socket only after it connects, up to the window.
 3. **Charge credit per stream and per connection, in bytes.** A `DATA` frame larger than the remaining window is a flow-control error, not something to buffer anyway.
 4. **Grant credit on consumption, not on receipt.** Send `WINDOW` when half the granted window has been consumed, and also when the client is blocked at zero.
