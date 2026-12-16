@@ -110,7 +110,7 @@ export class Carrier {
 
   onHello(payload) {
     const header = decodeHelloHeader(payload);
-    const version = selectVersion(header.version);
+    const version = selectVersion(header.version, this.config.maxVersion);
     // §2.3: version 1 is one connection, one session, one carrier, so a v1
     // HELLO cannot carry a token that would attach a second one.
     if (version < VERSION_V2 && header.session.length > 0) {

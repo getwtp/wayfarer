@@ -5,155 +5,10 @@
 //
 //   node test/integration.mjs      (after: npm run build:wasm)
 
-import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import { WebSocket } from "ws";
 import { createRelay } from "../src/relay.mjs";
-
-const WASM_PATH = new URL("../../browser/wtp.wasm", import.meta.url);
-
-const BUF = 1 << 20;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function loadCore() {
-  const bytes = fs.readFileSync(WASM_PATH);
-  const { instance } = await WebAssembly.instantiate(bytes, {});
-  return instance.exports;
-}
-
-class Driver {
-  constructor(exports, ws) {
-    this.e = exports;
-    this.ws = ws;
-    this.mem = () => new Uint8Array(exports.memory.buffer);
-    this.h = exports.waf_client_new(256, 262_144, 8_388_608, 65_536, 0, 0);
-    if (!this.h) throw new Error("waf_client_new returned 0");
-    this.buf = exports.waf_alloc(BUF);
-    this.in = exports.waf_alloc(BUF);
-    this.waiters = new Map();
-    this.closed = [];
-    this.messages = 0;
-    ws.on("message", (data) => this.onMessage(Buffer.from(data)));
-    this.pump();
-  }
-
-  onMessage(bytes) {
-    this.messages++;
-    this.mem().set(bytes, this.in);
-    const r = this.e.waf_on_bytes(this.h, this.in, bytes.length);
-    if (r !== 0) throw new Error(`waf_on_bytes failed: ${r}`);
-    this.pump();
-    this.dispatch();
-  }
-
-  pump() {
-    for (;;) {
-      const n = this.e.waf_take_output(this.h, this.buf, BUF);
-      if (n <= 0) break;
-      this.ws.send(this.mem().slice(this.buf, this.buf + n));
-    }
-  }
-
-  dispatch() {
-    for (;;) {
-      const n = this.e.waf_poll(this.h, this.buf, 4096);
-      if (n <= 0) break;
-      const view = new DataView(this.e.memory.buffer);
-      for (let i = 0; i < n; i++) {
-        const id = view.getUint32(this.buf + i * 4, true);
-        const list = this.waiters.get(id);
-        this.waiters.delete(id);
-        for (const wake of list ?? []) wake();
-      }
-    }
-  }
-
-  waitReadable(id, ms = 5000) {
-    return new Promise((resolve, reject) => {
-      const wake = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      const timer = setTimeout(() => {
-        const list = this.waiters.get(id) ?? [];
-        this.waiters.set(id, list.filter((w) => w !== wake));
-        reject(new Error(`stream ${id} not readable within ${ms}ms`));
-      }, ms);
-      const list = this.waiters.get(id) ?? [];
-      list.push(wake);
-      this.waiters.set(id, list);
-    });
-  }
-
-  async ready(ms = 5000) {
-    const deadline = Date.now() + ms;
-    while (this.e.waf_ready(this.h) !== 1) {
-      if (Date.now() > deadline) throw new Error("handshake timed out");
-      await sleep(2);
-    }
-  }
-
-  open(host, port) {
-    const bytes = Buffer.from(host, "utf8");
-    this.mem().set(bytes, this.in);
-    const id = this.e.waf_open(this.h, this.in, bytes.length, port);
-    if (id < 0) throw new Error(`waf_open failed: ${id}`);
-    this.pump();
-    return id;
-  }
-
-  async write(id, data) {
-    const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
-    let off = 0;
-    const deadline = Date.now() + 10_000;
-    while (off < bytes.length) {
-      const chunk = bytes.subarray(off, off + 65_536);
-      this.mem().set(chunk, this.in);
-      const n = this.e.waf_write(this.h, id, this.in, chunk.length);
-      if (n < 0) throw new Error(`waf_write failed: ${n}`);
-      if (n === 0) {
-        if (process.env.DBG) {
-          this.stalls = (this.stalls ?? 0) + 1;
-          if (this.stalls % 100 === 0) {
-            console.log(`  [dbg] stalled at ${off}/${bytes.length}, ${this.messages} messages`);
-          }
-        }
-        if (Date.now() > deadline) throw new Error("stalled waiting for credit");
-        await sleep(2);
-        continue;
-      }
-      off += n;
-      this.pump();
-    }
-    return off;
-  }
-
-  fin(id) {
-    const r = this.e.waf_fin(this.h, id);
-    if (r !== 0) throw new Error(`waf_fin failed: ${r}`);
-    this.pump();
-  }
-
-  async read(id, want = Infinity, ms = 15_000) {
-    const chunks = [];
-    let got = 0;
-    const deadline = Date.now() + ms;
-    while (got < want) {
-      const n = this.e.waf_read(this.h, id, this.buf, BUF);
-      if (n > 0) {
-        chunks.push(Buffer.from(this.mem().slice(this.buf, this.buf + n)));
-        got += n;
-        this.pump();
-        continue;
-      }
-      if (n === 0) break; // end of stream
-      if (Date.now() > deadline) throw new Error("read timed out");
-      await this.waitReadable(id, Math.max(50, deadline - Date.now()));
-    }
-    return Buffer.concat(chunks, got);
-  }
-}
+import { loadCore, connectWasm } from "./wasm-driver.mjs";
 
 async function listen(server) {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -175,26 +30,7 @@ async function startRelay() {
   return { server, port };
 }
 
-// The relay sends its preface and HELLO the moment the socket opens, so a
-// listener attached after `open` would drop them and hang the handshake. Buffer
-// first, then hand the buffered messages to the driver.
-async function connect(port, core) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/`, "wayfarer-transport");
-  ws.binaryType = "nodebuffer";
-  const buffered = [];
-  const buffering = (data) => buffered.push(Buffer.from(data));
-  ws.on("message", buffering);
-
-  await new Promise((resolve, reject) => {
-    ws.once("open", resolve);
-    ws.once("error", reject);
-  });
-
-  ws.off("message", buffering);
-  const driver = new Driver(core, ws);
-  for (const bytes of buffered) driver.onMessage(bytes);
-  return driver;
-}
+const connect = (port, core) => connectWasm(port, core);
 
 const results = [];
 function check(name, ok, detail) {

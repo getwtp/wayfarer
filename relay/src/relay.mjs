@@ -8,7 +8,7 @@
 
 import { pathToFileURL } from "node:url";
 import { WebSocketServer } from "ws";
-import { DEFAULTS } from "./protocol.mjs";
+import { DEFAULTS, VERSION_V2 } from "./protocol.mjs";
 import { Sessions } from "./session.mjs";
 import { Carrier } from "./carrier.mjs";
 import { guardedLookup } from "./streams.mjs";
@@ -25,6 +25,9 @@ export function createRelay({
   maxPendingBytes = 4 << 20,
   maxConnectionsPerIp = 32,
   sessionByteLimit = 0,
+  // §2.2: the newest version this relay speaks. A build that only knows v1
+  // answers every client with 1 and is a v1 peer for the rest of the connection.
+  maxVersion = VERSION_V2,
   // Draft 02 policy, not negotiated (§13, §8.1): how many carriers one session
   // may hold, and how long it outlives its last one waiting for a reattach.
   maxCarriersPerSession = 4,
@@ -42,6 +45,7 @@ export function createRelay({
     idleTimeoutMs,
     maxPendingBytes,
     sessionByteLimit,
+    maxVersion,
     maxCarriersPerSession,
     sessionGraceMs,
     log,

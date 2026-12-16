@@ -14,16 +14,25 @@ import {
 } from "./protocol.mjs";
 
 /// What `ERROR`/`UNSUPPORTED_VERSION` names when neither side can agree (§2.2).
-export const SUPPORTED = `${VERSION}, ${VERSION_V2}`;
+export function supportedVersions(maxVersion = VERSION_V2) {
+  const versions = [];
+  for (let v = VERSION; v <= Math.min(maxVersion, VERSION_V2); v++) versions.push(v);
+  return versions.join(", ");
+}
 
 /// §2.2: the server replies with the highest version it supports that is at
 /// most the client's. A client offering 3 gets 2; a client offering 1 gets 1 and
 /// from then on the relay is a v1 peer in every respect.
-export function selectVersion(clientVersion) {
-  if (clientVersion < VERSION) {
-    throw new ProtocolError(`supported: ${SUPPORTED}`, CODE.UNSUPPORTED_VERSION);
+///
+/// `maxVersion` is the newest version this build speaks, so a relay configured
+/// as a v1 peer answers every client with 1 — which is what §12's "v2 client,
+/// v1 server" row requires of it and what a relay from before v2 did.
+export function selectVersion(clientVersion, maxVersion = VERSION_V2) {
+  const top = Math.min(maxVersion, VERSION_V2);
+  if (clientVersion < VERSION || top < VERSION) {
+    throw new ProtocolError(`supported: ${supportedVersions(maxVersion)}`, CODE.UNSUPPORTED_VERSION);
   }
-  return Math.min(clientVersion, VERSION_V2);
+  return Math.min(clientVersion, top);
 }
 
 /// §3.4: the caps encoding is keyed on the version the frame settles, which is
