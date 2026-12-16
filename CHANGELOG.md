@@ -8,6 +8,22 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **`relayd/`, the production relay: a Rust server over the `wtp` wire codec, WebSocket carrier
+  only.** It speaks draft 01 and draft 02 — `min(peer, ours)` version selection, both caps
+  encodings keyed on the version a `HELLO` settles, `required` capabilities that fail closed,
+  the single-use rotating session token chain, and frames pinned to the carrier that carried
+  them — and forwards TCP streams under the same policy as the Node relay: port allowlist,
+  egress checks against the same reserved ranges (one shared 47-destination table tests both
+  implementations), per-carrier stream limit, idle timeout, per-IP cap and session quota. The
+  wire is `wtp`'s: the crate encodes no byte layout of its own. It does **not** contain
+  WebTransport/QUIC, UDP or `DATAGRAM`, priorities or pacing, resumption or multipath, and it
+  advertises none of them: `DATAGRAM` and `CONNECT proto = 2` are `RESET`/`BLOCKED_BY_POLICY`
+  and `RESUME` is `ERROR`/`PROTOCOL_VIOLATION`. Interop runs both ways (Node client ↔ Rust relay,
+  Rust `wtp` client ↔ Node relay), the soak moves 1 GiB byte-identically and 100 concurrent
+  streams, and the crate README states the dependency fallbacks, the queue caps as numbers, and
+  the measured throughput per core (1.71× the Node relay with the Rust client on this machine).
+  CI gains one `relayd` job; the Node relay is unchanged and stays the reference for every frame.
+
 - **Draft 02 §12's interop matrix, run against the shipped client and the shipped relay.**
   `relay/test/interop.test.mjs` drives the `wtp` core from `browser/wtp.wasm` — the same
   artifact every host loads — through `c/waf.h` against the real relay, which is the pair no

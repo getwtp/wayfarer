@@ -135,6 +135,32 @@ jobs:
       - run: npm run build:wasm
       - run: node test/soak.mjs --bytes=67108864 --seconds=15 --streams=32
 
+  relayd:
+    name: relayd — Rust relay, WebSocket carrier
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relayd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release
+      - run: npm ci --prefix ../relay
+      - name: Policy parity with relay/src/address.mjs
+        run: node test/parity.mjs
+      - name: Rust↔Node interop, both directions
+        run: node test/interop.mjs
+      - name: Soak — 64 MiB and 100 streams
+        run: node test/soak.mjs --bytes=67108864 --streams=100 --seconds=10
+      - name: Throughput — one trial per relay, a correctness check
+        run: TRIALS=1 node bench/throughput.mjs --bytes=33554432 --client=rust
+
   bench:
     name: bench — WTP against Wisp
     runs-on: ubuntu-latest
