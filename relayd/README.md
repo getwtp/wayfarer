@@ -178,9 +178,11 @@ on the same CI run.
   only when a client attaches them (4 by default).
 
 Both defaults are from measurement, not preference. With 64 streams × 256 KiB at
-1% loss and one stream stalled, the stall cost the other 63 nothing measurable
-(−1.7% Node, −3.6% relayd), while a second carrier halved the time (1.94× and
-2.00×), and the stalled-stream-alone control finished at the one-carrier time. On
+1% loss and one stream stalled, the stall cost the other 63 nothing measurable —
+the stalled and unstalled trial ranges overlap completely on both relays and the
+sign of the difference is not stable across runs, so no percentage is quoted
+here — while a second carrier halved the time (1.94× and 2.00×), and the
+stalled-stream-alone control finished at the one-carrier time. On
 WebTransport, 32 streams × 256 KiB through 5% datagram loss completed in 2.19 s
 with no stall and 2.15 s with one stream stalled (−2.0%, inside the trial range),
 every moving stream byte-exact, at a peak relay RSS of 32.2 MiB and 61.8 MiB

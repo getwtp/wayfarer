@@ -100,23 +100,29 @@ RELAY=relayd TRIALS=5 node bench/coupling.mjs   # Rust relay
 node relayd/bench/coupling-wt.mjs               # WebTransport, 32 streams, 5% loss
 ```
 
-CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node 22.23.5), 2026-12-16, median of
-3 trials; every run byte-identical:
+CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node 22.23.5), 2026-12-16, the range
+of 3 trials; every run byte-identical:
 
 | 64 × 256 KiB, 1% loss, 40 ms RTT | Node reference | Rust relay (`relayd`) |
 |---|---|---|
-| one carrier, no stalled stream | 25.29 s [24.02..27.07] | 25.29 s [24.95..25.33] |
-| one carrier, one stalled stream | 24.85 s [22.65..26.40] | 24.38 s [22.94..24.53] |
-| stall cost to the other 63 | **−1.7%** | **−3.6%** |
-| two carriers, one stalled stream | 12.82 s [12.29..14.10] (1.94×) | 12.21 s [11.77..12.57] (2.00×) |
-| stalled stream alone on its own carrier | 23.89 s | 23.39 s |
+| one carrier, no stalled stream | 24.02–27.07 s | 24.95–25.33 s |
+| one carrier, one stalled stream | 22.65–26.40 s | 22.94–24.53 s |
+| two carriers, one stalled stream | 12.29–14.10 s (1.94×) | 11.77–12.57 s (2.00×) |
+| stalled stream alone on its own carrier | 23.45–26.46 s | 23.07–25.30 s |
 | peak sampled relay RSS | 128–157 MiB (in-process, counts the client too) | 20.9–24.5 MiB |
 
-**A stalled stream costs its neighbours nothing measurable.** −1.7% on Node and
-−3.6% on Rust are inside the trial range and in the wrong direction. Per-stream
-flow control is what bounds it: an unread stream can hold one 256 KiB stream
-window, 3% of the 8 MiB session window, and nothing else. Both relays agree, so
-this is a property of the wire design, not of an implementation.
+The rows are ranges and not medians on purpose: the spread here is wider than the
+differences between the rows the measurement is used to argue about, so a point
+figure would be false precision.
+
+**A stalled stream costs its neighbours nothing measurable.** The stalled and
+unstalled ranges overlap completely on both relays, and the sign of the
+difference is not stable: the same bench on the same host has given −1.7%, −3.6%,
++9.8% and −1.9% across runs. No percentage is quoted, because a number smaller
+than its own error bar is not a measurement. Per-stream flow control is what
+bounds the effect: an unread stream can hold one 256 KiB stream window, 3% of the
+8 MiB session window, and nothing else. Both relays agree, so this is a property
+of the wire design, not of an implementation.
 
 **What a second carrier recovers is capacity, not stall immunity.** 1.94× on
 Node and 2.00× on Rust: the other 63 finish in about half the time because two

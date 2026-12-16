@@ -592,15 +592,19 @@ second carrier recovers. Method and raw output live in
 [`bench/README.md`](../../bench/README.md) and `.github/workflows/bench.yml`;
 the runs below are the CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node
 22.23.5) on 2026-12-16, 64 streams × 256 KiB, 1% loss, 40 ms RTT, one stream
-reading 8 KiB and then stopping, median of 3 trials, every response checked
+reading 8 KiB and then stopping, the range of 3 trials, every response checked
 byte for byte.
 
 | | Node reference | Rust relay |
 |---|---|---|
-| one carrier, no stall | 25.29 s | 25.29 s |
-| one carrier, one stalled stream | 24.85 s (**−1.7%**) | 24.38 s (**−3.6%**) |
-| two carriers, one stalled stream | 12.82 s (**1.94×**) | 12.21 s (**2.00×**) |
-| stalled stream alone on its own carrier | 23.89 s | 23.39 s |
+| one carrier, no stall | 24.02–27.07 s | 24.95–25.33 s |
+| one carrier, one stalled stream | 22.65–26.40 s | 22.94–24.53 s |
+| two carriers, one stalled stream | 12.29–14.10 s (**1.94×**) | 11.77–12.57 s (**2.00×**) |
+| stalled stream alone on its own carrier | 23.45–26.46 s | 23.07–25.30 s |
+
+The rows are ranges and not medians on purpose: the trial-to-trial spread on
+this host is wider than the differences between the rows the measurement is used
+to argue about, so a point figure here would be false precision.
 
 ### 16.1 Binding: a stream is pinned, and capacity comes from attaching carriers
 
@@ -608,12 +612,18 @@ byte for byte.
   (§8.3). A relay **MUST NOT** move a live stream between carriers outside
   `RESUME`/`RESUMED`; a client that wants more capacity attaches a second carrier
   with the token and opens new streams on it.
-- **Why.** One stalled stream cost the other 63 nothing measurable on either
-  relay (−1.7% and −3.6%, inside the trial range and in the wrong direction), so
-  there is no coupling for a rebalancer to fix. A second carrier halved the
-  completion time on both (1.94× and 2.00×), and the isolated control — the
-  stalled stream alone on one carrier — finished at the one-carrier time, which
-  is what proves the gain is a second congestion window and not stall immunity.
+- **Why.** One stalled stream costs the other 63 nothing measurable on either
+  relay: the stalled and unstalled ranges overlap completely on both —
+  `22.65–26.40` against `24.02–27.07` s on the Node reference, `22.94–24.53`
+  against `24.95–25.33` s on the Rust relay — and the sign of the difference is
+  not stable. The same bench on the same host has given −1.7%, −3.6%, +9.8% and
+  −1.9% across runs, so no percentage is quoted: a number smaller than its own
+  error bar is not a measurement. What the ranges do support is that there is no
+  coupling for a rebalancer to fix. A second carrier halves the completion time
+  on both (1.94× and 2.00×), which is far outside that spread, and the isolated
+  control — the stalled stream alone on one carrier — finishes at the
+  one-carrier time, which is what proves the gain is a second congestion window
+  and not stall immunity.
 - **What this is not.** It is not a promise that every client uses two carriers.
   The default is one carrier; a second is the client's choice, and the relay only
   has to police the carrier cap (§8.1).
