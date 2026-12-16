@@ -151,8 +151,14 @@ async function stall({ host, port, streams, bytes, stall }) {
     await reading;
     return "done";
   });
+  // The claim under test is that the stalled stream costs only itself: its
+  // neighbours finish, and the stalled one reports whatever it got out. Its own
+  // writes are left pending on purpose — the relay stops granting it credit the
+  // moment its origin stops taking bytes — so they are not part of what is waited
+  // for, or the run would be measuring that stream's window and nothing else.
+  const neighbours = writing.filter((_, index) => index + 1 !== stall);
   await Promise.race([
-    Promise.all(writing),
+    Promise.all(neighbours),
     new Promise((resolve) => setTimeout(resolve, 90_000)),
   ]);
   const ms = performance.now() - started;

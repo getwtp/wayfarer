@@ -74,7 +74,7 @@ build, echo origin on loopback:
 | The service worker loads a page's HTML, CSS, image, script and `fetch()` with the relay's **WebSocket address dead** | 5 requests, title/`background-color`/image/`answer: 42` all correct, 252–267 ms |
 | 8 streams × 256 KiB byte-identical | 2.00 MiB in 68–72 ms (28–29 MiB/s), 9 QUIC streams (control + one per WTP stream) |
 | 8 streams × 1 MiB byte-identical | 8.00 MiB each way in 317 ms |
-| 7 streams × 768 KiB beside one stalled stream, 5% datagram loss both ways | byte-identical in 0.96–1.25 s, ≈630 of ≈12 000 datagrams dropped, stalled stream moved 0 bytes back |
+| 7 streams × 1 MiB beside one stalled stream, 5% datagram loss both ways | byte-identical in 1.4 s, 839 of ≈12 000 datagrams dropped, stalled stream moved 0 bytes back |
 | A v1 peer | sees version 1 and `carrier = 1` only |
 | A v2 peer | sees version 2 and `carrier = 1, 3` |
 | An attach that omits `carrier = 3` | `ERROR` `0x0001`, "webtransport is not in the offered carriers" |
@@ -85,23 +85,59 @@ The certificate is not a problem: Chrome accepts `relayd`'s default self-signed
 identity through `serverCertificateHashes` (ECDSA P-256, which is what Chrome
 requires for a pinned certificate hash).
 
-## Where the browser stops
+## The 900 KiB ceiling, and where it really was
 
-**One stalled stream costs more than its own window.** With 1 MiB per stream and
-one stream never read, the neighbours stop at ≈900 KiB of 1 MiB and the carrier
-never recovers — not even after the stalled stream is drained. The relay is left
-holding about 128 KiB per stuck stream in its scheduler (`can_write` false, the
-stream's own writer idle), and the client sees neither the tail nor the `FIN`.
+The carrier used to wedge at about 900 KiB per stream with one stream unread: the
+neighbours stopped short, the stalled stream got nothing back, and nothing
+recovered. It was not the browser, and it was not either flow-control window.
 
-At 768 KiB per stream the same shape completes; at 512 KiB it completes in
-129 ms. So the ceiling is one WTP window short of relayd's own check, and the
-stalled stream's window (256 KiB) is the part the browser's QUIC connection has
-to hold while its neighbours keep moving. This is reported, not worked around:
-the gate uses 768 KiB so that what it claims is true, and the 1 MiB case is open
-for A3/A4 with the numbers above. Two candidates remain indistinguishable from
-here — Chrome's WebTransport connection-level credit, or `relayd`'s late-credit
-path at a stream's fourth window — and the fact that draining the stalled stream
-does not clear it points at the relay rather than at the browser.
+`Conn::on_data` handed each arriving frame to the stream's socket task with
+`slot.ctl.send(...).await` on a queue sized in *items* (four). When the origin
+stopped taking bytes — which it does exactly when a client stops reading that
+stream — that queue filled, and the carrier task itself parked inside the await.
+The carrier is the task every stream is scheduled from, so once it parked,
+`pump` never ran again and no other stream was served. Traced on the wire: the
+carrier sat in `ctl.send` for the stalled stream for the whole run, its own
+`select!` never iterated again, and every `stream_writer` stayed idle with the
+scheduler still holding a frame, credit and channel room both available.
+
+What the ~900 KiB number always was: the sum of the relay's per-stream buffers
+(QUIC window, sink, scheduler queue, gate, the inbound queue, the origin's socket
+buffers). Under it the queue never fills; over it, one stream's backpressure
+became the whole carrier's. That is why it was per stream and independent of
+how many streams shared the connection, and why the two candidates below — the
+browser's connection credit and the late-credit path — were both innocent:
+
+| Candidate | What settled it |
+|---|---|
+| Chrome's connection-level credit | Two streams with one stalled wedged at the same per-stream figure as eight, so nothing shared was being spent; Chrome delivered 901 506 bytes to `wt.js` on the reading stream and then nothing at all, because nothing was being sent |
+| `relayd`'s late-credit path at a stream's fourth window | At the wedge the relay still held 160 KiB of unspent credit for that stream, the carrier had 7.8 MiB of its 8 MiB, and the client had emitted five `WINDOW` frames. Credit was never the binding constraint |
+| The Rust client | `relayd/test/webtransport.mjs` finishes the same 8 × 1 MiB shape with a stalled stream in 8 ms, so the wire and the windows were fine |
+
+### What changed
+
+The carrier must never wait on one stream. Two things enforce that now:
+
+- **The per-stream inbound queue is unbounded and never awaited.** What bounds it
+  is the receive window: a client cannot have more than one window (256 KiB by
+  default) handed to a stream's socket task, by either ledger, so the queue holds
+  bytes rather than items and cannot grow past the credit that was granted.
+- **Credit is earned by delivery, not by arrival.** `CarrierMsg::Consumed` goes
+  up once the origin socket has taken the bytes, and `RecvLedger::debit`/`deliver`
+  split the old combined `charge`: arrival debits, delivery replenishes by the
+  same half-window rule. A stream whose origin is slow therefore stops being
+  granted credit — it stalls itself — while every other stream keeps moving.
+
+The honest consequence, and the reason `browser/probe.js` changed with it: an
+unread stream's *own* writes now stop at its window instead of being swallowed
+into the relay's buffers. That is the behaviour the issue asked for ("unread data
+stalls only its own stream"), and it is measured rather than waited on: the gate
+waits for the neighbours and reports what the stalled stream managed.
+
+The browser gate now runs 1 MiB per stream, which is four WTP windows and the size
+that used to wedge: `7 × 1.00 MiB byte-identical in 1.4 s beside a stalled stream,
+839 datagrams dropped` under 5% loss, and 250 ms without loss. `850 KiB` is no
+longer a number anyone has to know.
 
 ## A relay bug this found
 

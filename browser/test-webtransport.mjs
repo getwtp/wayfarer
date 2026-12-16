@@ -219,18 +219,18 @@ try {
 
   // ---- 3. one stalled stream, its neighbours unaffected under loss -------
   //
-  // 768 KiB per stream, not `relayd`'s 1 MiB: the browser's QUIC connection has
-  // to hold the stalled stream's whole WTP window (256 KiB) plus what its
-  // neighbours have in flight, and a stream that wants a fourth window wedges
-  // both (docs/design/005-webtransport-carrier.md says what the numbers were).
+  // 1 MiB per stream, the size that used to wedge: it is four WTP windows, so the
+  // stalled stream fills its window and the relay's own per-stream buffers, and
+  // nothing else may wait on that. `docs/design/005-webtransport-carrier.md`
+  // records what used to happen here and why it cannot now.
   await test("7 streams finish beside a stalled one under 5% loss", async () => {
     const link = await lossyLink({ target: { host: "127.0.0.1", port: relay.wtPort }, drop: 0.05 });
     const page = await probePage(browser, { relayUrl: `ws://127.0.0.1:${relay.port}`, wt: `https://127.0.0.1:${link.port}` });
     try {
       const result = await page.evaluate(
-        `window.probe.stall({ host: "127.0.0.1", port: ${echoPort}, streams: 8, bytes: 786432, stall: 8 })`,
+        `window.probe.stall({ host: "127.0.0.1", port: ${echoPort}, streams: 8, bytes: 1048576, stall: 8 })`,
       );
-      const bytes = 786432;
+      const bytes = 1048576;
       for (const stream of result.streams) {
         if (stream.id === result.streams[result.streams.length - 1].id) {
           if (stream.sent === 0) throw new Error("the stalled stream never got a byte out");
