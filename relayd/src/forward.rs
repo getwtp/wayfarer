@@ -8,6 +8,12 @@
 //! Outbound bytes are not frames yet: they go to the carrier's scheduler, which
 //! decides which stream's bytes go out next (§3.5) and encodes them. This task
 //! waits for room in its own bounded queue and never blocks the carrier.
+//!
+//! It reaches its carrier through the stream's route, not through a channel it
+//! was born with, because a carrier can go away and a `RESUME` can put the stream
+//! on another one (draft 02 §7.5). While it has no carrier the task waits here
+//! with one chunk in hand, and the bytes it already handed over are in the
+//! stream's replay buffer.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -42,6 +48,9 @@ pub struct Stream {
     pub slot: StreamSlot,
     pub ctl: mpsc::UnboundedReceiver<StreamCtl>,
     pub cfg: Arc<Config>,
+    /// §3.5: this session negotiated `stream-resume`, so what is read here is
+    /// held in the stream's replay buffer until the client confirms it.
+    pub resume: bool,
 }
 
 /// A refusal that becomes a `RESET` on this stream: the code and the reason that
@@ -68,12 +77,12 @@ impl From<std::io::Error> for Refusal {
 
 pub async fn run(stream: Stream) {
     let id = stream.id;
-    let tx = stream.carrier_tx.clone();
+    let route = stream.slot.route.clone();
     let session = stream.session.clone();
     match dial(&stream).await {
         Ok(socket) => forward(stream, socket).await,
         Err(refusal) => {
-            let _ = tx
+            route
                 .send(CarrierMsg::Reset {
                     id,
                     code: refusal.code,
@@ -131,8 +140,9 @@ async fn forward(mut stream: Stream, socket: TcpStream) {
     // The pacing group is the resolved destination, not the name that was asked
     // for: two names for one address share one budget.
     if let Ok(peer) = socket.peer_addr() {
-        let _ = stream
-            .carrier_tx
+        stream
+            .slot
+            .route
             .send(CarrierMsg::Dialed {
                 id: stream.id,
                 dest: peer.to_string(),
@@ -154,19 +164,16 @@ async fn forward(mut stream: Stream, socket: TcpStream) {
                     match writer.write_all(&bytes).await {
                         Ok(()) => {
                             // The window the client is owed follows what this
-                            // socket took, never what merely arrived.
+                            // socket took, never what merely arrived. Credit for
+                            // a carrier that is gone is worth nothing, so this is
+                            // the one message that is dropped rather than waited
+                            // on: a resumed stream takes the new carrier's windows
+                            // anyway (§9.4).
                             let taken = bytes.len() as u32;
-                            if stream
-                                .carrier_tx
-                                .send(CarrierMsg::Consumed {
-                                    id: stream.id,
-                                    bytes: taken,
-                                })
-                                .await
-                                .is_err()
-                            {
-                                break;
-                            }
+                            stream.slot.route.send_now(CarrierMsg::Consumed {
+                                id: stream.id,
+                                bytes: taken,
+                            });
                             Outcome::Continue
                         }
                         Err(err) => Outcome::Reset(err.into()),
@@ -194,7 +201,8 @@ async fn forward(mut stream: Stream, socket: TcpStream) {
             Outcome::Continue => {}
             Outcome::Reset(refusal) => {
                 let _ = stream
-                    .carrier_tx
+                    .slot
+                    .route
                     .send(CarrierMsg::Reset {
                         id: stream.id,
                         code: refusal.code,
@@ -204,11 +212,14 @@ async fn forward(mut stream: Stream, socket: TcpStream) {
                 break;
             }
             Outcome::Eof => {
+                // A `FIN` with no carrier to carry it waits for one: the stream
+                // ended during the gap, and §7.4 delivers that as its end state
+                // rather than as a lost stream.
                 let sent = stream
-                    .carrier_tx
+                    .slot
+                    .route
                     .send(CarrierMsg::Fin { id: stream.id })
-                    .await
-                    .is_ok();
+                    .await;
                 if !sent {
                     break;
                 }
@@ -224,14 +235,25 @@ async fn forward(mut stream: Stream, socket: TcpStream) {
                 // one chunk in hand.
                 stream.gate.room().await;
                 let bytes = Bytes::copy_from_slice(&buf[..n]);
+                // §7.2: from here the bytes are this stream's, whether or not a
+                // carrier is there to take them, so a resume repeats them instead
+                // of asking a socket that has moved on for them again.
+                if stream.resume {
+                    stream
+                        .slot
+                        .ledger
+                        .lock()
+                        .expect("ledger")
+                        .read_from_origin(bytes.clone());
+                }
                 let sent = stream
-                    .carrier_tx
+                    .slot
+                    .route
                     .send(CarrierMsg::Data {
                         id: stream.id,
                         bytes,
                     })
-                    .await
-                    .is_ok();
+                    .await;
                 if !sent {
                     break;
                 }

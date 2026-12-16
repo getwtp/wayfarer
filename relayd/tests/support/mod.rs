@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -21,6 +22,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use wtp::frame::PREFACE;
 use wtp::wire::caps::{Cap, Encoding, CARRIER, CARRIER_WS, SESSION_RESUME, STREAM_RESUME};
 use wtp::wire::hello::{self, Hello};
+use wtp::wire::resume;
 
 use relayd::{codec, serve_ws, Config, Shared};
 
@@ -242,4 +244,68 @@ pub fn fin(stream: u32) -> Vec<u8> {
 
 pub fn window(stream: u32, increment: u32) -> Vec<u8> {
     codec::window(stream, increment)
+}
+
+/// §7.2: the client's half of the reattach handshake.
+pub fn resume(entries: &[(u32, u32, u32, u8, u16)]) -> Vec<u8> {
+    let states: Vec<resume::StreamState> = entries
+        .iter()
+        .map(
+            |(stream, recv_offset, sent_offset, flags, code)| resume::StreamState {
+                stream: *stream,
+                recv_offset: *recv_offset,
+                sent_offset: *sent_offset,
+                flags: *flags,
+                code: *code,
+            },
+        )
+        .collect();
+    codec::resume(&states).expect("encode resume")
+}
+
+/// One `RESUMED` entry, as the relay reported it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct State {
+    pub stream: u32,
+    pub recv_offset: u32,
+    pub sent_offset: u32,
+    pub flags: u8,
+    pub code: u16,
+}
+
+/// The `RESUMED` payload out of a frame, if that frame is one.
+pub fn resumed(frame: &Frame) -> Option<Vec<State>> {
+    if frame.kind != wtp::frame::RESUMED {
+        return None;
+    }
+    Some(
+        resume::decode(&frame.payload)
+            .expect("decode resumed")
+            .into_iter()
+            .map(|e| State {
+                stream: e.stream,
+                recv_offset: e.recv_offset,
+                sent_offset: e.sent_offset,
+                flags: e.flags,
+                code: e.code,
+            })
+            .collect(),
+    )
+}
+
+/// A TCP origin that writes `payload` as fast as the ring will take it and then
+/// closes. Deterministic bytes, so a resume can be compared rather than counted.
+pub async fn source(payload: Vec<u8>) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind source");
+    let port = listener.local_addr().expect("source address").port();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let payload = payload.clone();
+            tokio::spawn(async move {
+                let _ = socket.write_all(&payload).await;
+                let _ = socket.shutdown().await;
+            });
+        }
+    });
+    port
 }

@@ -8,6 +8,31 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **Stream resumption (v2-plan A5, the stream half).** A carrier that dies
+  mid-transfer no longer takes its streams with it. On a session where both sides
+  advertise `stream-resume`, `relayd` keeps a per-stream received and sent offset,
+  a replay buffer of the bytes the client has not confirmed, and the stream's
+  `FIN`/`RESET` state; the stream's task outlives the carrier through a movable
+  route and waits for a `RESUME` instead of ending. The handshake is §7's, to the
+  frame: `RESUME` carries the client's offsets and half-close state, `RESUMED`
+  answers with the streams that survived and their two offsets, and a stream
+  absent from the answer is reset by the client. Each side retransmits only bytes
+  at or above the offset the other reports, under the new carrier's windows. A
+  carrier still alive when its streams move is **fenced**: closed without
+  `GOAWAY` — whose implicit reset would kill the streams that just moved — and
+  the move waits for it to answer, so two carriers never write one stream. An
+  offset the client cannot have is `PROTOCOL_VIOLATION` on that stream; one whose
+  bytes the relay has already released is `INTERNAL`; a second `RESUME` or a
+  `CONNECT` before `RESUMED` is a fault. The gate: `relayd/tests/stream_resume.rs`
+  drops a carrier mid-transfer and compares the finished megabyte byte for byte
+  (304 KiB received, 208 KiB replayed, no gap and no duplicate), and pins the
+  replay, expiry and fencing failures. Memory: a session holds at most
+  `retained_bytes` (8 MiB by default) for streams it may still resume, whatever
+  was in flight — measured at exactly 8 MiB with 8 MiB in flight and trimmed to a
+  configured 2 MiB in the budget test. `stream-resume` is advertised only with
+  `session-resume` and only when `--stream-resume` is not `off`; new in `relayd`:
+  `src/replay.rs`, `src/route.rs`, `src/carrier/resume.rs`.
+
 - **Session resumption (v2-plan A5, the session half).** A session now outlives
   its carriers inside a grace window instead of being dissolved with them: a
   `HELLO` response issues a rotating single-use token, and a client that presents
