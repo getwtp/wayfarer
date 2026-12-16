@@ -45,8 +45,9 @@ HTML arrives through us) and the test origin page (CSS, image and a script
 
 Root-absolute and absolute URLs still resolve against the harness origin, so
 they have to be mapped: a `Location` or `Refresh` in the head by `rewrite.js`, and
-the URL-bearing attributes and CSS `url()` values in a body by the
-[`rewriter/`](../rewriter/) crate, which the worker calls through WASM.
+the URL-bearing attributes and CSS `url()` values in a body by
+[getwtp/rewriter](https://github.com/getwtp/rewriter), whose release asset
+(`rewriter.wasm`, pinned by `browser/fetch-rewriter.mjs`) the worker calls.
 
 What is still out of reach, and named rather than hidden:
 
