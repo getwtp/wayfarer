@@ -8,6 +8,18 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **Draft 02 §12's interop matrix, run against the shipped client and the shipped relay.**
+  `relay/test/interop.test.mjs` drives the `wtp` core from `browser/wtp.wasm` — the same
+  artifact every host loads — through `c/waf.h` against the real relay, which is the pair no
+  suite had put together before: a v2 client settles 2, opens a stream on its carrier and moves a
+  window's worth of bytes, and a stream-scoped frame for it from a second carrier of the same
+  session resets only that stream (`PROTOCOL_VIOLATION`, session alive and still carrying bytes);
+  a v1 client negotiating 2 sees a v1 peer in every respect, `DATAGRAM` and `CONNECT proto = 2`
+  refused by `RESET`/`BLOCKED_BY_POLICY` with the connection alive; a v2 client whose relay
+  selects 1 downgrades, sends no v2-only frame and moves 300 KB byte-identically; and an unknown
+  capability marked `required` ends that connection with `ERROR`/`NO_COMMON_CAPABILITY` while
+  the same capability optional is skipped. The wasm driver moved to
+  `relay/test/wasm-driver.mjs` and the integration suite uses it too.
 - **The reference relay negotiates version 2, and a session can hold several carriers.**
   A v2 client's `HELLO` settles version 2 and gets a version-2 caps answer (the flags byte
   included) and a single-use session token; a v1 client settles version 1 and sees exactly the
@@ -48,6 +60,16 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Changed
 
+- **`wtp` pinned at `v1.5.0`.** The tag `browser/fetch-wtp.mjs` downloads, the tag CI's
+  vectors-parity job reads `tests/vectors.json` from, and the tag the README lists, all the same
+  one now that the two halves of A1 agree. v1.5.0 is draft 02 §8's session/carrier split and §2's
+  version negotiation: the shipped client offers version 2 and is a plain v1 client on the wire
+  when the relay answers 1, and a relay that answers 2 gets a session token and per-carrier
+  windows. No frame, field, vector or `waf_*` export changed, so the service worker, the C
+  client and the bench speak it without an edit.
+- **A relay can be pinned to one version.** `createRelay({ maxVersion: 1 })` answers every
+  client with 1 and is a v1 peer for the rest of the connection (§2.2) — what a relay built
+  before v2 does, and what the interop matrix's downgrade row is measured against.
 - **`wtls` moved to its own repository.** [getwtp/wtls](https://github.com/getwtp/wtls) is the
   TLS 1.3 client now, at `v0.1.0`, extracted with its history, its `wts_*` ABI, its wasm build
   and its size gate. The browser path consumes the release asset instead of a crate in this tree:

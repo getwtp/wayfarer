@@ -6,6 +6,7 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "start": "node src/relay.mjs",
+    "pretest": "node ../browser/fetch-wtp.mjs",
     "test": "node --test test/*.test.mjs",
     "build:wasm": "node ../browser/fetch-wasm.mjs",
     "fetch:wasm": "node ../browser/fetch-wasm.mjs",

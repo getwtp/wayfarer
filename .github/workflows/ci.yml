@@ -16,10 +16,9 @@ env:
 
 # The four libraries are consumed at pinned tags, not from this tree: the wasm
 # assets from browser/fetch-{wtp,wtls,rewriter}.mjs and, here, the translator's
-# vendored vectors. The curl's tag has to carry the vendored copy that matches
-# spec/vectors.json — v1.4.0, the release with the version-2 vectors — or this
-# job checks a copy of the contract nobody runs. The wasm pin in fetch-wtp.mjs
-# moves on its own schedule, when a host starts speaking the new wire.
+# vendored vectors. The curl's tag has to be the one browser/fetch-wtp.mjs pins —
+# v1.5.0 — so this job checks the copy of the contract the worker actually runs;
+# the two pins must agree.
 jobs:
   vectors-parity:
     name: vectors — the crate's copy is the contract's
@@ -28,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: The translator's vendored vectors match spec/vectors.json
         run: |
-          curl -sSL https://raw.githubusercontent.com/getwtp/translator/v1.4.0/tests/vectors.json \
+          curl -sSL https://raw.githubusercontent.com/getwtp/translator/v1.5.0/tests/vectors.json \
             | diff -u spec/vectors.json -
 
   relay:
@@ -45,6 +44,7 @@ jobs:
           cache: npm
           cache-dependency-path: relay/package-lock.json
       - run: npm ci
+      - run: npm run build:wasm
       - run: npm test
 
   integration:
