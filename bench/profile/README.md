@@ -113,7 +113,9 @@ inferno-flamegraph reports/profile/ws/flame-ws.collapsed > reports/profile/flame
 ```
 
 `perf record` needs `kernel.perf_event_paranoid` at 1 or lower:
-`sudo sysctl -w kernel.perf_event_paranoid=1`.
+`sudo sysctl -w kernel.perf_event_paranoid=1`. Use the dwarf call graph (`-g`,
+the default here); `--call-graph fp` produced reversed stacks on this release
+build. The committed graphs in `reports/` are dwarf recordings.
 
 ## What the WebTransport client has to do that a `ws` client does not
 

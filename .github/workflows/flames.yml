@@ -34,7 +34,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: Build the relay and the load generator
         run: |
-          RUSTFLAGS="-C force-frame-pointers=yes" cargo build --release --manifest-path relayd/Cargo.toml
+          cargo build --release --manifest-path relayd/Cargo.toml
           cargo build --release --manifest-path bench/profile/Cargo.toml
       - name: perf
         run: |

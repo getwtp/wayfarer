@@ -459,10 +459,10 @@ async function attached(relay, origins, outDir) {
   const jobs = [
     {
       name: "flame",
-      // Frame pointers: a release build without them leaves most optimized
-      // frames unsymbolisable, and a flamegraph that is 77% `[unknown]` says
-      // nothing about the copy path.
-      argv: ["record", "-F", "499", "--call-graph", "fp", "-p", String(relay.pid), "-o", path.join(outDir, `flame-${tag}.data`), "--", "sleep", String(seconds)],
+      // Dwarf call graphs (`-g`): on this release build `--call-graph fp`
+      // produced reversed, unusable stacks, while `-g` resolves the socket and
+      // quinn frames well enough to show where the bytes are copied.
+      argv: ["record", "-F", "499", "-g", "-p", String(relay.pid), "-o", path.join(outDir, `flame-${tag}.data`), "--", "sleep", String(seconds)],
     },
     {
       name: "stat",

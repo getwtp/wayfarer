@@ -108,6 +108,33 @@ where the WebSocket path spends its time.
 allocations and 75 KB per frame**. The bytes requested exceed the frame size, so
 the data path is copying, not only allocating.
 
+### Where the CPU goes — `reports/flame-ws.svg`, `reports/flame-wt.svg`
+
+`perf record -F 499 -g -p <relay>` for a saturated run of each carrier, collapsed
+with inferno (`reports/flame-ws.collapsed` is the text form). The leaves are
+partly unsymbolised because the copy loops are inlined into libc, but the stacks
+above them are the relay's own frames, and they say one thing clearly:
+
+- **WebSocket: 75.7% of relay samples are inside the socket read/write path** —
+  39.9% beneath `<TcpStream>::poll_read_priv → recv` and 35.8% beneath
+  `<TcpStream>::poll_write_priv → send`, with libc as the leaf. The relay's own
+  user-space code (scheduler 2.0%, session lookup 0.3%, pool 0.2%, forwarding 0.2%)
+  is a rounding error beside the kernel copies. The WebSocket path is
+  **syscall-and-copy bound**, not parser bound: 0.8 syscalls per 64 KiB frame,
+  but each one copies 64 KiB, and tungstenite copies it again into an owned
+  `Bytes`. That is why the fix in item 3 below is "stop copying", not "parse
+  less".
+- **WebTransport: the cost is the crypto and quinn.** `ring`'s AES-GCM update
+  (10.6%) and CTR32 encryption (2.8%), `quinn_proto` packet building (3.5% +
+  1.4% + 1.1%), and the connection driver (2.1%). Only 12.9% is socket reads and
+  none is socket writes: writes go into quinn's buffers in user space. The 3.0×
+  per-KiB cost of WT over WS is therefore mainly TLS record encryption, which is
+  fixed per byte and cannot be removed without changing the carrier.
+
+Only the dwarf (`-g`) recording is committed: a `--call-graph fp` attempt on the
+same build produced reversed, unusable stacks and was discarded rather than
+published as a picture.
+
 **Cycles per byte was not obtainable.** The CI runner's PMU is hidden from guests:
 `perf stat -e cycles,instructions` returns "No supported events found / The
 cycles event is not supported". CPU-seconds per KiB is the unit here; `--attach`
