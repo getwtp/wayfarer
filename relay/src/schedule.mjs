@@ -187,6 +187,9 @@ export class CarrierSchedule {
     stream.pendingBytes -= allowed;
     stream.pending.shift();
     if (allowed !== chunk.length) stream.pending.unshift(chunk.subarray(allowed));
+    // draft 02 §7.4: what a carrier took is what a resume may have to send
+    // again, so it is retained until the client confirms it.
+    this.carrier.session.streams.resumption.recordSent(stream, piece, allowed);
     return allowed;
   }
 

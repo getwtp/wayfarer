@@ -169,6 +169,23 @@ jobs:
       - name: Throughput — one trial per relay, a correctness check
         run: TRIALS=1 node bench/throughput.mjs --bytes=33554432 --client=rust
 
+  interop:
+    name: interop — the A6 matrix, carrier × version × feature
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relayd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: cargo build --release
+      - run: npm ci --prefix ../relay
+      - name: Rust↔Node cells, real transfers and real refusals
+        run: node test/matrix.mjs
+
   bench:
     name: bench — WTP against Wisp
     runs-on: ubuntu-latest

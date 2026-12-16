@@ -54,7 +54,7 @@ test("v2 client: version 2 settles, caps are v2-encoded and a token is issued", 
   assert.ok(ids.includes(P.CAPS.CARRIER), "the relay advertises the ws carrier");
   assert.ok(ids.includes(P.CAPS.RESOLVE), "resolve stays advertised");
   assert.ok(ids.includes(P.CAPS.SESSION_RESUME), "a session outlives its carriers");
-  assert.ok(!ids.includes(P.CAPS.STREAM_RESUME), "RESUME is not implemented, so not offered");
+  assert.ok(ids.includes(P.CAPS.STREAM_RESUME), "and a stream outlives its carrier");
 
   // §3.4: the answer that settles 2 is written with v2 caps. Re-encoding those
   // caps as v2 must reproduce the wire exactly; as v1 it would not.

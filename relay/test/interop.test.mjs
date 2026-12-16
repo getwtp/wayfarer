@@ -122,7 +122,7 @@ test("v2 client, v2 relay: version 2 settles and bytes round-trip", async () => 
     ).caps;
     assert.ok(caps.some((c) => c.id === P.CAPS.CARRIER), "the relay advertises the ws carrier");
     assert.ok(caps.some((c) => c.id === P.CAPS.SESSION_RESUME), "and a session outliving its carriers");
-    assert.ok(!caps.some((c) => c.id === P.CAPS.STREAM_RESUME), "and never a feature it does not serve");
+    assert.ok(caps.some((c) => c.id === P.CAPS.STREAM_RESUME), "and a stream surviving its carrier");
 
     // A stream opens on the carrier and a whole window's worth comes back
     // byte-identical.

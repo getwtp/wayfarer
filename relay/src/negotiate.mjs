@@ -70,20 +70,25 @@ const CAPABILITIES = new Map([
 export const WS_CARRIER = 1;
 
 /// What the relay advertises. `carrier` and `resolve` are what a v1 client
-/// already sees; `session-resume` is the one v2 feature this build serves,
-/// because a session survives the carriers it is attached through (§8.4).
-/// `stream-resume` is deliberately absent: `RESUME`/`RESUMED` are not
-/// implemented, so a relay that advertised it would promise a stream survives
-/// a carrier change and then drop it.
-export function serverCaps(version, { priority = false } = {}) {
+/// already sees; `session-resume` and `stream-resume` are served when the relay
+/// keeps a session across its carriers (§8.4) and reconciles the two stream
+/// tables before either side retransmits (§7). `stream-resume` is only
+/// advertised beside `session-resume` because §3.5.2 says it is meaningless
+/// without it — a stream cannot outlive a session that did not.
+export function serverCaps(version, { priority = false, sessionResume = false, streamResume = false } = {}) {
   const caps = [
     { id: CAPS.CARRIER, value: Buffer.from([WS_CARRIER]) },
     { id: CAPS.RESOLVE, value: Buffer.alloc(0) },
   ];
-  // �3.5: `priority = 1` means weight and parent are actually scheduled by, so
+  // §3.5: `priority = 1` means weight and parent are actually scheduled by, so
   // only a relay with a scheduler advertises it.
   if (priority) caps.push({ id: CAPS.PRIORITY, value: Buffer.from([1]) });
-  if (version >= VERSION_V2) caps.push({ id: CAPS.SESSION_RESUME, value: Buffer.alloc(0) });
+  if (version >= VERSION_V2 && sessionResume) {
+    caps.push({ id: CAPS.SESSION_RESUME, value: Buffer.alloc(0) });
+    // §3.5.2: `stream-resume` without `session-resume` is meaningless and must
+    // be ignored, so it is only ever advertised beside it.
+    if (streamResume) caps.push({ id: CAPS.STREAM_RESUME, value: Buffer.alloc(0) });
+  }
   return caps;
 }
 

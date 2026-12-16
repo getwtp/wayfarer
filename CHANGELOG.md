@@ -8,6 +8,30 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **Node relay: session and stream resumption, and the A6 interop matrix.** The
+  reference relay now speaks the same resumption the Rust relay does, so the
+  matrix can compare the two implementations instead of one of them being the
+  only peer that keeps a stream. `stream-resume` is advertised with
+  `session-resume` on a version-2 `HELLO`; a carrier that dies mid-transfer
+  leaves its streams in a retained table bounded in count
+  (`retainedStreams`, 64) and bytes (`retainedBytes`, 8 MiB, clamped to
+  `maxStreams × initStreamWindow`), oldest evicted first; `RESUME` reconciles the
+  tables before either side retransmits, `RESUMED` names the survivors and their
+  two offsets, a stream absent from it is the client's to reset, bytes below the
+  reported offset are never re-sent, an offset above what was sent is
+  `PROTOCOL_VIOLATION` on that stream and one below released bytes is `INTERNAL`,
+  a repeated id, a second `RESUME` and a `CONNECT` before `RESUMED` are faults,
+  a client that sends no `RESUME` loses its retained streams, and a carrier still
+  alive when its token is presented is fenced: closed without `GOAWAY`, with the
+  streams moved only after it answers. Session tokens are now also bound to the
+  address they were issued to. `sessionResume`, `streamResume` and the two
+  retention budgets are `createRelay` options and default on.
+  `relay/test/resume.test.mjs` pins the happy path and every fail-closed case.
+  New: `docs/interop-matrix.md` and `relayd/test/matrix.mjs`, the latter run by
+  the `interop` CI job — carrier × peer version × feature, each cell a real
+  transfer or refusal against both relays, with the three WebTransport cells the
+  in-tree QUIC client cannot drive yet recorded as gaps and their owner named.
+
 - **Stream resumption (v2-plan A5, the stream half).** A carrier that dies
   mid-transfer no longer takes its streams with it. On a session where both sides
   advertise `stream-resume`, `relayd` keeps a per-stream received and sent offset,
@@ -49,8 +73,7 @@ All notable changes to Wayfarer are documented here. The format follows
   when this is on — `--session-resume=off`, `--retained-streams=N`,
   `--retained-bytes=N` — and with it off no token is issued and a session ends
   with its last carrier. New in `relayd`: `src/retain.rs` and the session's
-  retained-table accessors. `RESUME`/`RESUMED` and `stream-resume` are untouched
-  and still unimplemented here.
+  retained-table accessors.
 
 - **The browser's WebTransport carrier (v2-plan A2, the browser half).** The
   service worker can now be told to carry the page over QUIC instead of a

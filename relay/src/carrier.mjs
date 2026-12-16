@@ -39,6 +39,9 @@ export class Carrier {
     this.greeted = false;
     this.closed = false;
     this.idle = null;
+    // §7.1: `RESUME` is the first frame after `HELLO` on a session that
+    // negotiated `stream-resume`, and it is once per carrier.
+    this.resumeSeen = false;
     // Per carrier, because every carrier has its own HELLO (§8.2, §11).
     this.sendWindow = 0;
     this.recvWindow = config.initSessionWindow;
@@ -139,7 +142,7 @@ export class Carrier {
     // answered normally and a fresh session is started in its place. The token
     // is only spent by a join that succeeds, so a carrier refused for its
     // capabilities leaves the chain the client holds intact.
-    const resumed = version >= VERSION_V2 ? this.sessions.lookup(header.session) : null;
+    const resumed = version >= VERSION_V2 ? this.sessions.lookup(header.session, this.ip) : null;
     const session = resumed ?? this.sessions.create({ ip: this.ip, version });
     try {
       session.join(this, { version, caps });
@@ -171,7 +174,11 @@ export class Carrier {
           initSessionWindow: this.config.initSessionWindow,
           maxFrame: this.config.maxFrame,
           maxDatagram: 0,
-          caps: serverCaps(version, { priority: this.config.priority }),
+          caps: serverCaps(version, {
+            priority: this.config.priority,
+            sessionResume: this.config.sessionResume,
+            streamResume: this.config.streamResume,
+          }),
           // §3.4: the caps encoding follows the version this frame settles.
         capsVersion: version,
       }),
@@ -180,6 +187,21 @@ export class Carrier {
 
   onFrame(f) {
     const v2 = this.version >= VERSION_V2;
+    // §7.1: on a session that negotiated `stream-resume`, `RESUME` is the first
+    // frame after `HELLO`. A client that sends anything else either finished
+    // its handshake already or never meant to keep a session, and either way
+    // nothing waits for it: a new `CONNECT` is refused, and any stream still
+    // waiting for a resume is dropped.
+    if (this.session.streamResume && !this.resumeSeen && f.type !== T.RESUME) {
+      if (f.type === T.CONNECT && this.session.hasUnbound) {
+        // §7.4: a new stream waits for `RESUMED`; its id is consumed.
+        if (f.stream > this.session.streams.lastStreamId) {
+          this.session.streams.lastStreamId = f.stream;
+        }
+        return this.send(resetFrame(f.stream, CODE.PROTOCOL_VIOLATION, "CONNECT before RESUME"));
+      }
+      if (this.session.hasUnbound) this.session.dropUnbound();
+    }
     switch (f.type) {
       case T.CONNECT:
         return this.session.streams.connect(this, f);
@@ -212,9 +234,19 @@ export class Carrier {
           ),
         );
       case T.RESUME:
-        // §7.4: only once both sides advertised stream-resume, which this build
-        // never does. A v1 peer does not know the id and ignores it (§4).
-        if (v2) return this.fail(CODE.PROTOCOL_VIOLATION, "RESUME without stream-resume");
+        // §7.4: only once both sides advertised stream-resume. A v1 peer does
+        // not know the id and ignores it (§4).
+        if (v2) {
+          if (!this.session.streamResume) {
+            return this.fail(CODE.PROTOCOL_VIOLATION, "RESUME without stream-resume");
+          }
+          if (this.resumeSeen) {
+            // §7.4: once per carrier.
+            return this.fail(CODE.PROTOCOL_VIOLATION, "second RESUME");
+          }
+          this.resumeSeen = true;
+          return this.session.streams.resume(this, f.payload);
+        }
         return;
       default:
         // Unknown frames are ignored by design, and RESUMED from a client is
@@ -232,6 +264,21 @@ export class Carrier {
   shutdown(reason) {
     this.send(goawayFrame(this.lastStreamId, CODE.PROTOCOL_VIOLATION, reason));
     this.ws.close();
+  }
+
+  /// §7.5: this carrier is fenced because a token was used while it was still
+  /// alive. It is closed abruptly — a transport close, never `GOAWAY`, whose
+  /// implicit reset would kill the streams that are about to move — and
+  /// everything it held is released in the same step, before the resume answers.
+  fence() {
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.idle);
+    this.schedule.stop();
+    this.ws.terminate();
+    const session = this.session;
+    this.session = null;
+    session?.detach(this);
   }
 
   close() {

@@ -143,6 +143,23 @@ export class TestClient {
     this.send(P.finFrame(id));
   }
 
+  /// §7.2: the client's half of the reattach handshake.
+  resume(entries) {
+    this.send(P.resumeFrame(entries));
+  }
+
+  /// Waits for `RESUMED` and returns its entries (§7.3).
+  async resumed(ms = 2000) {
+    const frame = await this.next((f) => f.type === P.T.RESUMED, ms);
+    return P.decodeResume(frame.payload);
+  }
+
+  /// §7.5: a carrier that dies rather than closes — what a resume is for. No
+  /// close frame, so the relay sees a transport loss like any network drop.
+  drop() {
+    this.ws.terminate();
+  }
+
   grant(id, bytes) {
     this.send(P.windowFrame(id, bytes));
   }
