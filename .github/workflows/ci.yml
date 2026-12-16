@@ -93,7 +93,7 @@ jobs:
       - run: npm ci --prefix relay
       - run: npm run build:wasm --prefix relay
       - run: node browser/size.mjs
-      - run: node --test browser/jar.test.mjs browser/rewrite.test.mjs
+      - run: node --test browser/jar.test.mjs browser/rewrite.test.mjs browser/wt.test.mjs
       - run: node browser/test.mjs
 
   corpus:
@@ -158,6 +158,10 @@ jobs:
         run: node test/interop.mjs
       - name: WebTransport carrier — transfer, refusals, a stalled stream under loss
         run: node test/webtransport.mjs
+      - name: Browser over WebTransport — the worker's page on QUIC, and the v1 refusals
+        run: |
+          npm run build:wasm --prefix ../relay
+          node ../browser/test-webtransport.mjs
       - name: Soak — 64 MiB and 100 streams
         run: node test/soak.mjs --bytes=67108864 --streams=100 --seconds=10
       - name: Throughput — one trial per relay, a correctness check

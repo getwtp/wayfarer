@@ -33,7 +33,7 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 | [getwtp/translator](https://github.com/getwtp/translator) | WTP core, crate `wtp`, compiled to WASM. Its own repository since 1.1.0; this tree loads the pinned release asset (`node browser/fetch-wtp.mjs`) and keeps the JS face. | Rust |
 | [getwtp/http](https://github.com/getwtp/http) | TLS + HTTP/1.1 + the `wayfarer fetch` binary, crate `wayfarer-http`. Its own repository since 1.1.0. | Rust |
 | `c/` | `wayfetch`: a hand-written HTTP/1.1 client for the `waf_*` C ABI, and its Node host. | C + JS |
-| `browser/` | Service worker, harness page, JS face over `wtp.wasm`, and the headless-browser test. | JS + HTML |
+| `browser/` | Service worker, harness page, JS face over `wtp.wasm`, its two carriers (WebSocket and WebTransport), and the headless-browser tests. | JS + HTML |
 | `bench/` | Lossy-link benchmark: WTP against the reference Wisp implementation, through an emulated TCP path. | JS |
 | `corpus/` | Compatibility corpus: one case per channel through the service worker, with every known failure attributed to a component. | JS |
 | `relay/test/client.mjs` | Minimal WTP client used only by tests. | JS |
@@ -65,7 +65,8 @@ node browser/fetch-wtls.mjs   # the pinned wtls.wasm; the crate is getwtp/wtls n
 # Browser path: headless Chrome loads a page through the service worker (needs Chrome or Edge)
 node browser/test.mjs
 node browser/size.mjs    # the TLS wasm against its 640 KiB budget
-node --test browser/jar.test.mjs browser/rewrite.test.mjs
+node --test browser/jar.test.mjs browser/rewrite.test.mjs browser/wt.test.mjs
+node browser/test-webtransport.mjs   # the same page over QUIC; needs `cargo build --release` in relayd
 
 # Corpus: every channel through the service worker, in Chromium, Firefox and WebKit
 cd corpus && npm install && npx playwright install chromium && node run.mjs --engines=chromium

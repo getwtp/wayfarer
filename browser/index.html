@@ -15,6 +15,12 @@
   try {
     const script = new URL("/sw.js", location.origin);
     script.searchParams.set("relay", relay);
+    // Everything else a carrier needs is passed through untouched: `carrier`,
+    // `wt` and `wt-hash` for WebTransport, nothing for the WebSocket default.
+    for (const name of ["carrier", "wt", "wt-hash"]) {
+      const value = params.get(name);
+      if (value !== null) script.searchParams.set(name, value);
+    }
     await navigator.serviceWorker.register(script, { scope: "/", type: "module" });
     await navigator.serviceWorker.ready;
     status.textContent = "service worker ready";

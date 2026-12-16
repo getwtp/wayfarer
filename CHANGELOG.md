@@ -8,6 +8,44 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Added
 
+- **The browser's WebTransport carrier (v2-plan A2, the browser half).** The
+  service worker can now be told to carry the page over QUIC instead of a
+  WebSocket: `?carrier=webtransport&wt=https://127.0.0.1:<port>&wt-hash=<digest>`
+  on the harness registers a worker that opens one WebTransport connection per
+  carrier, sends the preface and the core's `HELLO` on a control stream, and
+  gives every WTP stream its own QUIC stream, opened with the stream id as a
+  varint and kept open past the client's `FIN` so late `WINDOW` credit still
+  arrives. WebSocket stays the default and nothing that works today changed
+  behaviour. New in `browser/`: `transport.js` (which carrier), `wt.js` (the
+  carrier), `frames.js` (the frame header and `HELLO` capabilities a carrier must
+  read), `cdp.mjs` (the DevTools plumbing both browser gates share),
+  `probe.html`/`probe.js` (the page the gate drives), and
+  `test-webtransport.mjs`. A headless page now proves, against
+  `relayd --wt-port`: the worker loading a page with its WebSocket address dead
+  (5 requests, 252 ms), 8 streams × 256 KiB byte-identical over 9 QUIC streams,
+  and 7 streams finishing beside one that is never read through a 5% loss proxy.
+  The pinned `wtp.wasm` (v1.5.1) cannot say which transport it is on — its client
+  offers `carrier = 1` alone and the ABI has no parameter for it — so the carrier
+  adds its own `carrier = 3` entry to the offer on the way out; when the
+  translator's ABI can express it, that goes away. Known limit, measured:
+  1 MiB per stream beside a stalled reader wedges the carrier at ≈900 KiB, so the
+  gate uses 768 KiB and the rest is reported in
+  `docs/design/005-webtransport-carrier.md`. `carrier = 4`, `DATAGRAM`, UDP
+  associations, resumption and the wire itself are untouched; the capability is
+  claimed only when the relay serves the endpoint.
+
+### Fixed
+
+- **A WTP `FIN` could overtake the bytes its stream still owed.** `relayd`'s
+  per-stream WebTransport writer drained its control queue first, so a `FIN` the
+  scheduler queued after the last `DATA` frames was written before them and the
+  client saw data after the end of its stream — a `PROTOCOL_VIOLATION` for the
+  pinned core. It showed up as soon as a client ended a stream it had just
+  written, which is every `GET`. The writer now drains the stream's data queue
+  before writing a `FIN`, and only before a `FIN`: a `WINDOW` may still overtake
+  data, which is why the control queue goes first. Found by the browser gate in
+  `browser/test-webtransport.mjs`.
+
 - **Priorities and per-destination pacing, in both relays (v2-plan A4).** `CONNECT`'s `weight`
   and `parent` options are now scheduled by rather than read and dropped: each carrier keeps a
   bounded queue per stream and serves them by weighted deficit round-robin, destinations first,
