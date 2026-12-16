@@ -8,6 +8,7 @@ Published numbers name their host. **CI** is the GitHub-hosted bench runner
 **device** is DESKTOP-OKF8SI2 (Windows 11, Ryzen 5 5500GT, 12 threads). The
 device is for iteration; the ranking is CI. The CI run is `bench` run 49820588262,
 commit `668b08a`, relay pinned to CPUs 0–1 and generators/origins to 2–3.
+`ci.yml` was green 10/10 at that commit and at the head of this branch.
 
 ## Table of measured costs
 
