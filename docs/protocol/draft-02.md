@@ -625,16 +625,15 @@ byte for byte.
   streams is not a v2 mode.
 - **Why.** A2's gate moves 15 × 1 MiB beside a stalled stream through 5% datagram
   loss: every neighbour completes and the stalled stream moves none of its last
-  MiB. The per-stream layout measured no memory cost to keep: at 32 streams ×
-  256 KiB, peak relay RSS was 19.5 MiB against 23.9 MiB with one stream stalled.
-  A shared QUIC stream would put every neighbour behind one stalled stream's data
-  in the transport, which is the head-of-line blocking §3.5.1 exists to remove.
-
-  The stall cost this bullet first quoted — "0.0%, 32 ms both ways" — is
-  **withdrawn**: the bench read its timing with `/ms=(\d+)/`, which matched
-  `streams=32`, so both figures were the stream count and the 0.0% was that
-  number compared with itself. The memory figures above do not come from that
-  field and stand. §16.3 records the withdrawal.
+  MiB. On the CI bench host, 32 streams × 256 KiB through 5% datagram loss
+  completes in 2.19 s with no stall and 2.15 s with one stream stalled (−2.0%,
+  inside the trial range), every moving stream byte-exact. A shared QUIC stream
+  would put every neighbour behind one stalled stream's data in the transport,
+  which is the head-of-line blocking §3.5.1 exists to remove.
+- **What it costs in relay memory.** Peak relay RSS was 32.2 MiB with no stalled
+  stream and 61.8 MiB with one, so at this concurrency a stream the client stops
+  reading costs the relay about 30 MiB. That is the figure to watch if
+  `max_streams` or the per-stream queues grow; it is not a wire rule.
 - **What it costs.** One QUIC stream per WTP stream, bounded by `max_streams`
   (§11), plus one writer task per stream. Both are already inside the bounded
   memory table.

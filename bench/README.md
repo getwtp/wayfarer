@@ -171,12 +171,32 @@ complete and the stalled stream moves none of its last MiB. That is 16 MiB of
 total in-flight data through the 8 MiB session window, so the gate crosses the
 window instead of sitting on it.
 
-`relayd/bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB. Its
-peak relay RSS was 19.5 MiB against 23.9 MiB with one stream stalled, and every
-moving stream was byte-exact. **Its timing figures are withdrawn**: the bench read
-them with `/ms=(\d+)/`, which matched `streams=32`, so "0.0% stall cost, 32 ms in
-both configurations, 242 MiB/s" was the stream count compared with itself. The
-parser is fixed and the row is empty until the bench is re-run.
+`relayd/bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB, 5%
+datagram loss and no added propagation delay. The CI bench host on 2026-12-16,
+median of 3 trials, every moving stream checked byte for byte:
+
+| | completion | peak relay RSS |
+|---|---|---|
+| no stalled stream | 2.19 s `[2.03..2.41]` (3.54 MiB/s) | 32.2 MiB |
+| one stalled stream | 2.15 s `[2.05..2.33]` (3.61 MiB/s) | 61.8 MiB |
+
+One stalled stream costs its 31 neighbours −2.0%, which is inside the trial range
+and in the wrong direction: the per-stream layout has no measurable stall cost at
+this concurrency. What it does cost is relay memory — about 30 MiB more with one
+stream the client stops reading — and that is the number to watch if `max_streams`
+or the per-stream queues grow.
+
+**This row replaces a set of figures that were never measurements.** The bench
+read its timing with `/ms=(\d+)/`, which matched `streams=32`, so "0.0% stall
+cost, 32 ms in both configurations, 242 MiB/s" was the stream count compared with
+itself, and the RSS figures it was published beside came from a run that ended
+early. The parser is fixed; the numbers above are the first real ones.
+
+**Do not compare this row with the WebSocket carrier's.** The two use different
+parameters — 32 streams at 5% loss with no added delay here, 64 streams at 1%
+loss with 40 ms RTT there — so the 3.54 MiB/s above and the 0.62–0.71 MiB/s in
+the §16 table are not a comparison of carriers. A like-for-like run is a separate
+piece of work.
 
 One limit found while building that bench, now fixed:
 
