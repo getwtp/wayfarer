@@ -104,6 +104,11 @@ jobs:
   corpus:
     name: corpus — every channel through the service worker
     runs-on: ubuntu-latest
+    # The install step runs apt, and an apt mirror that stops answering has no
+    # timeout of its own: one run sat in `playwright install --with-deps` for
+    # eighteen minutes while every other job finished inside three. A bound
+    # here turns that into a red job a rerun fixes, not a hung pull request.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: corpus
@@ -120,6 +125,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 12
       - run: npm run build:wasm --prefix ../relay
       - run: node run.mjs --engines=chromium,firefox,webkit
 
