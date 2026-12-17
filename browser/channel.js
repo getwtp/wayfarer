@@ -33,14 +33,26 @@ export async function secureChannel(session, stream, host) {
     }
   };
 
-  await send();
-  while (tls.state === HANDSHAKING) {
-    const cipher = await session.read(stream);
-    if (cipher.length === 0) throw new Error("the stream closed during the TLS handshake");
-    tls.feed(cipher);
+  // A handshake that fails is not a channel: the handle's allocation and the
+  // stream it was running on both belong to a connection that never opened,
+  // and a page that leaves them behind spends one of the relay's stream slots
+  // and 16 KiB of the TLS module's heap on every failed attempt. Six of those
+  // and the next page waits behind slots nobody holds.
+  try {
     await send();
+    while (tls.state === HANDSHAKING) {
+      const cipher = await session.read(stream);
+      if (cipher.length === 0) throw new Error("the stream closed during the TLS handshake");
+      tls.feed(cipher);
+      await send();
+    }
+    if (tls.state !== ESTABLISHED) throw new Error(tls.error());
+  } catch (err) {
+    tls.close();
+    tls.free();
+    session.closeStream(stream);
+    throw err;
   }
-  if (tls.state !== ESTABLISHED) throw new Error(tls.error());
 
   return {
     secure: true,
