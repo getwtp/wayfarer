@@ -31,6 +31,7 @@ import cases from "./cases/index.mjs";
 import { runLive } from "./live.mjs";
 import { reportLive } from "./live-report.mjs";
 import { loadManifest, chooseOrigins, fill, writeManifest } from "./live/manifest.mjs";
+import { freeSafePort } from "./ports.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(HERE, ".out");
@@ -195,8 +196,9 @@ async function withHarness(fn, { timeout, settleMs, connectMs }) {
     res.end("relay");
   });
   relayServer.on("upgrade", relay.handleUpgrade);
-  await new Promise((resolve) => relayServer.listen(0, "127.0.0.1", resolve));
-  const harness = await startServer(0);
+  const relayPort = await freeSafePort();
+  await new Promise((resolve) => relayServer.listen(relayPort, "127.0.0.1", resolve));
+  const harness = await startServer(await freeSafePort());
   const context = {
     harnessBase: `http://127.0.0.1:${harness.port}`,
     relay: `ws://127.0.0.1:${relayServer.address().port}`,
@@ -219,6 +221,17 @@ async function main() {
   const connectMs = Number(arg("connect", 5000));
   const liveTier = flag("live");
   const write = !flag("no-write");
+
+  // The memory gate is its own tier: it streams gigabytes and takes minutes, so
+  // it never rides on a pull request. Its numbers are printed by the gate.
+  if (flag("memory")) {
+    const { runMemory } = await import("./memory.mjs");
+    return runMemory({
+      bytes: arg("bytes", String(2 * 1024 * 1024 * 1024)),
+      seconds: arg("seconds", "120"),
+      engine: engines[0],
+    });
+  }
 
   if (liveTier) {
     const only = arg("origin", null);

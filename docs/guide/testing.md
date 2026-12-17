@@ -9,6 +9,7 @@ node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real 
 node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
 node --test browser/jar.test.mjs browser/rewrite.test.mjs  # the cookie jar, and the URL mapping
 cd corpus && node run.mjs --engines=chromium  # 24 channel cases, 230 checks, on any of three engines
+cd corpus && node memory.mjs              # 2 GiB through the worker + a long-lived page: peak RSS and worker heap
 cd corpus && node run.mjs --live --engines=chromium  # 51 real origins; nightly, never a merge gate
 node bench/bench.mjs                 # WTP against Wisp over an emulated lossy link (cd bench && npm install once)
 cd relay && npm run test:all         # builds the WASM and runs everything, including integration

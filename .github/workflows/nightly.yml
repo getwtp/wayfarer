@@ -50,3 +50,34 @@ jobs:
           name: live-corpus
           path: corpus/.out
           retention-days: 14
+
+  memory:
+    name: memory — half a gigabyte through the worker, then a page that stays open
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: corpus
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            corpus/package-lock.json
+            relay/package-lock.json
+      - run: npm ci --prefix ../relay
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:wasm --prefix ../relay
+      # A smaller body than the published 2 GiB on purpose: the numbers here
+      # are this runner's, and the gate is the ceiling, not the size.
+      - name: Measure the memory ceiling
+        run: node memory.mjs --bytes=536870912 --seconds=30
+      - name: Keep the figures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory
+          path: corpus/.out/memory.json
+          retention-days: 14
