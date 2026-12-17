@@ -11,8 +11,11 @@
 // opens one stream per `CONNECT`, and writes the payload within the credit the
 // client granted — the stream window is the relay's own ledger, so a client that
 // never grants the credit it owes after a seam stalls it exactly as posthouse
-// would. On `RESUME` it answers `RESUMED` with the offset it reached and starts
-// the stream on the fresh window, which is draft 02 §7.4's rule for both ends.
+// would. On `RESUME` it answers `RESUMED` with the offset it reached and charges
+// the bytes the client has not released with `WINDOW` against the fresh window,
+// which is draft 02 §7.4's rule and the one posthouse 0.1.5 implements: what the
+// stream holds after `RESUMED` is its total, never a second window behind the
+// spent one.
 
 import { PREFACE, frameAt, writeVarint } from "./frames.js";
 
@@ -99,6 +102,8 @@ export class ScriptedRelay {
     this.sockets = [];
     /** Frames the client sent, per carrier, with a `WINDOW`'s increment decoded. */
     this.received = [];
+    /** Bytes the client released with `WINDOW`; what §7.4 charges on a resume. */
+    this.released = 0;
     this.sent = 0;
     this.ended = false;
     this.stream = 0;
@@ -229,14 +234,20 @@ export class ScriptedRelay {
         this.#write(socket);
         return;
       case FRAME.WINDOW:
-        if (parsed.stream === 0) this.sessionWindow += value;
-        else this.streamWindow += value;
+        if (parsed.stream === 0) {
+          this.sessionWindow += value;
+        } else {
+          this.released += value;
+          this.streamWindow += value;
+        }
         this.#write(socket);
         return;
       case FRAME.RESUME:
-        // §7.4: a resumed stream starts on the fresh window it is told about, on
-        // both ends. The replay is everything the client has not confirmed.
-        this.streamWindow = this.freshWindow;
+        // §7.4: what the stream holds after `RESUMED` is its total window, with
+        // the bytes it handed to a dead carrier and the client has not released
+        // charged against it. Charging is what a relay that reads the fresh
+        // window as a second one gets wrong, and the client refuses that overrun.
+        this.streamWindow = Math.max(0, this.freshWindow - (this.sent - this.released));
         socket.deliver(resumed([{ stream: this.stream, recv: 0, sent: this.sent, flags: 0, code: 0 }]));
         this.#write(socket);
         return;
