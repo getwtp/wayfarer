@@ -43,16 +43,20 @@ evidence:
 
 ```
 node corpus/run.mjs --engines=chromium,firefox,webkit
-capy-hollis-vm  linux x64  2 cores  node v24.24.0  2026-12-17
+DESKTOP-OKF8SI2  win32 x64  12 cores  node v24.12.0  2026-12-17
 chromium 160.0.8195.19 · firefox 162.0 · webkit 27.2
-rewriter.wasm from getwtp/rewriter v0.2.0, the pinned release asset (sha256 62d5c77c…)
-260 passed, 0 known gaps, 0 fixed, 0 failing, 2 skipped   41.7 s
+rewriter.wasm from getwtp/rewriter v0.2.1, the pinned release asset (sha256 1f06fabc…)
+260 passed, 0 known gaps, 0 fixed, 0 failing, 2 skipped   77.8 s
 ```
 
 The three cases this milestone added were also run against the **previous pin, v0.1.1**, and all three
 fail there — `js-string-url` 2 checks, `json-string-url` 3, `body-over-cap` 3 (the image left
-`/pixel.png`, broken, the origin never saw it) — so the cases bite rather than merely pass. Every
-figure here is against a locally built 0.2.0 wasm, not a release asset.
+`/pixel.png`, broken, the origin never saw it) — so the cases bite rather than merely pass.
+
+The run above is the shipped copy: `browser/rewriter.wasm` as `node browser/fetch-rewriter.mjs`
+fetched it, every byte from release asset `v0.2.1` — `1f06fabce8449542da19e17bcc645008ea08b852c1e3171157302aa7569990d9`
+— and not a build of the crate. That is what makes these figures a statement about the bytes a tab
+downloads rather than about a tree someone had on disk.
 
 Every figure in this file is that run's. A number that does not name its host and run is not
 published here.
@@ -116,6 +120,12 @@ to reach, and it took four passes over the same problem:
 - `root-absolute-url` and `stylesheet-root-absolute-url` pass because URL-bearing attributes and CSS
   `url()` values in the body are mapped by the [getwtp/rewriter](https://github.com/getwtp/rewriter)
   crate, whose grammar corpus is `tests/grammar.rs` in that repository.
+- What the mapped body is *allowed* to contain is guarded separately, in
+  `browser/rewrite-containment.test.mjs`, against the same pinned bytes: every URL the pass emits
+  must resolve back to the response's own origin once a browser has collapsed its dot segments. That
+  is the regression `v0.2.1` closed — a body could ask for `/a/../../evil.example/x` and get a URL
+  that read `evil.example` as the origin — and it is the kind of failure no case here can see,
+  because the URL is still inside the prefix until something resolves it.
 
 What the body pass still does not cover, and what a case should record as a gap rather than hide, is
 narrower than it was: a URL **computed at run time** (assembled from variables, `String.replace`, or
