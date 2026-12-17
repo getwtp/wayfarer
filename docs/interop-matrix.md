@@ -15,7 +15,7 @@ Two axes are crossed:
 - **Peer version**: a client offering version 1 and a client offering version 2,
   against a relay configured as a v1 peer and one that speaks v2.
 - **Feature**: downgrade, session resume, stream resume, datagrams, UDP
-  `CONNECT proto = 2`, and priorities/`parent`.
+  `CONNECT proto = 2`, priorities/`parent`, and the flow-control ceiling.
 
 Every cell is a real transfer or a real refusal over a real socket. Where a
 feature must be refused (datagrams and UDP associations on a WebSocket carrier,
@@ -51,6 +51,7 @@ readable reference implementation; "Rust" is `posthouse`.
 | `ws/v1-to-v2/udp-connect-refused` | WebSocket | v1 client → Node v2 relay | UDP `CONNECT proto = 2` | A v1 peer's `proto = 2` is refused without killing the connection. |
 | `ws/v2-to-v2/priorities` | WebSocket | v2 client → Node v2 relay | priorities/`parent` | `priority = 1` is advertised; a child stream is *not* served while a live parent still has queued bytes, and is served once the parent drains. |
 | `ws/v2-to-v2/priorities-rust` | WebSocket | v2 client → Rust v2 relay | priorities/`parent` | The same advertisement and parent ordering on `posthouse`. |
+| `ws/v2-to-v2/window-ceiling` | WebSocket | v2 client → Node v2 relay **and** Rust v2 relay | flow-control ceiling | The same `WINDOW` of +0xffffffff is refused by both relays with the same code, `RESET`/`FLOW_CONTROL_ERROR`, with no `ERROR` frame: one regression answers with the two relays' codes compared to each other, so a relay that accepts the grant or makes the carrier its casualty fails the cell. Then a grant one window-start lower — exactly 2^31−1 — is credit on both, and bytes past the start window arrive on nothing else. |
 | `wt/v2-to-v2/transfer` | WebTransport | v2 client → Rust v2 relay | transport + transfer | Two QUIC streams × 128 KiB over the control-stream/stream-per-stream carrier come back byte-identical. |
 | `wt/v2-to-v2/udp-connect` | WebTransport | v2 client → Rust v2 relay | UDP `CONNECT proto = 2` | A connected association opens, the client reports no refusal, and the session is still serving. |
 | `wt/v2-to-v2/datagrams` | WebTransport | v2 client → Rust v2 relay | datagrams | `carrier = 4` and `max_datagram = 1200` are advertised; 8 datagrams cross both ways with every reply boundary-exact and none corrupt. |

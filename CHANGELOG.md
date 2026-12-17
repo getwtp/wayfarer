@@ -6,6 +6,24 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The reference relay enforces §7's window ceiling, and the interop
+  matrix proves it against `posthouse`.** §7: "if the sum of a window and
+  its increments would exceed 2^31−1, the receiver MUST `RESET` the stream
+  with `FLOW_CONTROL_ERROR`." `relay/src/streams.mjs::window` took whatever a
+  `WINDOW` named — `sendWindow += increment` on a JavaScript number, so one
+  frame (posthouse#28's `04 00 01 04 ff ff ff ff`) widened a 256 KiB stream to
+  4 GiB and the reference accepted with nothing to say otherwise. A grant past
+  the ceiling now resets that stream with `FLOW_CONTROL_ERROR` and leaves the
+  carrier serving; the same overflow on stream 0, which cannot be reset, is an
+  `ERROR` on the carrier, as it already was in `posthouse`. The new
+  `ws/v2-to-v2/window-ceiling` cell asks both relays the same frame and
+  compares the codes to each other, so a relay that accepts it fails the cell
+  rather than leaving the divergence as a footnote. `relay/test/window_ceiling.test.mjs`
+  holds the refusal, the exact-ceiling case that must still be credit, and the
+  stream-0 arm. No wire change: this is a refusal rule, not a frame.
+
 ### Changed
 
 - **The browser host tells the ABI which capabilities it has, instead of

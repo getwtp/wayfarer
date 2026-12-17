@@ -260,6 +260,47 @@ async function udpRefused(port, origin, version) {
   }
 }
 
+/// §7's ceiling, on one relay: an increment that would take a stream's window
+/// past 2^31−1 is refused with `FLOW_CONTROL_ERROR`, and a carrier that answers
+/// one stream's grant with a fatal `ERROR` has not done the same thing. Returns
+/// the code it refused with, so the cell can compare two relays on one number.
+async function pastCeiling(port, origin) {
+  const client = await TestClient.connectV2(port, { caps: WS });
+  try {
+    const id = client.open("127.0.0.1", origin.port);
+    client.write(id, Buffer.from("before"));
+    assert.equal((await client.collect(id, 6)).toString(), "before", "the stream flows first");
+
+    // posthouse#28's frame: a `WINDOW` for the stream of +0xffffffff.
+    client.grant(id, 0xffffffff);
+    const reset = await client.next((f) => f.stream === id && f.type === P.T.RESET);
+    const code = P.decodeReset(reset.payload).code;
+    assert.ok(!client.seen.has(P.T.ERROR), "one stream's grant is not the carrier's fault");
+    return code;
+  } finally {
+    client.close();
+  }
+}
+
+/// The other direction: a grant that lands exactly on the ceiling is legal
+/// credit, not a refusal off by one. The origin offers more than the client's
+/// start window, so the bytes can only arrive if the grant was honoured.
+async function atCeiling(port, firehoseOrigin) {
+  const client = await TestClient.connectV2(port, { caps: WS });
+  try {
+    const id = client.open("127.0.0.1", firehoseOrigin.port);
+    client.grant(id, P.WINDOW_CEILING - P.DEFAULTS.initStreamWindow);
+    let got = 0;
+    while (got < 384 * 1024) {
+      const frame = await client.next((f) => f.stream === id && f.type === P.T.DATA, 5000);
+      got += frame.payload.length;
+    }
+    assert.ok(got >= 384 * 1024, `past the start window on nothing but the ceiling grant (${got})`);
+  } finally {
+    client.close();
+  }
+}
+
 /// `priority = 1` is advertised and the scheduling it promises is observable:
 /// a child stream is not served while a live parent still has bytes queued.
 async function priorities(port, firehoseOrigin, echo) {
@@ -432,6 +473,26 @@ const CELLS = [
     peers: "v1 client → v2 relay",
     feature: "UDP CONNECT proto=2",
     run: (c) => udpRefused(c.node.port, c.echo, 1),
+  },
+  {
+    id: "ws/v2-to-v2/window-ceiling",
+    carrier: "WebSocket",
+    peers: "v2 client → Node v2 relay and Rust v2 relay",
+    feature: "flow-control ceiling",
+    // One cell, both relays: §7's ceiling is a rule about the code a peer gets
+    // back, so the thing worth asserting is that the two answers are the same
+    // one. A relay that accepts the grant, or kills the carrier for a stream's
+    // fault, fails here — the divergence cannot live in a footnote.
+    run: async (c) => {
+      const rus = await pastCeiling(c.rust.port, c.echo);
+      const node = await pastCeiling(c.node.port, c.echo);
+      assert.equal(rus, node, "both relays refuse with the same code");
+      assert.equal(node, P.CODE.FLOW_CONTROL_ERROR, "a window past 2^31-1 is FLOW_CONTROL_ERROR");
+      // And neither has rounded the ceiling up: the same grant one window-start
+      // lower lands exactly on 2^31-1 and still moves bytes.
+      await atCeiling(c.node.port, c.firehose);
+      await atCeiling(c.rust.port, c.firehose);
+    },
   },
   {
     id: "ws/v2-to-v2/priorities",
