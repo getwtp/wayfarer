@@ -10,7 +10,7 @@
 
 import { BIND, BOUND } from "./token.js";
 
-export async function bindOrigin(target, { container = navigator.serviceWorker, timeout = 5000 } = {}) {
+export async function bindOrigin(target, { container = navigator.serviceWorker, timeout = 5000, ttl } = {}) {
   let wanted;
   try {
     wanted = new URL(target, location.href).href;
@@ -28,7 +28,7 @@ export async function bindOrigin(target, { container = navigator.serviceWorker, 
       resolve(event.data && typeof event.data === "object" ? event.data : { ok: false, reason: "no-answer" });
     };
   });
-  worker.postMessage({ type: BIND, target: wanted }, [channel.port2]);
+  worker.postMessage({ type: BIND, target: wanted, ttl }, [channel.port2]);
   const reply = await answer;
   if (reply.type !== BOUND) return { ok: false, reason: "no-answer" };
   return reply;

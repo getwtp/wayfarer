@@ -46,7 +46,7 @@
     // The corpus drives this page the way the shell does: ask for a token for
     // the document, then load it. Exposed so a probe navigates through the same
     // permission a product would.
-    window.bindProxy = (target) => bindOrigin(target);
+    window.bindProxy = (target, ttl) => bindOrigin(target, { ttl });
     window.harnessReady = true;
   } catch (err) {
     status.textContent = "failed: " + err.message;
