@@ -225,6 +225,33 @@ jobs:
       - name: Rust↔Node cells, real transfers and real refusals
         run: POSTHOUSE_DIR=posthouse node interop/matrix.mjs
 
+  resume:
+    name: resume — a carrier cut mid-stream, byte-identical across the seam
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the Rust relay at the pinned tag
+        uses: actions/checkout@v4
+        with:
+          repository: getwtp/posthouse
+          ref: v0.1.1
+          path: posthouse
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # The wasm this job loads is the pinned release asset, the same file the
+      # service worker serves — not a build of this tree.
+      - run: node browser/fetch-wtp.mjs
+      - run: cargo build --release --manifest-path posthouse/Cargo.toml
+      - name: The gate — a real drop, a real RESUMED, and the payload identical across the seam
+        run: POSTHOUSE_DIR=posthouse node browser/test-resume.mjs
+      # The same gate against a relay started with --stream-resume=off: it must
+      # fail on the negotiation assertion, so this step passes only if the gate
+      # is a gate. Nothing about the drop-and-resume case is retried anywhere.
+      - name: The control — a relay that never advertises stream-resume must fail the resume assertion
+        run: POSTHOUSE_DIR=posthouse node browser/test-resume.mjs --stream-resume=off
+
   bench:
     name: bench — WTP against Wisp
     runs-on: ubuntu-latest
