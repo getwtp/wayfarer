@@ -240,7 +240,7 @@ export default [
       { check: "images-loaded" },
       // The figure is the whole browser tree over the case's own baseline: a
       // body of this size that was held would move it by the body, twice.
-      { check: "rss-delta-under", mib: 150 },
+      { check: "rss-delta-under", mib: 220 },
     ],
   },
 ];

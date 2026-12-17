@@ -8,7 +8,7 @@ cd relay && npm test                 # 47 tests: 22 relay, 20 codec, 5 address p
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
 node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
 node --test browser/jar.test.mjs browser/rewrite.test.mjs  # the cookie jar, and the URL mapping
-cd corpus && node run.mjs --engines=chromium  # 24 channel cases, 230 checks, on any of three engines
+cd corpus && node run.mjs --engines=chromium  # 27 channel cases, 260 checks, on any of three engines
 cd corpus && node memory.mjs              # 2 GiB through the worker + a long-lived page: peak RSS and worker heap
 cd corpus && node run.mjs --live --engines=chromium  # 51 real origins; nightly, never a merge gate
 node bench/bench.mjs                 # WTP against Wisp over an emulated lossy link (cd bench && npm install once)
@@ -125,7 +125,7 @@ Every check has a verdict, and a check that fails carries the component that own
 | `REGRESSION` | failed, and the attribution rules blame a component |
 | `UNATTRIBUTED` | failed with no explanation; this fails the run |
 
-Twenty-four cases, 230 checks, passing on all three engines, and two cases skipped on WebKit with
+Twenty-seven cases, 260 checks, passing on all three engines, and two cases skipped on WebKit with
 their reasons printed: documents, status codes, an aborted fetch, a `HEAD` that answers with its head
 alone, chunked streaming reassembled byte-exact, SSE with real gaps between events, `Range` answered
 with a real 206 and a resume whose halves hash to the origin's whole file, relative redirects, a
@@ -146,8 +146,11 @@ Tier 2 is the live tier: `node corpus/run.mjs --live` measures the fifty-one ori
 `corpus/origins.json` through the same worker and the same relay, writes what it saw back into
 each origin's `observed`, and prints the baseline. The first recorded run: **34 of 51 origins
 load with no rewriting**, 43 load at all, two were unreachable from the machine that ran it, and
-five failures carried an owner (`routing` 3, `engine` 1, `origin-bound` 1) with none
-unattributed. It runs on a schedule — [nightly.yml](../../.github/workflows/nightly.yml) — and
+four failures carried an owner (`routing` 2, `engine` 2) with none unattributed. The run on
+2026-12-17 (capy-hollis-vm, chromium, local 0.2.0 rewriter build) puts it at **37 of 51 loaded and
+contained**, with `developer.mozilla.org` and `bbc.com/news` contained; the two remaining `routing`
+failures are Wikipedia's `Special:CentralAutoLogin/start`, a URL its JavaScript assembles at run
+time. It runs on a schedule — [nightly.yml](../../.github/workflows/nightly.yml) — and
 never on a pull request: what it produces is a ranked work list, not a merge gate.
 
 `relay/test/client.mjs` is a test-only client. It is not the translator and must never grow into one: if it starts implementing behaviour the Rust core has, delete it and test through the core instead.

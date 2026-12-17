@@ -64,7 +64,7 @@ The harness at `http://127.0.0.1:8090/` loads a target page — relative-URL sit
 |---|---|---|
 | [`spec/vectors.json`](spec/vectors.json) | Golden frames and varints. The single source of truth. | data |
 | [`getwtp/translator`](https://github.com/getwtp/translator) | WTP core, crate `wtp`: frames, flow control, session state, the C ABI. Its own repository; this tree loads its release asset and keeps only the JS face (`browser/wtp.js`). | Rust → WASM |
-| [`getwtp/rewriter`](https://github.com/getwtp/rewriter) | Prefix mapping for a response body: URL-bearing HTML attributes and CSS `url()` values. Its own repository; the worker loads its release asset. | Rust → WASM |
+| [`getwtp/rewriter`](https://github.com/getwtp/rewriter) | Prefix mapping for a response body: URL-bearing HTML attributes and CSS `url()` values, a JavaScript string literal or JSON value whose whole value is a URL, and a streaming pass for bodies past the worker's buffer. Its own repository; the worker loads its release asset. | Rust → WASM |
 | [`getwtp/wtls`](https://github.com/getwtp/wtls) | TLS 1.3 for the browser path, in its own repository; the worker loads its release asset. | Rust → WASM |
 | [`relay/`](relay/) | Reference relay: WebSocket in, TCP out, bytes forwarded, nothing parsed. | JS (Node) |
 | [`getwtp/http`](https://github.com/getwtp/http) | TLS (rustls) + HTTP/1.1 + the `wayfarer fetch` binary. Its own repository. | Rust |

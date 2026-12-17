@@ -37,11 +37,16 @@ and the browser console. A verdict is reproducible from that file alone.
 
 ## What it reports today
 
-Twenty-four cases, 230 checks, and two cases skipped on one engine. The run, its host, and its date:
+Twenty-seven cases, 260 checks, and two cases skipped on one engine. The run, its host, and its
+date — and the rewriter it ran against, because a local build and the pinned asset are different
+evidence:
 
 ```
-node corpus/run.mjs --engines=chromium,firefox,webkit   2026-12-17, DESKTOP-OKF8SI2 (Windows), Node 24.12.0
-230 passed, 0 known gaps, 0 fixed, 0 failing, 2 skipped   31.7 s
+node corpus/run.mjs --engines=chromium,firefox,webkit
+capy-hollis-vm  linux x64  2 cores  node v24.24.0  2026-12-17
+chromium 160.0.8195.19 · firefox 162.0 · webkit 27.2
+rewriter.wasm built locally from getwtp/rewriter 0.2.0, not the pinned v0.1.1 asset
+260 passed, 0 known gaps, 0 fixed, 0 failing, 2 skipped   43.4 s
 ```
 
 Every figure in this file is that run's. A number that does not name its host and run is not
@@ -51,9 +56,9 @@ published here.
 
 | Channel | Case | What it asserts |
 |---|---|---|
-| Documents | `documents-relative`, `root-absolute-url`, `stylesheet-root-absolute-url` | HTML, CSS, an image, a script; a root-absolute attribute and a CSS `url()` mapped into the prefix |
-| fetch / XHR | `fetch-status-codes`, `fetch-abort`, `head-request` | 200 and 404 through the worker; an aborted read stops and the origin's socket closes; a `HEAD` answer is the head alone |
-| Streaming | `streaming-chunked`, `sse-events` | a chunked body reassembles byte-exact; three SSE events arrive with real gaps between them |
+| Documents | `documents-relative`, `root-absolute-url`, `stylesheet-root-absolute-url`, `js-string-url` | HTML, CSS, an image, a script; a root-absolute attribute, a CSS `url()` and a request built from a JavaScript string literal all mapped into the prefix |
+| fetch / XHR | `fetch-status-codes`, `fetch-abort`, `head-request`, `json-string-url` | 200 and 404 through the worker; an aborted read stops and the origin's socket closes; a `HEAD` answer is the head alone; a URL field in a JSON body is mapped and the body still parses |
+| Streaming | `streaming-chunked`, `sse-events`, `body-over-cap` | a chunked body reassembles byte-exact; three SSE events arrive with real gaps between them; a 16 MiB document is mapped by the streaming pass with the browser tree's peak memory printed against its bound |
 | Sockets | `websocket-echo` | the echo, and that the handshake reached the target `direct` — see the gaps below |
 | Forms | `form-post`, `post-redirect-307`, `post-json`, `post-multipart`, `post-over-bound` | a real form submission lands with its body; a 307 is followed as a POST with the same body; JSON and multipart arrive typed; a body past the bound is refused with `413` and never reaches the origin |
 | Downloads | `range-request`, `range-resume` | a 206 with the page's `Range`; a resume whose two halves hash to the origin's whole file |
@@ -101,9 +106,12 @@ to reach, and it took four passes over the same problem:
   `url()` values in the body are mapped by the [getwtp/rewriter](https://github.com/getwtp/rewriter)
   crate, whose grammar corpus is `tests/grammar.rs` in that repository.
 
-What the body pass does not cover, and what a future case should record as a gap rather than hide: a
-URL inside a JavaScript string, a page larger than the worker's 2 MiB rewrite cap, and a cross-origin
-URL (left alone on purpose, because that traffic was going direct).
+What the body pass still does not cover, and what a case should record as a gap rather than hide, is
+narrower than it was: a URL **computed at run time** (assembled from variables, `String.replace`, or
+any other value the pass cannot read without executing the page), a URL in a form or position the
+grammar does not know, and a cross-origin URL (left alone on purpose, because that traffic was going
+direct). A URL in a JavaScript string literal, a URL in a JSON body, and a body larger than the 2 MiB
+buffer are cases now.
 
 ## Adding a case
 
@@ -185,6 +193,37 @@ budget**, 1024 MiB byte-identical at 35.8 MiB/s, 100 streams for 30 s with no st
 The download path is what makes those numbers what they are: `streamBody` hands the decoder's output
 on as it arrives, so only a rewritable markup or CSS body is ever held, and only up to the 2 MiB
 `BODY_CAP` in `browser/body.js`.
+## The streaming body, and its bound
+
+A body larger than the worker's buffer used to stream unrewritten: the cap was where rewriting
+stopped, not where the pass changed shape. `browser/rewrite.js` now opens a stream on the rewriter
+(`rwa_stream_*`), feeds it every decoded chunk, and hands on what it produces, so the cap is only a
+fast path for bodies that fit. The rewriter holds at most its carry (64 KiB) per stream; a single
+construct longer than that is copied through and counted.
+
+Two figures, two questions, both measured on capy-hollis-vm (2026-12-17, chromium 160.0.8195.19):
+
+```
+node corpus/stream-heap.mjs --bytes=16777216 --bound=8
+  body 16.0 MiB in 0.7 s; worker heap 0.9 MiB at rest,
+  1.0 MiB live mid-body (0.1 MiB over rest, bound 8 MiB),
+  12.1 MiB sampled peak including uncollected garbage,
+  0.6 MiB retained after a forced collection
+
+node corpus/stream-heap.mjs --bytes=67108864 --bound=8
+  body 64.0 MiB in 2.2 s; worker heap 0.9 MiB at rest,
+  1.8 MiB live mid-body (0.9 MiB over rest, bound 8 MiB),
+  retained 0.6 MiB after a forced collection
+```
+
+The live heap does not move with the body — 0.1 MiB at 16 MiB, 0.9 MiB at 64 MiB — and the bound is
+absolute and smaller than either body, so a pass that buffered one cannot pass it. The corpus case
+`body-over-cap` prints the other figure, the whole browser tree's peak RSS over the case's own
+baseline, on all three engines: chromium 140.6 MiB, firefox 140.4 MiB, webkit 118.0 MiB (bound
+220 MiB). That figure includes the renderer's own buffers, so it is a gross-change bound; the
+proportional claim is the worker-heap one above.
+
+
 ## The live tier
 
 Fifty-one real origins, measured through the same worker and the same relay, on a schedule
