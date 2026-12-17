@@ -173,36 +173,64 @@ async function askToClose(port, ms = 5_000) {
   }
 }
 
-export async function launchBrowser() {
-  const exe = findBrowser();
-  if (!exe) throw new Error("no Chrome or Edge found; set CHROME=/path/to/chrome");
+// The launch, and only the launch, is retried. The failure this code sees most
+// on a hosted runner is a browser that starts, cannot get a process in time and
+// exits — a loaded machine, not a wrong page — and one fresh profile is enough
+// to tell that from a real breakage. Nothing a caller asserts is retried.
+const LAUNCH_ATTEMPTS = 2;
+const LAUNCH_TIMEOUT_MS = 20_000;
+
+function browserArgs(profile) {
+  return [
+    "--headless=new",
+    // CI runners restrict unprivileged user namespaces, so Chrome's own
+    // sandbox cannot start there; locally we keep it.
+    ...(process.env.CI ? ["--no-sandbox"] : []),
+    "--disable-gpu",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--disable-background-networking",
+    "--disable-component-update",
+    `--user-data-dir=${profile}`,
+    "--remote-debugging-port=0",
+    "about:blank",
+  ];
+}
+
+// The browser's last few lines, so a launch that died of a missing library says
+// so. `stdio: "ignore"` used to throw that away and leave only "it did not open
+// a port", which names the symptom and hides the cause.
+function lastWords(stderr) {
+  const lines = stderr.split(/\r?\n/).filter((line) => line.trim());
+  return lines.length ? lines.slice(-3).join(" | ") : "it printed nothing";
+}
+
+async function launchOnce(exe) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "wayfarer-browser-"));
-  const child = spawn(
-    exe,
-    [
-      "--headless=new",
-      // CI runners restrict unprivileged user namespaces, so Chrome's own
-      // sandbox cannot start there; locally we keep it.
-      ...(process.env.CI ? ["--no-sandbox"] : []),
-      "--disable-gpu",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-extensions",
-      "--disable-background-networking",
-      "--disable-component-update",
-      `--user-data-dir=${profile}`,
-      "--remote-debugging-port=0",
-      "about:blank",
-    ],
+  const child = spawn(exe, browserArgs(profile), {
+    stdio: ["ignore", "ignore", "pipe"],
     // On POSIX the browser leads its own process group, so killing the group
     // takes the renderers with it rather than leaving them to notice.
-    { stdio: "ignore", detached: process.platform !== "win32" },
-  );
+    detached: process.platform !== "win32",
+  });
+  let stderr = "";
+  child.stderr.on("data", (d) => (stderr += d));
+  let exited = null;
+  child.once("exit", (code, signal) => (exited = { code, signal }));
+  const failed = async (why) =>
+    `${why}; ${await abandon(child, profile)}; it printed ${lastWords(stderr)}`;
   const portFile = path.join(profile, "DevToolsActivePort");
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + LAUNCH_TIMEOUT_MS;
+  // A browser that dies says why in under a second, and waiting out the whole
+  // deadline for it would put the cause 20 s away from the failure.
   while (!fs.existsSync(portFile)) {
+    if (exited) {
+      const how = exited.code === null ? `on signal ${exited.signal}` : `with code ${exited.code}`;
+      return { failure: await failed(`the browser exited ${how}`) };
+    }
     if (Date.now() > deadline) {
-      throw new Error(`browser did not open a debugging port; ${await abandon(child, profile)}`);
+      return { failure: await failed(`no debugging port after ${LAUNCH_TIMEOUT_MS / 1000} s`) };
     }
     await sleep(100);
   }
@@ -213,13 +241,13 @@ export async function launchBrowser() {
       if (res.ok) break;
     } catch {}
     if (Date.now() > deadline) {
-      throw new Error(`browser debugging endpoint unreachable; ${await abandon(child, profile)}`);
+      return { failure: await failed(`port ${port} never answered`) };
     }
     await sleep(100);
   }
   let closed = false;
   let outcome = null;
-  return {
+  const browser = {
     child,
     port,
     profile,
@@ -241,6 +269,24 @@ export async function launchBrowser() {
       return outcome;
     },
   };
+  return { browser };
+}
+
+export async function launchBrowser() {
+  const exe = findBrowser();
+  if (!exe) throw new Error("no Chrome or Edge found; set CHROME=/path/to/chrome");
+  const failures = [];
+  for (let attempt = 1; attempt <= LAUNCH_ATTEMPTS; attempt++) {
+    const { browser, failure } = await launchOnce(exe);
+    if (browser) return browser;
+    failures.push(`attempt ${attempt}: ${failure}`);
+  }
+  // The message has to say "launch", not "the assertion you were reading about
+  // passed or failed": a timeout here once surfaced as a profile-leak failure.
+  throw new Error(
+    `browser did not open a debugging port after ${LAUNCH_ATTEMPTS} launches — the launch failed, not the gate: ` +
+      failures.join("; then "),
+  );
 }
 
 export async function openPage(browser, url) {
