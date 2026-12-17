@@ -369,18 +369,18 @@ await test("c client: the peer's record is read as waf.h shapes it", async () =>
   const { code, stderr } = await mockAbi((put) => {
     let queued = true;
     return {
-    waf_read: () => -0x0103,
-    waf_take_closed: (h, dst, cap) => {
-      if (!queued || cap < 6) return 0;
-      queued = false;
-      put(dst, closedRecord(1, 0x0103));
-      return 1;
-    },
-    waf_peer_error: (h, stream, dst, cap) => {
-      assert.equal(stream, 1, "the id waf_take_closed reported");
-      if (cap >= record.length) put(dst, record);
-      return record.length;
-    },
+      waf_read: () => -0x0103,
+      waf_take_closed: (h, dst, cap) => {
+        if (!queued || cap < 6) return 0;
+        queued = false;
+        put(dst, closedRecord(1, 0x0103));
+        return 1;
+      },
+      waf_peer_error: (h, stream, dst, cap) => {
+        assert.equal(stream, 1, "the id waf_take_closed reported");
+        if (cap >= record.length) put(dst, record);
+        return record.length;
+      },
     };
   });
   assert.equal(code, -0x0103, describe(code));
@@ -397,18 +397,18 @@ await test("c client: a hostile reason is printed as text, not as instructions",
   const { stderr } = await mockAbi((put) => {
     let queued = true;
     return {
-    waf_read: () => -0x0104,
-    waf_take_closed: (h, dst, cap) => {
-      if (!queued || cap < 6) return 0;
-      queued = false;
-      put(dst, closedRecord(1, 0x0104));
-      return 1;
-    },
-    waf_peer_error: (h, stream, dst, cap) => {
-      const whole = Buffer.concat([record.subarray(0, 8), reason]);
-      if (cap >= whole.length) put(dst, whole);
-      return whole.length;
-    },
+      waf_read: () => -0x0104,
+      waf_take_closed: (h, dst, cap) => {
+        if (!queued || cap < 6) return 0;
+        queued = false;
+        put(dst, closedRecord(1, 0x0104));
+        return 1;
+      },
+      waf_peer_error: (h, stream, dst, cap) => {
+        const whole = Buffer.concat([record.subarray(0, 8), reason]);
+        if (cap >= whole.length) put(dst, whole);
+        return whole.length;
+      },
     };
   });
   assert.match(stderr, /retry-after none/, stderr);
@@ -492,12 +492,12 @@ async function stubCarrier(message) {
   await once(server, "listening");
   server.on("connection", (sock) => sock.send(message));
   return {
-    relay: `127.0.0.1:${server.address().port}`,
-    close: async () => {
-      for (const client of server.clients) client.terminate();
-      await new Promise((r) => server.close(r));
-    },
-  };
+      relay: `127.0.0.1:${server.address().port}`,
+      close: async () => {
+        for (const client of server.clients) client.terminate();
+        await new Promise((r) => server.close(r));
+      },
+    };
 }
 
 await test("c client: a carrier message the translator rejects keeps the peer's code", async () => {
