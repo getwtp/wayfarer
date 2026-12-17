@@ -140,6 +140,42 @@ export function readHello(frame, { encoding = "offer" } = {}) {
   };
 }
 
+export const RESUMED = 0x10;
+
+/**
+ * A `RESUMED` frame's entries (§7.3), for a host that wants to say what the
+ * relay answered. The core has already applied the frame by the time this runs:
+ * this is a reading of the answer for a person, never a decision made from it.
+ */
+export function readResumed(frame, at = 0) {
+  const header = frameAt(frame, at);
+  if (!header || header.type !== RESUMED || header.stream !== 0) return null;
+  const payload = frame.subarray(header.payload, header.end);
+  const count = readVarint(payload, 0);
+  if (!count) throw new Error("the RESUMED's count is missing");
+  const streams = [];
+  let cursor = count.next;
+  for (let i = 0; i < count.value; i++) {
+    const stream = readVarint(payload, cursor);
+    if (!stream) throw new Error("the RESUMED ended inside its entries");
+    const recv = readVarint(payload, stream.next);
+    if (!recv) throw new Error("the RESUMED ended inside its entries");
+    const sent = readVarint(payload, recv.next);
+    if (!sent || sent.next + 3 > payload.length) throw new Error("the RESUMED ended inside its entries");
+    streams.push({
+      stream: stream.value,
+      recv: recv.value,
+      sent: sent.value,
+      finReceived: (payload[sent.next] & 0x01) === 1,
+      finSent: (payload[sent.next] & 0x02) === 1,
+      reset: (payload[sent.next] & 0x04) === 1,
+      code: payload[sent.next + 1] | (payload[sent.next + 2] << 8),
+    });
+    cursor = sent.next + 3;
+  }
+  return { streams };
+}
+
 /** A caps list in the encoding the HELLO's version selected (§3.1, §3.2). */
 export function readCaps(caps, version) {
   const entries = [];
