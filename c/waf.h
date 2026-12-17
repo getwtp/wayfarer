@@ -57,6 +57,15 @@ WAF_IMPORT_X("waf", waf_open) int32_t waf_open(uint32_t handle, const char *host
    stream this one waits behind, or 0 for none. */
 WAF_IMPORT_X("waf", waf_open_ex) int32_t waf_open_ex(uint32_t handle, const char *host, uint32_t host_len, uint16_t port, uint8_t weight, uint32_t parent);
 
+/* Opens a stream on a named carrier (design 002, "Naming a carrier on open").
+   carrier 0 means the primary, so waf_open_on(handle, 0, ...) is waf_open; an
+   id waf_attach returned puts the CONNECT on that carrier and pins the stream
+   to it for life (draft 02 §8.3). An id the session does not hold — never
+   attached, or closed with waf_close_carrier — is -22 (WAF_INVALID) and
+   nothing is queued. A draining carrier answers -0x0104, and one still waiting
+   for RESUMED answers the PROTOCOL_VIOLATION the relay would have answered. */
+WAF_IMPORT_X("waf", waf_open_on) int32_t waf_open_on(uint32_t handle, uint32_t carrier, const char *host, uint32_t host_len, uint16_t port);
+
 /* A UDP association: a stream that carries DATAGRAM frames instead of bytes,
    one connected address pair (draft 02 §6.5). Returns the stream id, or a
    negative code — -0x0104 (BLOCKED_BY_POLICY) before anything is sent when the
@@ -126,6 +135,39 @@ WAF_IMPORT_X("waf", waf_take_resolved) int32_t waf_take_resolved(uint32_t handle
  * does not fit in cap is not written at all, and -2 means the peer recorded
  * nothing there — a clean close, or an id it never reset. */
 WAF_IMPORT_X("waf", waf_peer_error) int32_t waf_peer_error(uint32_t handle, uint32_t stream, uint8_t *dst, uint32_t cap);
+
+/* A second carrier on a session that outlives its primary (design 002, "A
+ * second carrier, and a stream that names one"). Ids start at 1 and 1 is the
+ * primary; 0 is a sentinel that means the primary in every carrier argument
+ * below, never an id of its own. */
+#define WAF_FLAG_RESUME 0x4      /* waf_client_new_flags: offer session-resume and stream-resume */
+#define WAF_ATTACH_RESUME 0x1    /* waf_attach: this carrier is a recovery, not capacity */
+
+/* Attaches a carrier and returns its id. The host presents no token: the core
+   built the HELLO from the session it holds. flags is WAF_ATTACH_RESUME or 0 —
+   zero joins the session as capacity and fences nothing, the bit sends RESUME
+   and fences the carrier the streams came off (draft 02 §7.1, §7.5). */
+WAF_IMPORT_X("waf", waf_attach) int32_t waf_attach(uint32_t handle, uint32_t flags);
+
+/* The host's transport for this carrier is gone; the session continues on its
+   others. waf_close_carrier(handle, 0) retires the primary. An id the session
+   does not hold answers -22: a close that closed nothing is not a success. */
+WAF_IMPORT_X("waf", waf_close_carrier) int32_t waf_close_carrier(uint32_t handle, uint32_t carrier);
+
+/* 1 once this carrier's HELLO has been answered AND the session still holds it.
+   A closed carrier answers 0: readiness is not liveness. */
+WAF_IMPORT_X("waf", waf_carrier_ready) int32_t waf_carrier_ready(uint32_t handle, uint32_t carrier);
+
+/* 1 while a recovery carrier waits for RESUMED: no stream may be opened there
+   until it clears. 0 for a carrier the session no longer holds. */
+WAF_IMPORT_X("waf", waf_carrier_awaiting_resumed) int32_t waf_carrier_awaiting_resumed(uint32_t handle, uint32_t carrier);
+
+/* waf_on_bytes and waf_take_output with the carrier named. A host with one
+   carrier keeps using the primary pair. Bytes for an id the session never
+   issued answer -22; a carrier the host retired takes nothing and answers 0. */
+WAF_IMPORT_X("waf", waf_on_carrier_bytes) int32_t waf_on_carrier_bytes(uint32_t handle, uint32_t carrier, const uint8_t *buf, uint32_t len);
+WAF_IMPORT_X("waf", waf_carrier_pending_len) int32_t waf_carrier_pending_len(uint32_t handle, uint32_t carrier);
+WAF_IMPORT_X("waf", waf_take_carrier_output) int32_t waf_take_carrier_output(uint32_t handle, uint32_t carrier, uint8_t *dst, uint32_t cap);
 
 /* Host-provided, not part of the translator: the carrier the host drives.
  *
