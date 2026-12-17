@@ -15,20 +15,37 @@ const WOULD_BLOCK = -11;
  * smaller of this and what the relay's `HELLO` accepts. */
 export const MAX_DATAGRAM = 1200;
 
-/** The waf_client_new_flags bit FLAG_DATAGRAMS: offer the WebTransport carrier and its datagram channel. */
+/** The waf_client_new_flags bit FLAG_WEBTRANSPORT: offer the WebTransport
+ * carrier and stop there. No carrier `4`, no `datagram-reliability`, and
+ * `max_datagram = 0` — a claim about the carrier alone, for a session that will
+ * not open a UDP association. */
+const FLAG_WEBTRANSPORT = 0x2;
+
+/** The waf_client_new_flags bit FLAG_DATAGRAMS: the same carrier plus its
+ * datagram channel (`4`, best effort), which is what a session that calls
+ * `openUdp` needs. */
 const FLAG_DATAGRAMS = 0x1;
 
 /**
- * The flags word this host asks the core for. A WebTransport connection has a
- * datagram channel, so the core advertises carrier 3 and 4 for it; a WebSocket
- * carrier has neither and asks for nothing.
+ * The flags word this host asks the core for. A WebTransport carrier is the one
+ * that has the offer at all, so a WebSocket carrier asks for nothing.
+ *
+ * `datagrams` says this session will carry `DATAGRAM` frames: only
+ * `browser/dns.js` does, and a session that never opens an association must not
+ * advertise the channel — a channel offered is one the relay may route frames
+ * to, and a host with nothing reading them loses them silently (§5.2). This is
+ * translator#40's split: the carrier's bit and the channel's bit are separate
+ * claims, and the host sets only the ones its own code honours.
  */
-export function clientFlags(carrier) {
-  return carrier === "webtransport" ? FLAG_DATAGRAMS : 0;
+export function clientFlags(carrier, { datagrams = false } = {}) {
+  if (carrier !== "webtransport") return 0;
+  return datagrams ? FLAG_DATAGRAMS : FLAG_WEBTRANSPORT;
 }
 
 export class RelaySession {
-  /** `options.carrier` is `"websocket"` (default) or `"webtransport"`. */
+  /** `options.carrier` is `"websocket"` (default) or `"webtransport"`;
+   * `options.datagrams` says this session will open UDP associations, which is
+   * what offers carrier `4` (see `clientFlags`). */
   constructor(relayUrl, wasmUrl = "/wtp.wasm", options = {}) {
     this.relayUrl = relayUrl;
     this.wasmUrl = wasmUrl;
@@ -59,7 +76,7 @@ export class RelaySession {
     this.mem = () => new Uint8Array(core.memory.buffer);
     this.in = core.waf_alloc(SCRATCH);
     this.out = core.waf_alloc(SCRATCH);
-    this.handle = core.waf_client_new_flags(64, 262_144, 8_388_608, 65_536, 0, 0, clientFlags(this.options.carrier));
+    this.handle = core.waf_client_new_flags(64, 262_144, 8_388_608, 65_536, 0, 0, clientFlags(this.options.carrier, this.options));
     if (!this.handle) throw new Error("waf_client_new_flags returned 0");
 
     this.transport = await openTransport({

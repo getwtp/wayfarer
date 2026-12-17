@@ -33,9 +33,14 @@ WAF_IMPORT_X("waf", waf_client_new) int32_t waf_client_new(uint32_t max_streams,
 WAF_IMPORT_X("waf", waf_client_free) void waf_client_free(uint32_t handle);
 
 /* The same, with a flags word. Bit 0 asks for datagrams: the HELLO offers the
-   datagram capabilities and waf_open_udp works. Every other bit is reserved and
-   zero, and a client that passes 0 sends exactly the bytes waf_client_new did. */
+   datagram capabilities and waf_open_udp works. Bit 1 asks for carrier 3 alone —
+   WebTransport without carrier 4, without datagram-reliability, and with
+   max_datagram = 0 — for a host that carries the connection and no datagram
+   channel; every datagram call is then refused with -0x0104. Every other bit is
+   reserved and zero, and a client that passes 0 sends exactly the bytes
+   waf_client_new did. */
 #define WAF_FLAG_DATAGRAMS 0x1
+#define WAF_FLAG_WEBTRANSPORT 0x2
 WAF_IMPORT_X("waf", waf_client_new_flags) int32_t waf_client_new_flags(uint32_t max_streams, uint32_t init_stream_window,
                        uint32_t init_session_window, uint32_t max_frame,
                        const uint8_t *token, uint32_t token_len, uint32_t flags);

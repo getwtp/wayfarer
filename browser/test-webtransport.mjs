@@ -208,16 +208,31 @@ try {
   });
 
   // ---- 1b. what the client itself advertised ----------------------------
-  await test("the client advertises the WebTransport carrier, one value per entry", async () => {
+  await test("the host offers carrier 3 and has withdrawn carrier 4", async () => {
     const page = await probePage(browser, { relayUrl: `ws://127.0.0.1:${relay.port}` });
     try {
       const wt = await page.evaluate(`window.probe.advertised({ carrier: "webtransport" })`);
-      // §3.5.1: 3 is the WebTransport carrier and 4 its datagram channel. The
-      // WebSocket entry is always there. If the ABI stops emitting 3, this list
-      // shrinks and the relay refuses every WebTransport attach (§3.5.2).
-      if (wt.carriers.join(",") !== "1,3,4") {
-        throw new Error(`the WebTransport client advertises carriers ${wt.carriers}`);
+      // §3.5.1: 3 is the WebTransport carrier and 4 the datagram channel of that
+      // same connection. This host implements the carrier and no datagram send
+      // or receive, so the claim it is allowed to make is the pair — 3 offered,
+      // 4 withdrawn. The assertion is the pair and not the list, because the
+      // failure that matters is a host that starts offering 3 and keeps 4: it
+      // has then promised a channel it has no code for, which is exactly what
+      // translator#40's second flag bit exists to stop. A host that drops 3
+      // loses the carrier and Posthouse refuses every WebTransport attach
+      // (§3.5.2), so both halves are checked.
+      const carriers = new Set(wt.carriers);
+      if (!carriers.has(3)) {
+        throw new Error(`the WebTransport host offers no carrier 3 (advertises ${wt.carriers})`);
       }
+      if (carriers.has(4)) {
+        throw new Error(
+          `the WebTransport host offers carrier 4 and carries no datagram (advertises ${wt.carriers})`,
+        );
+      }
+      // The bits, so the pair is the ABI word's doing and not a test's.
+      if ((wt.flags & 0x2) === 0) throw new Error(`flags ${wt.flags} do not ask for FLAG_WEBTRANSPORT`);
+      if ((wt.flags & 0x1) !== 0) throw new Error(`flags ${wt.flags} still claim FLAG_DATAGRAMS`);
       // §3.5: repeat the entry once per value. A packed entry has value length
       // above one and posthouse reads it as no carrier at all.
       if (wt.packed !== 0) throw new Error(`${wt.packed} carrier entries carry more than one value`);
@@ -225,7 +240,7 @@ try {
       if (ws.carriers.join(",") !== "1") {
         throw new Error(`the WebSocket client advertises carriers ${ws.carriers}`);
       }
-      return `webtransport flags ${wt.flags} → carriers ${wt.carriers.join(",")}; websocket flags ${ws.flags} → ${ws.carriers.join(",")}`;
+      return `webtransport flags 0x${wt.flags.toString(16)} → carriers ${wt.carriers.join(",")}, no 4; websocket flags ${ws.flags} → ${ws.carriers.join(",")}`;
     } finally {
       page.close();
     }
