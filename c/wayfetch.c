@@ -15,10 +15,14 @@
 
 #define WANT 1
 #define DONE 0
-#define BAD_URL (-1)
-#define NO_CLIENT (-2)
-#define MALFORMED (-3)
-#define TRUNCATED (-4)
+
+/* This client's own outcomes. They live outside the WTP code space: the ABI
+ * negates a wtp::code onto the wire's 0x0001..0x0205, so -1 is a protocol
+ * violation from the peer and must not read as a bad URL. */
+#define BAD_URL (-0x10001)
+#define NO_CLIENT (-0x10002)
+#define MALFORMED (-0x10003)
+#define TRUNCATED (-0x10004)
 
 static way_url target;
 static char url_buf[512];
@@ -27,6 +31,7 @@ static uint32_t request_len, request_off;
 static uint8_t scratch[16384];
 static uint32_t handle;
 static int32_t stream;
+static int32_t failure;
 static int state;
 
 enum { ST_IDLE, ST_OPENING, ST_SENDING, ST_RECEIVING, ST_DONE, ST_FAILED };
@@ -69,6 +74,7 @@ static int pump(void) {
 
 static int32_t fail(int32_t code) {
     state = ST_FAILED;
+    failure = code;
     pump();
     if (stream > 0) waf_reset(handle, (uint32_t)stream, 0);
     return code;
@@ -101,6 +107,7 @@ int32_t wayfetch_begin(uint32_t url_len) {
     if (url_len == 0 || url_len > sizeof url_buf) return BAD_URL;
     if (url_parse(url_buf, url_len, &target) < 0) return BAD_URL;
     http_reset();
+    failure = 0;
     handle = (uint32_t)waf_client_new(8, 262144, 8388608, 65536, 0, 0);
     if (handle == 0) return NO_CLIENT;
     state = ST_OPENING;
@@ -152,7 +159,7 @@ int32_t wayfetch_step(void) {
             return fail(n);
         }
         if (state == ST_DONE) return DONE;
-        if (state == ST_FAILED) return -1;
+        if (state == ST_FAILED) return failure;
         return BAD_URL;
     }
 }

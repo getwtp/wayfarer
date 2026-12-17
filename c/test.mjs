@@ -12,7 +12,6 @@ import fs from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import net from "node:net";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRelay } from "../relay/src/relay.mjs";
 import {
@@ -181,7 +180,7 @@ const rawScripts = {
   },
   "/interim-flood": (s) => {
     let out = "";
-    for (let i = 0; i < 200; i++) out += interim("103 Early Hints", `X-Note: ${i}\r\n`);
+    for (let i = 0; i < 260; i++) out += interim("103 Early Hints", `X-Note: ${i}\r\n`);
     s.end(out + ok200);
   },
 };
@@ -248,7 +247,7 @@ await test("c client: a chain of interim heads is bounded by the header budget",
     (err) => err.code === E_MALFORMED,
     "a flood of interim heads was free",
   );
-  return "60 heads inside 8192, 200 refused";
+  return "60 heads inside 8192, 260 refused";
 });
 
 // The C client compiled to WASM against a mock ABI, so a chosen protocol error

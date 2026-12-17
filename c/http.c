@@ -6,6 +6,7 @@ enum { CH_SIZE, CH_SIZE_LF, CH_EXT, CH_EXT_LF, CH_DATA, CH_DATA_CR, CH_DATA_LF, 
 
 static uint8_t hdr[8192];
 static uint32_t hdr_len;
+static uint32_t head_total;
 static int headers_done;
 static int status;
 static int mode;
@@ -15,6 +16,7 @@ static uint32_t ch_size, ch_left, trailer_len;
 
 void http_reset(void) {
     hdr_len = 0;
+    head_total = 0;
     headers_done = 0;
     status = 0;
     mode = BODY_UNTIL_CLOSE;
@@ -75,9 +77,23 @@ static int parse_headers(const uint8_t *h, uint32_t len) {
         uint32_t v = colon + 1;
         while (v < end && (h[v] == ' ' || h[v] == '\t')) v++;
         if (name_is(h + start, colon - start, "content-length")) {
+            /* A length is a plain decimal this counter can hold, or the message
+             * is malformed: a value that wraps would read as a shorter body and
+             * terminate early, and a value this client cannot count (past
+             * 0xFFFFFFFF) cannot be satisfied at all (RFC 9110 §8.6). */
+            uint32_t value = 0, k = v;
+            int digits = 0;
+            for (; k < end && h[k] >= '0' && h[k] <= '9'; k++) {
+                uint32_t d = (uint32_t)(h[k] - '0');
+                if (value > (0xFFFFFFFFu - d) / 10) return -1;
+                value = value * 10 + d;
+                digits = 1;
+            }
+            while (k < end && (h[k] == ' ' || h[k] == '\t')) k++;
+            if (!digits || k != end) return -1;
+            if (have_len && clen != value) return -1;
             have_len = 1;
-            clen = 0;
-            for (uint32_t k = v; k < end && h[k] >= '0' && h[k] <= '9'; k++) clen = clen * 10 + (uint32_t)(h[k] - '0');
+            clen = value;
         } else if (name_is(h + start, colon - start, "transfer-encoding")) {
             if (value_has(h + v, end - v, "chunked")) chunked = 1;
         }
@@ -180,15 +196,26 @@ static int feed_chunked(const uint8_t *p, uint32_t n) {
 
 int http_feed(const uint8_t *p, uint32_t n) {
     while (n > 0 && !headers_done) {
-        if (hdr_len >= sizeof hdr) return HTTP_ERR;
+        /* One budget for the whole chain of heads: an interim head is as
+         * attacker-controlled as the final one, so an unbounded count of them
+         * must not be free. */
+        if (head_total >= sizeof hdr) return HTTP_ERR;
         uint8_t c = *p++;
         n--;
+        head_total++;
         hdr[hdr_len++] = c;
         if (hdr_len >= 4 && hdr[hdr_len - 4] == '\r' && hdr[hdr_len - 3] == '\n' &&
             hdr[hdr_len - 2] == '\r' && hdr[hdr_len - 1] == '\n') {
+            if (parse_headers(hdr, hdr_len) < 0) return HTTP_ERR;
+            /* A 1xx head precedes the head the request was for; returning it as
+             * the answer leaves the real response unread. 101 ends the exchange
+             * instead of preceding another head, so it is final. */
+            if (status >= 100 && status < 200 && status != 101) {
+                hdr_len = 0;
+                continue;
+            }
             headers_done = 1;
             if (host_out(hdr, hdr_len) < 0) return HTTP_ERR;
-            if (parse_headers(hdr, hdr_len) < 0) return HTTP_ERR;
             if (mode == BODY_NONE) return HTTP_DONE;
         }
     }
