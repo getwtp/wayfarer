@@ -16,65 +16,75 @@ const TARGET = "http://127.0.0.1:8080/dir/page";
 // test failure rather than a page that dies at run time.
 const decode = (prefixed) => {
   const url = new URL(prefixed, "http://harness.test");
-  return decodeURIComponent(url.pathname.slice("/sw/".length)) + url.search;
+  const rest = url.pathname.slice("/sw/".length);
+  // The prefix in these tests has no token in front; a token, when it is there,
+  // is the first segment.
+  const at = rest.startsWith("wt1_") ? rest.indexOf("/") + 1 : 0;
+  return decodeURIComponent(rest.slice(at)) + url.hash;
 };
 
+test("a mapped URL carries the token it was mapped for", () => {
+  const at = "/sw/wt1_abc/";
+  assert.equal(mapUrl("/b", TARGET, at), "/sw/wt1_abc/" + encodeURIComponent("http://127.0.0.1:8080/b"));
+  assert.equal(mapRefresh("5; url=/b", TARGET, at), "5; url=/sw/wt1_abc/" + encodeURIComponent("http://127.0.0.1:8080/b"));
+});
+
 test("a root-absolute Location maps back inside the prefix", () => {
-  assert.equal(mapUrl("/b", TARGET), "/sw/http://127.0.0.1:8080/b");
+  assert.equal(mapUrl("/b", TARGET, PREFIX), "/sw/http%3A%2F%2F127.0.0.1%3A8080%2Fb");
 });
 
 test("a root-absolute URL keeps its query string", () => {
-  assert.equal(mapUrl("/search?q=1&p=2", TARGET), "/sw/http://127.0.0.1:8080/search?q=1&p=2");
+  assert.equal(mapUrl("/search?q=1&p=2", TARGET, PREFIX), "/sw/http%3A%2F%2F127.0.0.1%3A8080%2Fsearch%3Fq%3D1%26p%3D2");
 });
 
 test("an absolute URL on the target origin maps", () => {
-  assert.equal(mapUrl("http://127.0.0.1:8080/abs", TARGET), "/sw/http://127.0.0.1:8080/abs");
+  assert.equal(mapUrl("http://127.0.0.1:8080/abs", TARGET, PREFIX), "/sw/http%3A%2F%2F127.0.0.1%3A8080%2Fabs");
 });
 
 test("a relative Location is resolved before mapping", () => {
-  assert.equal(mapUrl("sibling", TARGET), "/sw/http://127.0.0.1:8080/dir/sibling");
-  assert.equal(mapUrl("../up", TARGET), "/sw/http://127.0.0.1:8080/up");
+  assert.equal(mapUrl("sibling", TARGET, PREFIX), "/sw/http%3A%2F%2F127.0.0.1%3A8080%2Fdir%2Fsibling");
+  assert.equal(mapUrl("../up", TARGET, PREFIX), "/sw/http%3A%2F%2F127.0.0.1%3A8080%2Fup");
 });
 
 test("a protocol-relative URL on the target host maps", () => {
-  assert.equal(mapUrl("//127.0.0.1:8080/x", TARGET), "/sw/http://127.0.0.1:8080/x");
+  assert.equal(mapUrl("//127.0.0.1:8080/x", TARGET, PREFIX), "/sw/http%3A%2F%2F127.0.0.1%3A8080%2Fx");
 });
 
 test("a fragment survives the mapping", () => {
-  assert.equal(mapUrl("/b#top", TARGET), "/sw/http://127.0.0.1:8080/b#top");
+  assert.equal(mapUrl("/b#top", TARGET, PREFIX), "/sw/http%3A%2F%2F127.0.0.1%3A8080%2Fb#top");
 });
 
 test("a cross-origin URL is left exactly as the origin sent it", () => {
-  assert.equal(mapUrl("https://other.test/x", TARGET), "https://other.test/x");
-  assert.equal(mapUrl("//other.test/x", TARGET), "//other.test/x");
-  assert.equal(mapUrl("http://127.0.0.1:9999/x", TARGET), "http://127.0.0.1:9999/x");
+  assert.equal(mapUrl("https://other.test/x", TARGET, PREFIX), "https://other.test/x");
+  assert.equal(mapUrl("//other.test/x", TARGET, PREFIX), "//other.test/x");
+  assert.equal(mapUrl("http://127.0.0.1:9999/x", TARGET, PREFIX), "http://127.0.0.1:9999/x");
 });
 
 test("something that is not a URL is left alone", () => {
-  assert.equal(mapUrl("http://[::1", TARGET), "http://[::1");
-  assert.equal(mapUrl("", TARGET), "");
+  assert.equal(mapUrl("http://[::1", TARGET, PREFIX), "http://[::1");
+  assert.equal(mapUrl("", TARGET, PREFIX), "");
 });
 
 test("what the mapping produces decodes back to the same target", () => {
   for (const value of ["/b", "/a%20b?q=x", "sibling", "http://127.0.0.1:8080/dir/x%2Fy"]) {
-    const back = new URL(decode(mapUrl(value, TARGET)));
-    const wanted = new URL(value, TARGET);
+    const back = new URL(decode(mapUrl(value, TARGET, PREFIX)));
+    const wanted = new URL(value, TARGET, PREFIX);
     assert.equal(back.href, wanted.href, value);
   }
 });
 
 test("Refresh maps its url value and keeps the delay", () => {
-  assert.equal(mapRefresh("5; url=/b", TARGET), "5; url=/sw/http://127.0.0.1:8080/b");
-  assert.equal(mapRefresh("0;URL=/b", TARGET), "0;URL=/sw/http://127.0.0.1:8080/b");
+  assert.equal(mapRefresh("5; url=/b", TARGET, PREFIX), "5; url=/sw/http%3A%2F%2F127.0.0.1%3A8080%2Fb");
+  assert.equal(mapRefresh("0;URL=/b", TARGET, PREFIX), "0;URL=/sw/http%3A%2F%2F127.0.0.1%3A8080%2Fb");
 });
 
 test("a Refresh without a url is left alone", () => {
-  assert.equal(mapRefresh("5", TARGET), "5");
-  assert.equal(mapRefresh("", TARGET), "");
+  assert.equal(mapRefresh("5", TARGET, PREFIX), "5");
+  assert.equal(mapRefresh("", TARGET, PREFIX), "");
 });
 
 test("a Refresh to another origin is left alone", () => {
-  assert.equal(mapRefresh("0; url=https://other.test/", TARGET), "0; url=https://other.test/");
+  assert.equal(mapRefresh("0; url=https://other.test/", TARGET, PREFIX), "0; url=https://other.test/");
 });
 
 // The body pass runs as the pinned release asset the worker loads —
@@ -109,7 +119,7 @@ test("a body at the bound's own worst-case density is mapped whole", async () =>
   const bytes = encoder.encode(DENSE);
   const origin = encoder.encode(new URL(LONG).origin);
   const bound = wasm.rwa_bound(bytes.length, origin.length, encoder.encode(PREFIX).length);
-  const mapped = await mapBody("css", bytes, LONG, wasm);
+  const mapped = await mapBody("css", bytes, LONG, PREFIX, wasm);
   const text = new TextDecoder().decode(mapped);
   assert.equal(text.split(`/sw/${new URL(LONG).origin}/`).length - 1, 12000, "every value mapped");
   assert.ok(mapped.length <= bound, `${mapped.length} bytes came back inside a ${bound}-byte bound`);
@@ -124,7 +134,7 @@ test("a configuration the pass cannot use is named, not swallowed", async () => 
   // `about:blank` has the opaque origin `null`, which is not an absolute URL.
   const wasm = await rewriter();
   await assert.rejects(
-    () => mapBody("html", encoder.encode("<a href=/>"), "about:blank", wasm),
+    () => mapBody("html", encoder.encode("<a href=/>"), "about:blank", PREFIX, wasm),
     /the origin or prefix is not a configuration the pass can use/,
   );
 });
@@ -133,7 +143,7 @@ test("a null span is reported as a bad span", async () => {
   const wasm = await rewriter();
   const nulls = { ...wasm, rwa_rewrite_html: () => -3 };
   await assert.rejects(
-    () => mapBody("html", encoder.encode("<a href=/>"), TARGET, nulls),
+    () => mapBody("html", encoder.encode("<a href=/>"), TARGET, PREFIX, nulls),
     /a span the pass needed was null/,
   );
 });
@@ -158,7 +168,7 @@ test("a short output is retried with more room, not passed through", async () =>
       return 2;
     },
   };
-  const mapped = await mapBody("html", encoder.encode("a"), TARGET, stub);
+  const mapped = await mapBody("html", encoder.encode("a"), TARGET, PREFIX, stub);
   assert.equal(new TextDecoder().decode(mapped), "ok");
   assert.equal(calls, 2, "one retry, not a guess");
   assert.deepEqual(allocs.slice(-1), [8], "the second buffer is twice the bound");
@@ -170,7 +180,7 @@ test("an empty body is returned without loading the module", async () => {
       throw new Error("the module was loaded for a body of no bytes");
     },
   };
-  assert.equal(await mapBody("css", new Uint8Array(0), TARGET, poison), null);
+  assert.equal(await mapBody("css", new Uint8Array(0), TARGET, PREFIX, poison), null);
 });
 
 // The JS and JSON grammars, and the streaming pass, run against the pinned wasm
@@ -178,13 +188,13 @@ test("an empty body is returned without loading the module", async () => {
 // first case with a sentence naming the pin rather than a stack trace.
 test("a JavaScript string literal that is a URL is mapped", async () => {
   const wasm = await rewriter();
-  const mapped = await mapBody("js", encoder.encode('fetch("/api"); const u = "rel";'), TARGET, wasm);
+  const mapped = await mapBody("js", encoder.encode('fetch("/api"); const u = "rel";'), TARGET, PREFIX, wasm);
   assert.equal(new TextDecoder().decode(mapped), 'fetch("/sw/http://127.0.0.1:8080/api"); const u = "rel";');
 });
 
 test("a JSON string value that is a URL is mapped and the body stays JSON", async () => {
   const wasm = await rewriter();
-  const mapped = await mapBody("json", encoder.encode('{"url":"/api","n":1}'), TARGET, wasm);
+  const mapped = await mapBody("json", encoder.encode('{"url":"/api","n":1}'), TARGET, PREFIX, wasm);
   const text = new TextDecoder().decode(mapped);
   assert.equal(text, '{"url":"/sw/http://127.0.0.1:8080/api","n":1}');
   assert.deepEqual(JSON.parse(text), { url: "/sw/http://127.0.0.1:8080/api", n: 1 });
@@ -193,8 +203,8 @@ test("a JSON string value that is a URL is mapped and the body stays JSON", asyn
 test("a body fed in chunks through the streaming pass equals the buffered pass", async () => {
   const wasm = await rewriter();
   const body = encoder.encode('<img src="/a.png"><p>text</p><script>fetch("/api")</script>');
-  const buffered = new TextDecoder().decode(await mapBody("html", body, TARGET, wasm));
-  const stream = await openStream("html", TARGET, wasm);
+  const buffered = new TextDecoder().decode(await mapBody("html", body, TARGET, PREFIX, wasm));
+  const stream = await openStream("html", TARGET, PREFIX, wasm);
   const pieces = [];
   try {
     for (let at = 0; at < body.length; at += 5) {
@@ -216,7 +226,7 @@ test("a stream reads back what it was given and refuses after it is closed", asy
   if (typeof wasm.rwa_stream_open !== "function") {
     assert.fail("browser/rewriter.wasm predates 0.2.0: pin v0.2.0 and run `node browser/fetch-rewriter.mjs --force`");
   }
-  const stream = await openStream("css", TARGET, wasm);
+  const stream = await openStream("css", TARGET, PREFIX, wasm);
   const out = stream.push(encoder.encode("a{background:url(/bg.png)}"));
   assert.equal(new TextDecoder().decode(out), "a{background:url(/sw/http://127.0.0.1:8080/bg.png)}");
   stream.close();

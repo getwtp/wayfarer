@@ -8,7 +8,10 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 
 | File | What |
 |---|---|
-| `sw.js` | The service worker. A request under `/sw/<absolute target url>` is decoded back to a target, carried over a WTP stream, and answered with the origin's response — streamed, or rewritten first when it is HTML or CSS. |
+| `sw.js` | The service worker. A request under `/sw/<token>/<target>` is decoded back to the target its token is bound to, carried over a WTP stream, and answered with the origin's response — streamed, or rewritten first when it is HTML or CSS. |
+| `token.js` | The capability a proxied URL carries: which origin one document may reach, for how long, and proof this worker issued it. In memory on purpose — page script on this origin can read IndexedDB, so a key stored there would be forgeable by the pages this stops. |
+| `proxy-url.js` | The URL shape and its four answers: the token it names is unknown, expired, or bound to another origin, or the URL is not this worker's at all. |
+| `bind.js` | The page's half of the handshake a shell runs before it opens a document, so the frame is only ever given a URL the tab holds permission for. |
 | `wtp.js` | The browser's JS face over `wtp.wasm`: one carrier to the relay, one WTP client, one stream per request, and a UDP association with one datagram per call. Knows no frames — only `waf_*`. |
 | `transport.js` | Which carrier to open: the built-in WebSocket by default, WebTransport when the page asks for it (`carrier=webtransport`, `wt`, `wt-hash`). |
 | `wt.js` | The WebTransport carrier (draft 02 §3.5.1, capability values 3 and 4): one QUIC connection per carrier, a control stream, one QUIC stream per WTP stream, and the connection's datagram channel for `DATAGRAM` frames. |
@@ -18,7 +21,7 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `channel.js` | One shape for both schemes: a plain channel over a WTP stream, and a secure one that runs the TLS 1.3 handshake from `tls.js` and writes plaintext into records. |
 | `tls.js` | The JS face over `wtls.wasm`: one instance, one handle per connection, and exactly two host imports — randomness and the clock. |
 | `rewrite.js` | The mapping itself: `Location` and `Refresh` values in the head, and the `rewriter.wasm` call that maps URLs in a body. A URL that leaves the target origin is left as sent. |
-| `index.html` | The harness: registers the worker and points an iframe at `/sw/<target>`. |
+| `index.html` | The harness: registers the worker, asks for a token for the target, and points an iframe at `/sw/<token>/<target>`. |
 | `serve.mjs` | Static server for the harness, the worker and the three pinned wasm modules — `wtp.wasm`, `wtls.wasm`, `rewriter.wasm` — on `http://127.0.0.1` (loopback is a secure context, so service workers are allowed without TLS). |
 | `test.mjs` | Headless Chrome (or Edge) over CDP, no dependencies: the service worker over the WebSocket carrier. |
 | `test-webtransport.mjs` | The same, over QUIC: the worker and the carrier against `posthouse --wt-port`, plus a stalled stream under loss and the v1 refusals. |
@@ -41,15 +44,26 @@ node browser/serve.mjs --relay 127.0.0.1:8081           # terminal 2
 # http://127.0.0.1:8090/?relay=127.0.0.1:8081&target=http%3A%2F%2Fexample.com%2F
 ```
 
-The harness page registers `sw.js?relay=…` at scope `/` and embeds
-`/sw/http://example.com/`. The worker decodes the path, opens a stream to the
-relay, sends `GET / HTTP/1.1`, and streams the answer back into an iframe.
+The harness page registers `sw.js?relay=…` at scope `/`, asks the worker for a
+token for `http://example.com/` over the `wayfarer-bind` message, and embeds
+`/sw/<token>/http%3A%2F%2Fexample.com%2F`. The worker verifies the token, decodes
+the one segment after it, opens a stream to the relay, sends `GET / HTTP/1.1`, and
+streams the answer back into an iframe.
+
+The token is why a page the worker proxied cannot use it as an open proxy. That
+page runs on the harness origin, so `/sw/...` is a URL it may write; the token is
+what says which origin it may reach, it is minted only for a top-level client that
+is not itself proxied, and the jar answers under the token's origin rather than the
+decoded hostname. A request that resolves to any other origin is refused before a
+cookie is looked up, as `token-unknown`, `token-expired` or `token-mismatch` —
+three sentences, none of which names an origin.
 
 ## Why no rewriting is needed for some pages
 
-A page's **relative** URLs resolve inside `/sw/`: `style.css` on
-`/sw/http://host/dir/` becomes `/sw/http://host/dir/style.css`, which lands back
-in the worker. That is enough for a page whose subresources are relative —
+A page's **relative** URLs resolve inside `/sw/<token>/`: `style.css` on
+`/sw/<token>/http%3A%2F%2Fhost%2Fdir%2F` becomes `/sw/<token>/style.css`, which
+the worker resolves against the document the token was minted for. Because the
+target is one segment, `..` cannot reach past the token at all. That is enough for a page whose subresources are relative —
 `example.com` (inline CSS and `<script src=/s.js>`, root-absolute so only the
 HTML arrives through us) and the test origin page (CSS, image and a script
 `fetch("api")`, all relative and all through us).

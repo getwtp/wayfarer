@@ -12,58 +12,65 @@ const at = (ms) => () => ms;
 
 test("a cookie comes back for the host that set it", () => {
   const jar = createJar(at(1000));
-  jar.store("example.com", ["sid=abc; Path=/"]);
-  assert.equal(jar.headerFor("example.com", "/"), "sid=abc");
+  jar.store("http://example.com", ["sid=abc; Path=/"]);
+  assert.equal(jar.headerFor("http://example.com", "/"), "sid=abc");
 });
 
 test("a cookie never crosses to another host", () => {
   const jar = createJar(at(1000));
-  jar.store("example.com", ["sid=abc; Path=/"]);
-  assert.equal(jar.headerFor("other.test", "/"), null);
-  assert.equal(jar.headerFor("sub.example.com", "/"), null);
+  jar.store("http://example.com", ["sid=abc; Path=/"]);
+  assert.equal(jar.headerFor("http://other.test", "/"), null);
+  assert.equal(jar.headerFor("http://sub.example.com", "/"), null);
 });
 
 test("path scoping decides which requests carry it", () => {
   const jar = createJar(at(1000));
-  jar.store("example.com", ["scoped=1; Path=/app"]);
-  assert.equal(jar.headerFor("example.com", "/app"), "scoped=1");
-  assert.equal(jar.headerFor("example.com", "/app/page"), "scoped=1");
-  assert.equal(jar.headerFor("example.com", "/apple"), null);
-  assert.equal(jar.headerFor("example.com", "/"), null);
+  jar.store("http://example.com", ["scoped=1; Path=/app"]);
+  assert.equal(jar.headerFor("http://example.com", "/app"), "scoped=1");
+  assert.equal(jar.headerFor("http://example.com", "/app/page"), "scoped=1");
+  assert.equal(jar.headerFor("http://example.com", "/apple"), null);
+  assert.equal(jar.headerFor("http://example.com", "/"), null);
 });
 
 test("the longest path wins when two cookies share a name", () => {
   const jar = createJar(at(1000));
-  jar.store("example.com", ["who=root; Path=/", "who=app; Path=/app"]);
-  assert.equal(jar.headerFor("example.com", "/app/x"), "who=app; who=root");
+  jar.store("http://example.com", ["who=root; Path=/", "who=app; Path=/app"]);
+  assert.equal(jar.headerFor("http://example.com", "/app/x"), "who=app; who=root");
 });
 
 test("an expired cookie is dropped and never sent", () => {
   let clock = 10_000;
   const jar = createJar(() => clock);
-  jar.store("example.com", ["gone=1; Path=/; Max-Age=0"]);
-  assert.equal(jar.headerFor("example.com", "/"), null);
+  jar.store("http://example.com", ["gone=1; Path=/; Max-Age=0"]);
+  assert.equal(jar.headerFor("http://example.com", "/"), null);
 
-  jar.store("example.com", ["later=1; Path=/; Max-Age=60"]);
-  assert.equal(jar.headerFor("example.com", "/"), "later=1");
+  jar.store("http://example.com", ["later=1; Path=/; Max-Age=60"]);
+  assert.equal(jar.headerFor("http://example.com", "/"), "later=1");
 
   clock += 61_000;
-  assert.equal(jar.headerFor("example.com", "/"), null);
+  assert.equal(jar.headerFor("http://example.com", "/"), null);
 });
 
 test("a Domain that is not this host is refused", () => {
   const jar = createJar(at(1000));
-  jar.store("example.com", ["evil=1; Path=/; Domain=other.test"]);
-  assert.equal(jar.headerFor("example.com", "/"), null);
-  jar.store("www.example.com", ["fine=1; Path=/; Domain=.example.com"]);
-  assert.equal(jar.headerFor("www.example.com", "/"), "fine=1");
+  jar.store("http://example.com", ["evil=1; Path=/; Domain=other.test"]);
+  assert.equal(jar.headerFor("http://example.com", "/"), null);
+  jar.store("http://www.example.com", ["fine=1; Path=/; Domain=.example.com"]);
+  assert.equal(jar.headerFor("http://www.example.com", "/"), "fine=1");
 });
 
 test("the jar stays bounded per host", () => {
   const jar = createJar(at(1000));
   const many = Array.from({ length: 200 }, (_, i) => `c${i}=v; Path=/`);
-  jar.store("example.com", many);
-  assert.ok(jar.size("example.com") <= 64, `kept ${jar.size("example.com")}`);
-  const header = jar.headerFor("example.com", "/");
+  jar.store("http://example.com", many);
+  assert.ok(jar.size("http://example.com") <= 64, `kept ${jar.size("http://example.com")}`);
+  const header = jar.headerFor("http://example.com", "/");
   assert.ok(header.length <= 8 * 1024);
+});
+
+test("two ports on one host are two credential sets", () => {
+  const jar = createJar();
+  jar.store("http://127.0.0.1:8080", ["a=1; Path=/"]);
+  assert.equal(jar.headerFor("http://127.0.0.1:9090", "/"), null);
+  assert.equal(jar.headerFor("http://127.0.0.1:8080", "/"), "a=1");
 });
