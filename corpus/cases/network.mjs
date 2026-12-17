@@ -200,7 +200,7 @@ export default [
     }),
     assertions: [
       { check: "element-text", key: "parsed", value: "valid" },
-      { check: "element-matches", key: "url", pattern: "^/sw/http://127[.]0[.]0[.]1:" },
+      { check: "element-matches", key: "url", pattern: "^/sw/[^/]+/http://127[.]0[.]0[.]1:" },
       { check: "element-text", key: "body", value: "json-string-ok" },
       { check: "origin-saw", path: "/api/from-json", via: "worker" },
     ],

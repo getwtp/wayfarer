@@ -74,7 +74,7 @@ export default [
     }),
     assertions: [
       { check: "background-color", value: "rgb(4, 5, 6)" },
-      { check: "element-matches", key: "url", pattern: "^/sw/http://127[.]0[.]0[.]1:" },
+      { check: "element-matches", key: "url", pattern: "^/sw/[^/]+/http://127[.]0[.]0[.]1:" },
     ],
   },
 
@@ -235,7 +235,7 @@ export default [
     }),
     assertions: [
       // The mapped attribute, as the document sees it.
-      { check: "element-matches", key: "src", pattern: "^/sw/http://127[.]0[.]0[.]1:" },
+      { check: "element-matches", key: "src", pattern: "^/sw/[^/]+/http://127[.]0[.]0[.]1:" },
       { check: "origin-saw", path: "/pixel.png", via: "worker" },
       { check: "images-loaded" },
       // The figure is the whole browser tree over the case's own baseline: a

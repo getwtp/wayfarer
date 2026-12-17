@@ -143,8 +143,16 @@ async function probeDocument(page, evidence, origin, ctx) {
   if (evidence.navigation === "failed") return;
 
   const deadline = Date.now() + ctx.timeout;
+  const token = await page
+    .evaluate((target) => window.bindProxy(target).then((bound) => (bound.ok ? bound.token : null)), origin.url)
+    .catch(() => null);
+  if (!token) {
+    evidence.navigation = "failed";
+    evidence.errors.push("the worker refused to bind the origin");
+    return;
+  }
   try {
-    await page.goto(`${ctx.harnessBase}${PREFIX}${origin.url}`, {
+    await page.goto(`${ctx.harnessBase}${PREFIX}${token}/${encodeURIComponent(origin.url)}`, {
       waitUntil: "domcontentloaded",
       timeout: ctx.timeout,
     });
@@ -170,9 +178,17 @@ async function probeBytes(page, evidence, origin, ctx) {
   const url = harnessUrl(ctx.harnessBase, { relay: ctx.relay, frame: false });
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: ctx.timeout });
   await page.waitForFunction(() => window.harnessReady === true, null, { timeout: ctx.timeout });
+  const token = await page
+    .evaluate((target) => window.bindProxy(target).then((bound) => (bound.ok ? bound.token : null)), origin.url)
+    .catch(() => null);
+  if (!token) {
+    evidence.bytes = { status: 0, type: "", count: 0, chunks: 0, firstMs: null, totalMs: 0, aborted: false, sample: "" };
+    evidence.errors.push("the worker refused to bind the origin for the byte probe");
+    return;
+  }
   evidence.bytes = await page.evaluate(readThroughWorker, {
     target: origin.url,
-    prefix: PREFIX,
+    prefix: `${PREFIX}${token}/`,
     limitMs: Math.min(ctx.timeout, 8000),
     maxBytes: 65_536,
   });
@@ -186,7 +202,7 @@ async function readThroughWorker({ target, prefix, limitMs, maxBytes }) {
   const timer = setTimeout(() => controller.abort(), limitMs);
   const decoder = new TextDecoder();
   try {
-    const response = await fetch(prefix + target, { signal: controller.signal, cache: "no-store" });
+    const response = await fetch(prefix + encodeURIComponent(target), { signal: controller.signal, cache: "no-store" });
     out.status = response.status;
     out.type = (response.headers.get("content-type") ?? "").split(";")[0].trim();
     const reader = response.body?.getReader();

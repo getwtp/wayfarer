@@ -43,6 +43,10 @@
       frame.src = "/sw/" + bound.token + "/" + encodeURIComponent(new URL(target, location.href).href);
       document.body.append(frame);
     }
+    // The corpus drives this page the way the shell does: ask for a token for
+    // the document, then load it. Exposed so a probe navigates through the same
+    // permission a product would.
+    window.bindProxy = (target) => bindOrigin(target);
     window.harnessReady = true;
   } catch (err) {
     status.textContent = "failed: " + err.message;
