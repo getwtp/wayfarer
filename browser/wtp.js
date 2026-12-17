@@ -98,9 +98,11 @@ export function clientFlags(carrier, { datagrams = false, resume = false, primar
 export class RelaySession {
   /** `options.carrier` is `"websocket"` (default) or `"webtransport"`;
    * `options.datagrams` says this session will open UDP associations, which is
-   * what offers carrier `4` (see `clientFlags`); `options.token` is a session
-   * token someone else's host handed over, which is how a session is picked up
-   * on another machine; `options.primaryResume` makes this session's first
+   * what offers carrier `4` (see `clientFlags`); `options.sessionToken` is the
+   * chain token another host handed over — the one a relay joins a session by,
+   * which is how a session is picked up on another machine — and
+   * `options.token` is the credential's own field; `options.primaryResume` makes
+   * this session's first
    * carrier the recovery one; `options.adopt` is the list of streams
    * (`{ stream, recv, sent, flags }`) this host takes over from that token, and
    * it is applied before any byte of the relay's `HELLO` is read — `RESUME` is
@@ -168,18 +170,42 @@ export class RelaySession {
     this.mem = () => new Uint8Array(core.memory.buffer);
     this.in = core.waf_alloc(SCRATCH);
     this.out = core.waf_alloc(SCRATCH);
-    // §8.4: a session this host was handed starts by presenting the token it
-    // was handed, so the copy has to be in the module's memory before the client
-    // exists. The token outlives nothing: `attach` builds its own from the chain.
+    // §8.4 and §8.1 put two different tokens in one `HELLO`: `session` is the
+    // chain token a relay joins an existing session by, `token` is the credential
+    // it authenticates. A host handed a session has the first, so it needs the
+    // constructor that can say both — `waf_client_new_flags` only carries the
+    // credential, and a client built with that alone joins nothing.
+    const sessionToken = this.options.sessionToken ? Uint8Array.from(this.options.sessionToken) : null;
     const token = this.options.token ? Uint8Array.from(this.options.token) : null;
-    let tokenPtr = 0;
-    if (token?.length) {
-      tokenPtr = core.waf_alloc(token.length);
-      this.mem().set(token, tokenPtr);
+    const put = (bytes) => {
+      if (!bytes?.length) return 0;
+      const ptr = core.waf_alloc(bytes.length);
+      this.mem().set(bytes, ptr);
+      return ptr;
+    };
+    const sessionPtr = put(sessionToken);
+    const tokenPtr = put(token);
+    if (sessionToken?.length) {
+      if (typeof core.waf_client_new_session !== "function") {
+        throw new Error("this wtp.wasm has no waf_client_new_session: pin v1.11.0 or newer");
+      }
+      this.handle = core.waf_client_new_session(
+        64,
+        262_144,
+        8_388_608,
+        65_536,
+        sessionPtr,
+        sessionToken.length,
+        tokenPtr,
+        token?.length ?? 0,
+        clientFlags(this.options.carrier, this.options),
+      );
+    } else {
+      this.handle = core.waf_client_new_flags(64, 262_144, 8_388_608, 65_536, tokenPtr, token?.length ?? 0, clientFlags(this.options.carrier, this.options));
     }
-    this.handle = core.waf_client_new_flags(64, 262_144, 8_388_608, 65_536, tokenPtr, token?.length ?? 0, clientFlags(this.options.carrier, this.options));
+    if (sessionPtr) core.waf_dealloc(sessionPtr, sessionToken.length);
     if (tokenPtr) core.waf_dealloc(tokenPtr, token.length);
-    if (!this.handle) throw new Error("waf_client_new_flags returned 0");
+    if (!this.handle) throw new Error("the client could not be created from those arguments");
     // §7.6: adopted before the relay's `HELLO` is read, because that is when the
     // core composes `RESUME`.
     if (this.options.adopt?.length) this.#adopt(0, this.options.adopt);
