@@ -16,6 +16,13 @@ const PIXEL = Buffer.from(
 // measured on a construct it copies through rather than on text it renders.
 const BIG_BYTES = 16 * 1024 * 1024;
 
+// The body the streaming bound has to be able to see: holding it would cost more
+// than the bound the case sets, which is the only way that bound can fail for the
+// reason it is named for. 128 MiB of comment, so the worker's 2 MiB cap puts it on
+// the streaming pass and the image after it is still mapped there. Measured here,
+// streaming costs ~300 MiB of browser RSS and holding would add ~256 MiB on top.
+const HOLD_BYTES = 128 * 1024 * 1024;
+
 const png = (req, res) => {
   res.writeHead(200, { "content-type": "image/png", "content-length": PIXEL.length });
   res.end(PIXEL);
@@ -243,9 +250,56 @@ export default [
       // ~32 MiB, so no bound that the browser's own heap noise (200-300 MiB on a
       // runner) does not also cross could ever see holding here. What this catches
       // is a body landing somewhere it has no business being, by the hundred MiB.
-      // The streaming claim is the 2 MiB split and corpus/stream-heap.mjs, and the
-      // case that can see holding is body-over-cap-hold.
+      // The streaming claim is the 2 MiB split and corpus/stream-heap.mjs, and
+      // the case that can see holding is body-over-cap-hold.
       { check: "rss-delta-under", mib: 512, bodyMib: 16 },
+    ],
+  },
+
+  {
+    // The bound this case sets can see holding, which the one above cannot: a
+    // 128 MiB body costs ~300 MiB streamed and ~556 MiB held, and the bound is
+    // 512 MiB, so the bound sits between the two. It is the streaming claim with a
+    // test that could actually fail for it.
+    //
+    // Chromium only. RSS noise is the browser's, not the worker's, so three
+    // engines at this body size would buy three noisy numbers rather than three
+    // engines' worth of evidence.
+    id: "body-over-cap-hold",
+    channels: ["routing"],
+    engines: ["chromium"],
+    why: "the RSS bound is a per-engine figure and Chromium is the engine the memory sampler reads; a second engine at this body size buys noise, not evidence",
+    memory: true,
+    settle: { fact: "src" },
+    page: () => ({
+      "/": (req, res) => {
+        const body = Buffer.concat([
+          Buffer.from('<!doctype html><meta charset="utf-8"><title>corpus body that would be held</title>'),
+          Buffer.from("<!--"),
+          Buffer.alloc(HOLD_BYTES, 0x78),
+          Buffer.from("-->"),
+          Buffer.from(
+            '<body><img id="px" src="/pixel.png" alt=""><p data-wf="src">pending</p>' +
+              '<script>const img = document.getElementById("px");' +
+              'const src = img.getAttribute("src");' +
+              'document.querySelector(\'[data-wf="src"]\').textContent = src;' +
+              "window.__wf = { src };</script></body>",
+          ),
+        ]);
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": body.length,
+          "cache-control": "no-store",
+        });
+        res.end(body);
+      },
+      "/pixel.png": png,
+    }),
+    assertions: [
+      { check: "element-matches", key: "src", pattern: "^/sw/[^/]+/http://127[.]0[.]0[.]1:" },
+      { check: "origin-saw", path: "/pixel.png", via: "worker" },
+      { check: "images-loaded" },
+      { check: "rss-delta-under", mib: 512, bodyMib: 128 },
     ],
   },
 ];
