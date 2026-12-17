@@ -219,6 +219,9 @@ before freezing binding rules: how much one stalled stream costs the other 63 un
 and how much a second carrier recovers. The numbers decide defaults and whether WebTransport
 stream-per-WTP-stream is always on or opt-in; they do not reopen the wire format.
 
+Track A shipped on 2026-12-17: [the Track A retrospective](track-a-retrospective.md) records what
+its gates taught, what is still open, and what the next track should do differently.
+
 ---
 
 ## Track B — Proxy 2
