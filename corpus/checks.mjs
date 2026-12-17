@@ -95,14 +95,20 @@ export const checks = {
   // What the whole browser tree cost over the case's own baseline. A figure
   // that moves with the body says the body was held; a figure that does not is
   // the streaming path's bound, measured rather than stated.
-  "rss-delta-under": ({ mib }, e) => {
+  //
+  // `bodyMib` is printed beside the bound because the arithmetic is the whole
+  // point: a bound a body could be held under without reaching it is a bound that
+  // cannot fail for its own reason. The browser's own heap noise is 200-300 MiB
+  // on a CI runner, so a bound near that measures the runner, not the body.
+  "rss-delta-under": ({ mib, bodyMib }, e) => {
     const memory = e.memory;
     if (!memory || memory.deltaMiB === undefined) {
       return { ok: true, got: "not measured on this platform" };
     }
+    const body = bodyMib ? `${bodyMib} MiB body, holding it costs ~${bodyMib * 2} MiB, ` : "";
     return {
       ok: memory.deltaMiB <= mib,
-      got: `${memory.deltaMiB} MiB peak over ${memory.baselineMiB} MiB (bound ${mib} MiB)`,
+      got: `${memory.deltaMiB} MiB peak over ${memory.baselineMiB} MiB (${body}bound ${mib} MiB)`,
     };
   },
 
