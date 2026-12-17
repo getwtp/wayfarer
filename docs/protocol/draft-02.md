@@ -142,6 +142,10 @@ The consequence is worth stating plainly: **no v1 peer ever decodes the version-
 
 The carrier a `HELLO` arrives on **MUST** be in the list its sender advertises — a WebSocket `HELLO` that does not include `1` is a protocol violation. Advertising a carrier is a promise to accept an attach on it, nothing more; a session is not required to hold any particular carrier.
 
+The `ws` row says frames are coalesced exactly as in draft 01 §2, and v2 neither adds to that nor narrows it. Stated as the rule a receiver owes rather than as a property of the table:
+
+A carrier message **MAY** carry several whole frames, and a frame **MUST** be sent whole within one carrier message: it **MUST NOT** be split across two. A receiver **MUST** refuse a carrier message whose bytes do not parse as whole frames, with `PROTOCOL_VIOLATION` on the carrier — not a stream fault, because no stream id can be trusted out of a message that did not parse.
+
 #### 3.5.2 Operational meaning of the capability values
 
 - **`carrier` repeated.** A v2 client reads the server's list to decide which carrier to open next; a v2 server reads the client's list to decide whether an attach on a given transport is allowed at all. A carrier whose transport is not in the peer's list is refused on that carrier with `ERROR`/`BLOCKED_BY_POLICY` and closed, and the session survives on its existing carriers.
