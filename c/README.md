@@ -21,6 +21,7 @@ linked into this module), so it speaks `http://` only, GET only.
 | `host.mjs` | The Node host: bridges `waf_*` to the translator module, carries frames over the WebSocket, collects output. |
 | `build.mjs` | Finds clang and wasm-ld, compiles, links, checks the exports. |
 | `test.mjs` | End-to-end: local HTTP and scripted-origin servers, the relay, a mock ABI, and a real page. |
+| `fuzz/` | libFuzzer targets for `http.c` and `url.c` built with ASAN+UBSAN, the host stubs they link against, and `bounds.mjs`, which asserts the exact limits those targets defend. |
 
 ## How it runs
 
@@ -71,7 +72,10 @@ node c/host.mjs http://example.com/ --relay 127.0.0.1:8081 --body
 
 ```sh
 node c/test.mjs
+node c/fuzz/bounds.mjs    # the head budget, one-byte chunked reads, the chunk cap
 ```
+
+The fuzz targets build natively; `c/fuzz/README.md` has the two clang commands.
 
 Sixteen checks: a small `Content-Length` body, a 600 KB body (past several
 windows), a chunked body, a 404, `https` refused with a clear error,
