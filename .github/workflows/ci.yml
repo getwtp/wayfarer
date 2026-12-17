@@ -105,6 +105,10 @@ jobs:
       # commit it lands.
       - run: node --test browser/*.test.mjs
       - run: node browser/test.mjs
+      # The mint gate, measured rather than argued: it opens the shapes a page the
+      # worker proxied can really create and exits 1 if any of them gets a token.
+      # The predicate is unit-tested in bind-gate.test.mjs; this is the browser.
+      - run: node browser/mint-gate.mjs
 
   corpus:
     name: corpus — every channel through the service worker

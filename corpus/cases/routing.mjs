@@ -238,9 +238,14 @@ export default [
       { check: "element-matches", key: "src", pattern: "^/sw/[^/]+/http://127[.]0[.]0[.]1:" },
       { check: "origin-saw", path: "/pixel.png", via: "worker" },
       { check: "images-loaded" },
-      // The figure is the whole browser tree over the case's own baseline: a
-      // body of this size that was held would move it by the body, twice.
-      { check: "rss-delta-under", mib: 220 },
+      // The figure is the whole browser tree over the case's own baseline. It is
+      // a runaway canary, not the streaming claim: at 16 MiB a held body costs
+      // ~32 MiB, so no bound that the browser's own heap noise (200-300 MiB on a
+      // runner) does not also cross could ever see holding here. What this catches
+      // is a body landing somewhere it has no business being, by the hundred MiB.
+      // The streaming claim is the 2 MiB split and corpus/stream-heap.mjs, and the
+      // case that can see holding is body-over-cap-hold.
+      { check: "rss-delta-under", mib: 512, bodyMib: 16 },
     ],
   },
 ];
