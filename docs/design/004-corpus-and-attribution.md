@@ -1,8 +1,8 @@
 # 004 — Corpus and attribution
 
-Status: both tiers landed. Tier 1 — eighteen cases, 182 checks, no known gaps, three engines, one
-case skipped on WebKit with its reason printed (2026-12-17, DESKTOP-OKF8SI2) — gates every
-pull request. Tier 2, the live corpus in the browser, runs nightly and recorded its first baseline:
+Status: both tiers landed. Tier 1 — twenty-four cases, 230 checks, no known gaps, three engines,
+two cases skipped on WebKit with their reasons printed (2026-12-17, DESKTOP-OKF8SI2) — gates
+every pull request. Tier 2, the live corpus in the browser, runs nightly and recorded its first baseline:
 34 of 51 origins load with no rewriting. 2026-12-15.
 Details [v2-plan](../v2-plan.md) §B1.
 
