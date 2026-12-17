@@ -45,11 +45,11 @@ evidence:
 node corpus/run.mjs --engines=chromium,firefox,webkit
 capy-hollis-vm  linux x64  2 cores  node v24.24.0  2026-12-17
 chromium 160.0.8195.19 · firefox 162.0 · webkit 27.2
-rewriter.wasm built locally from getwtp/rewriter 0.2.0, not the pinned v0.1.1 asset
-260 passed, 0 known gaps, 0 fixed, 0 failing, 2 skipped   43.4 s
+rewriter.wasm from getwtp/rewriter v0.2.0, the pinned release asset (sha256 62d5c77c…)
+260 passed, 0 known gaps, 0 fixed, 0 failing, 2 skipped   41.7 s
 ```
 
-The three cases this milestone added were also run against the **pinned v0.1.1** wasm, and all three
+The three cases this milestone added were also run against the **previous pin, v0.1.1**, and all three
 fail there — `js-string-url` 2 checks, `json-string-url` 3, `body-over-cap` 3 (the image left
 `/pixel.png`, broken, the origin never saw it) — so the cases bite rather than merely pass. Every
 figure here is against a locally built 0.2.0 wasm, not a release asset.
