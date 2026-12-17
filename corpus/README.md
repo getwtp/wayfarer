@@ -133,6 +133,58 @@ Four rules that are not negotiable:
   with a `why`; the run prints a `SKIP` row with the reason for every other engine, so the
   limitation is measured rather than assumed. Nothing else on that case is weakened.
 
+## The memory ceiling
+
+Two things a proxy must not do with a large body: hold it, or buy a little more memory for every
+second a page stays open. Both are measured rather than asserted, by a gate of their own, because a
+2 GiB transfer takes half a minute and has no place on a pull request:
+
+```sh
+node corpus/memory.mjs                          # 2 GiB through the worker, then 120 s, chromium
+node corpus/memory.mjs --bytes=268435456 --seconds=20
+```
+
+It streams a synthetic body from a local origin through the real worker and the real relay, reads it
+to a byte count and a checksum (a short or corrupted transfer fails), and samples memory while it
+runs. Two figures, because they answer two questions:
+
+| Figure | How it is measured |
+|---|---|
+| peak browser RSS | the whole Chromium process tree: process ids from CDP `SystemInfo.getProcessInfo`, resident size from the OS |
+| peak worker heap | the service worker's own JS heap over CDP (`Runtime.getHeapUsage` on the service worker target); `worker retained` is the same figure after `HeapProfiler.collectGarbage` |
+
+The ceilings are in `corpus/memory.mjs` (`CEILING`), and every run prints them beside the number it
+passed or failed:
+
+| Ceiling | Value | Why that value |
+|---|---|---|
+| peak browser RSS, 2 GiB download | 900 MiB | measured 274 MiB; the ceiling is ~3x, so it fails on a change of shape (holding the body would be 2 GiB) and not on a noisy sample |
+| peak worker heap, 2 GiB download | 64 MiB | measured 30.5 MiB, 1.49% of the body; a bound that must not move with the size of the body |
+| long-lived page, RSS growth | 160 MiB | measured −0.2 MiB over 131 s of beats |
+| long-lived page, worker heap growth | 16 MiB | measured +0.8 MiB over the same |
+| disk drift | 256 MiB | the body is generated, never written (measured 7.2 MiB); a run that started writing the body fails rather than filling the volume |
+
+The published run, and it names its host because a memory figure without one is not a result:
+
+```
+node corpus/memory.mjs
+DESKTOP-OKF8SI2  win32 x64  node v24.12.0  2026-12-17   chromium 160.0.8195.19
+  download 2.00 GiB in 31.7 s (64.7 MiB/s), checksum ok
+  peak browser RSS   274 MiB      (ceiling 900 MiB)
+  peak worker heap   30.5 MiB     (ceiling 64 MiB; 1.49% of the body)
+  worker retained    0.6 MiB      after a forced collection, with the body gone
+  long-lived page    131 s, 123 beats: RSS -0.2 MiB (ceiling 160 MiB), worker heap +0.8 MiB (ceiling 16 MiB)
+  driver + relay     95.1 MiB RSS; disk drift 7.2 MiB
+```
+
+The relay half of the same question is its own suite — 1 GiB byte-identical, then 100 streams for
+30 s: `cd relay && node test/soak.mjs --bytes=1073741824 --seconds=30 --streams=100`. On the same host
+and date it passed 3/3 with the relay queue peaking at **346.1 MiB of a 408 MiB per-session
+budget**, 1024 MiB byte-identical at 35.8 MiB/s, 100 streams for 30 s with no stalls.
+
+The download path is what makes those numbers what they are: `streamBody` hands the decoder's output
+on as it arrives, so only a rewritable markup or CSS body is ever held, and only up to the 2 MiB
+`BODY_CAP` in `browser/body.js`.
 ## The live tier
 
 Fifty-one real origins, measured through the same worker and the same relay, on a schedule

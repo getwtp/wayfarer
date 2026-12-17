@@ -7,6 +7,7 @@
 
 import http from "node:http";
 import crypto from "node:crypto";
+import { listenSafe } from "./ports.mjs";
 
 const WORKER_UA = /wayfarer-browser/;
 
@@ -54,7 +55,7 @@ export async function startOrigin() {
     }
     handler(req, socket, head);
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await listenSafe(server);
   return {
     port: server.address().port,
     log,

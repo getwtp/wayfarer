@@ -10,7 +10,8 @@
     "corpus": "node run.mjs",
     "corpus:chromium": "node run.mjs --engines=chromium",
     "corpus:all": "node run.mjs --engines=chromium,firefox,webkit",
-    "corpus:live": "node run.mjs --live --engines=chromium"
+    "corpus:live": "node run.mjs --live --engines=chromium",
+    "corpus:memory": "node memory.mjs"
   },
   "devDependencies": {
     "playwright": "^1.66.0"
