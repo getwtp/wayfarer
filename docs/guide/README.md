@@ -18,6 +18,7 @@ Reference material:
 - [Protocol draft](../protocol/draft-01.md) — the wire format, normative.
 - [v2 plan](../v2-plan.md) — the next transport and product release.
 - [Translator API](../design/002-translator-api.md) — the Rust surface in detail.
+- [Phase guards](../design/007-phase-guards.md) — why a well-formed message is not a legal one, and where the guard belongs.
 - [Stack design](../design/000-stack.md) — where this fits in a whole proxy.
 - [Repository split](../design/003-repository-split.md) — which seams to cut into separate repos, and when.
 - [Corpus and attribution](../design/004-corpus-and-attribution.md) — how v1.1 measures what real pages need before the rewriter exists.
