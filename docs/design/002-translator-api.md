@@ -186,7 +186,7 @@ that pins an older tag has neither.
 ## A second carrier, and a stream that names one
 
 Status: ratified for getwtp/translator#46, in `1.10.0`, and carried unchanged by
-the pin today, `v1.10.1` (sha256 `2489dcc5…`, 212,759 bytes). A host that pins
+the pin today, `v1.11.2` (sha256 `3ecfb33e…`, 220,845 bytes). A host that pins
 `v1.9.0` has neither `waf_attach` nor any way to name a carrier on open; the
 exports below land together with the rest of resumption's host-side surface.
 `1.10.0` is the release that implements the carrier-scoped open,
@@ -372,9 +372,8 @@ UDP associations are outside this addition: `waf_open_udp` keeps the primary.
 ## Picking a session up on another host
 
 Status: ratified for getwtp/translator#58, in `1.11.0`. A host that pins
-`v1.10.1` has none of these five additions; every other repository stays on that
-pin on purpose, and `demo-transfer` names the release that retires the
-divergence.
+an earlier tag has none of these five additions; `demo-transfer` names the
+release that retires the divergence.
 
 Retention (§7.6) survives a carrier. It does not survive a *host*: the session
 the core holds is memory in one program, and a second tab, a second browser or a
