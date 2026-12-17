@@ -185,18 +185,22 @@ that pins an older tag has neither.
 
 ## A second carrier, and a stream that names one
 
-Status: draft for getwtp/translator#46, for the release after the pinned
+Status: proposal for getwtp/translator#46, for the release after the pinned
 `v1.9.0`. A host that pins that tag has neither `waf_attach` nor any way to name
 a carrier on open; the exports below land together with the rest of
-resumption's host-side surface.
+resumption's host-side surface. Nothing in this section is implemented — no
+export, no test, no `c/waf.h` line — until the release owner rules on it.
 
 A session that survives its primary carrier is worth exactly what the host can
 still do with it. After the loss that resumption exists for, the host can finish
 the streams it had and open nothing new: `waf_open` is the only open export and
 it queues `CONNECT` on the primary, so the next stream is allocated, its
 `CONNECT` goes into a carrier nobody reads, and the read times out on a session
-that is otherwise healthy. Retention (§7.6) buys back the streams that were
-open; this buys back the ones that come next.
+that is otherwise healthy. Nothing in the protocol requires that carrier to be
+the primary — §8.3 pins a stream to whichever carrier its `CONNECT` went out on
+— so the choice is the ABI's to expose, and today the ABI exposes none.
+Retention (§7.6) buys back the streams that were open; this buys back the ones
+that come next.
 
 ### The carrier calls
 
@@ -227,6 +231,16 @@ nothing (§7.5).
 are `waf_on_bytes` and `waf_take_output` with the carrier named. A host with one
 carrier keeps using the primary pair; the primary's id is an ordinary carrier
 id, so neither spelling is special.
+
+**`0` is the primary, in every carrier argument.** One host already needs that
+spelling: `browser/wtp.js` sends bytes and takes output for the primary with no
+carrier at all, and the one carrier call it makes on a loss is
+`waf_close_carrier(handle, 0)`. Ids start at `1`, so that call answers `0` and
+closes nothing — the primary can never be retired from the core, which is the
+same silence this issue is about, one call over. The rule for every argument
+that names a carrier: `0` means the primary, `1` is that same carrier by its
+explicit id, and any other value must be a carrier the session holds or the
+call is refused with the code below.
 
 `waf_carrier_awaiting_resumed` is 1 between the relay's `HELLO` and its
 `RESUMED` (§7.1). No stream may be opened on that carrier until it clears: a
@@ -271,9 +285,60 @@ A host that holds one carrier passes 0 and notices nothing.
 attached, or one the host closed with `waf_close_carrier` — is a bad argument:
 `waf_open_on` answers `-22` (`WAF_INVALID`) and sends nothing. It never queues a
 `CONNECT` into a carrier it cannot write to, which is the silent timeout this
-export removes. A carrier draining after `GOAWAY` answers `-0x0104`
-(`BLOCKED_BY_POLICY`), and a recovery carrier still awaiting `RESUMED` answers
-the `PROTOCOL_VIOLATION` the relay would have answered.
+export removes. A host that sees it treats the id as spent: the carrier it named
+is gone, so it attaches again — capacity or recovery, whichever the loss was —
+and retries on the new id with a new stream id, never the old one (§8.5). A
+carrier draining after `GOAWAY` answers `-0x0104` (`BLOCKED_BY_POLICY`), which
+is the same advice with the carrier still alive long enough to drain; a recovery
+carrier still awaiting `RESUMED` answers the `PROTOCOL_VIOLATION` the relay
+would have answered, and the host waits for `RESUMED` before opening there.
+
+### Which carriers a host can name
+
+No export is needed to list them, because the list is the host's own. Every id
+comes from the client's creation or from `waf_attach`'s return value; the core
+never allocates an id the host was not given, and only the host retires one with
+`waf_close_carrier` — transport loss is the host's to observe, because it owns
+the socket. Naming a carrier therefore presumes nothing the host does not
+already hold, and an id it never received gets the refusal above, not a queue.
+
+What the core must answer per id, it already does: `waf_carrier_ready` for "its
+`HELLO` has been answered", `waf_carrier_awaiting_resumed` for "not yet open to
+new streams", and the refusal codes for "not usable at all". The one wrinkle is
+that readiness is not liveness: a closed carrier keeps its `hello_recv`, so
+`waf_carrier_ready` must answer 0 for a carrier that is closed or no longer
+held. With that, a host whose transport died asks readiness, gets 0, and knows
+the id is spent.
+
+A list export would be convenience, not capability: `waf_carrier_count` and
+`waf_take_carriers`, following `waf_closed_pending`/`waf_take_closed`, would be
+two more exports to keep stable for information the host already has. It is
+deliberately not proposed; if a host asks, it is two symbols and one record
+format.
+
+### Compatibility
+
+A host built against `waf_open` observes nothing new. With `WAF_FLAG_RESUME`
+clear it sends the `HELLO` that `1.9.0` sends and opens on the primary as it
+always did, and `waf_open` keeps that meaning even in a host that opted in — an
+old call never silently changes target. Two of the additions cannot reach a host
+that does not call them: new symbols, and a new flags bit. The third is the
+`0`-is-primary rule, and it changes one call that today answers `0` and does
+nothing — `waf_close_carrier(handle, 0)` — which no host could have relied on for
+anything but a no-op.
+
+For a host that opts in, what changes is the shape of failure: an open that used
+to return an id and then time out returns a code instead, and the id is not
+spent.
+
+### What it rides
+
+The next minor, `1.10.0`, beside the carrier exports already on `main` and in no
+release yet: `waf_attach`, `waf_close_carrier` and the per-carrier I/O. The ABI
+on `main` has 36 exports today — the 29 a `1.9.0` host can call plus those
+seven — and this adds one, `waf_open_on`, for 37. translator#45's window
+adoption is client behaviour behind these same exports and does not gate the
+ABI, but the resume harness needs both before its recovery case can pass.
 
 UDP associations are outside this addition: `waf_open_udp` keeps the primary.
 
