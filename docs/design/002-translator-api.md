@@ -1,6 +1,6 @@
 # 002 — Translator API
 
-Status: v1 interface, 2026-12-15. Scope: [v1-scope](../v1-scope.md). Wire format: [draft-01](../protocol/draft-01.md).
+Status: v1 interface, 2026-12-15. Scope: [v1-scope](../v1-scope.md). Wire format: [draft-01](../protocol/draft-01.md). Phase guards over this surface: [007](007-phase-guards.md).
 
 The translator is one Rust crate compiled to WASM, with three faces over one core. Nothing above it should ever touch a frame.
 
