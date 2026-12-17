@@ -122,6 +122,12 @@ export async function mapBody(kind, bytes, target, core) {
     if (origin.length > 0) mem.set(origin, originPtr);
     mem.set(prefix, prefixPtr);
     const rewrite = wasm[PASSES[kind] ?? PASSES.html];
+    if (typeof rewrite !== "function") {
+      // A pinned rewriter older than the grammar: a sentence naming the pin is
+      // what the worker's console should hold, not a TypeError from a missing
+      // export.
+      throw new Error(`rewrite: the pinned rewriter has no ${kind} pass; pin 0.2.0`);
+    }
     for (let attempt = 0; ; attempt += 1) {
       const n = rewrite(input, bytes.length, originPtr, origin.length, prefixPtr, prefix.length, out, cap);
       if (n >= 0) return new Uint8Array(wasm.memory.buffer).slice(out, out + n);
