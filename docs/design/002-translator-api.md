@@ -185,8 +185,8 @@ that pins an older tag has neither.
 
 ## A second carrier, and a stream that names one
 
-Status: ratified for getwtp/translator#46, in `1.10.0`, the release after the
-pinned `v1.9.0`. A host that pins `v1.9.0` has neither `waf_attach` nor any way
+Status: ratified for getwtp/translator#46, in `1.10.0`, the release pinned today (it
+followed `v1.9.0`). A host that pins `v1.9.0` has neither `waf_attach` nor any way
 to name a carrier on open; the exports below land together with the rest of
 resumption's host-side surface. `1.10.0` is the release that implements the
 carrier-scoped open, `waf_close_carrier` effective on the primary, and
