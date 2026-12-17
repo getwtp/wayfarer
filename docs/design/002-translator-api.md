@@ -185,11 +185,12 @@ that pins an older tag has neither.
 
 ## A second carrier, and a stream that names one
 
-Status: proposal for getwtp/translator#46, for the release after the pinned
-`v1.9.0`. A host that pins that tag has neither `waf_attach` nor any way to name
-a carrier on open; the exports below land together with the rest of
-resumption's host-side surface. Nothing in this section is implemented — no
-export, no test, no `c/waf.h` line — until the release owner rules on it.
+Status: ratified for getwtp/translator#46, in `1.10.0`, the release after the
+pinned `v1.9.0`. A host that pins `v1.9.0` has neither `waf_attach` nor any way
+to name a carrier on open; the exports below land together with the rest of
+resumption's host-side surface. `1.10.0` is the release that implements the
+carrier-scoped open, `waf_close_carrier` effective on the primary, and
+`waf_carrier_ready` answering 0 for a closed carrier.
 
 A session that survives its primary carrier is worth exactly what the host can
 still do with it. After the loss that resumption exists for, the host can finish
@@ -283,9 +284,9 @@ resumption creates, and takes the default otherwise:
 
 A host that holds one carrier passes 0 and notices nothing.
 
-**The error a host sees.** An id the session does not hold — one that was never
-attached, or one the host closed with `waf_close_carrier` — is a bad argument:
-`waf_open_on` answers `-22` (`WAF_INVALID`) and sends nothing. That replaces
+**The error a host sees.** An id the session never issued, or one it has
+retired, is not a carrier it can act on: `waf_open_on` answers `-22`
+(`WAF_INVALID`) and sends nothing. That replaces
 the behaviour that produced this issue, stated so it is not re-invented: today
 the same call returns a stream id, queues the `CONNECT` into the dead carrier's
 buffer, and strands the read until it times out on a session that is otherwise
@@ -294,11 +295,21 @@ healthy — carrier `2`'s whole wire traffic in #46's measurement was two
 
 A host that sees it treats the id as spent: the carrier it named is gone, so it
 attaches again — capacity or recovery, whichever the loss was — and retries on
-the new id with a new stream id, never the old one (§8.5). A
-carrier draining after `GOAWAY` answers `-0x0104` (`BLOCKED_BY_POLICY`), which
+the new id with a new stream id, never the old one (§8.5). A carrier draining
+after `GOAWAY` answers `-0x0104` (`BLOCKED_BY_POLICY`), which
 is the same advice with the carrier still alive long enough to drain; a recovery
 carrier still awaiting `RESUMED` answers the `PROTOCOL_VIOLATION` the relay
 would have answered, and the host waits for `RESUMED` before opening there.
+
+**Retired is not the same as never issued.** A call that would act on a carrier
+refuses `-22`; a call that reads what is there answers `0` when there is
+nothing. `waf_carrier_pending_len`, `waf_take_carrier_output` and
+`waf_on_carrier_bytes` answer `0` for a carrier this session has retired —
+nothing is queued for it, and a close racing an in-flight transport message must
+not become an error on a session that is healthy — while an id that was never
+issued is `-22` on all three, and on `waf_open_on`. Erroring the read path would
+let a host's own close race look like a programming error, and would contradict
+the batch's test that a closed carrier has nothing pending.
 
 ### Which carriers a host can name
 
