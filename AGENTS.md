@@ -67,6 +67,7 @@ node browser/test.mjs
 node browser/size.mjs    # the TLS wasm against its 640 KiB budget
 node --test browser/jar.test.mjs browser/rewrite.test.mjs browser/wt.test.mjs
 node browser/test-webtransport.mjs   # the same page over QUIC; needs getwtp/posthouse built (POSTHOUSE_DIR)
+node browser/test-resume.mjs   # a carrier cut mid-stream and resumed; posthouse + real Chrome
 node browser/test-dns.mjs   # 20 names, A and AAAA, over one UDP association; posthouse + playwright
 
 # Corpus: every channel through the service worker, in Chromium, Firefox and WebKit
