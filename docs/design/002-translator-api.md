@@ -161,6 +161,22 @@ always did. That is what lets a host ask for carrier `3` on its own
 `datagram-reliability`, advertises `max_datagram = 0`, and every datagram call
 is refused rather than silently dropping the datagram.
 
+Why the host passes both bits, to different sessions: the capability is
+negotiated per session, not per process — §3.5.2 of
+[draft 02](../protocol/draft-02.md) gates what a relay attaches or routes on the
+`HELLO` that session sent — so the honest word describes the session. The
+service-worker session that carries HTTP over WebTransport asks for
+`WAF_FLAG_WEBTRANSPORT` and offers `1, 3`: nothing in that path opens an
+association, and a `4` there would promise a channel the session never reads
+(§5.2 loses it silently). The DNS session (`browser/dns.js`) asks for
+`WAF_FLAG_DATAGRAMS` and offers `1, 3, 4`, because it opens a connected UDP
+association and moves `DATAGRAM` frames over it. §3.5.1 makes a `4` without a
+`3` ignored and never makes `3` require `4`, so both offers are the draft's own
+shape; two values in one host is the split doing its job, not inconsistency.
+Before `1.9.0` one bit meant both things, so a host had to claim `4` to be
+allowed `3` — the promise getwtp/translator#40 filed and #41 made honest, which
+wayfarer#100 then adopted here.
+
 Two exports are additive and landed with the `v1.3.0` pin:
 `waf_pending_output_len`, which sizes the `waf_take_output` buffer, and
 `waf_peer_error`, which copies the `ERROR`/`GOAWAY` the peer sent — its code,
