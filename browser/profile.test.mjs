@@ -75,7 +75,9 @@ test("a gate that passes leaves no profile in the temp directory", async () => {
     // Three runs, because the leak was a race: one clean run proves little.
     for (let i = 0; i < 3; i++) {
       const r = await oneRun(root, `pass-${i}`, []);
-      assert.equal(r.code, 0, r.stdout);
+      // Both streams: a gate that could not start a browser exits nonzero with
+      // nothing on stdout, and reporting stdout alone made that read as a leak.
+      assert.equal(r.code, 0, `exit ${r.code}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
       assert.ok(r.profile?.startsWith(r.tmp), `no profile path under the temp directory: ${r.stdout}`);
       assert.match(r.stdout, /^removed true /m, r.stdout);
       assert.equal(fs.existsSync(r.profile), false, `profile left behind: ${r.profile}`);
@@ -87,7 +89,7 @@ test("a gate that passes leaves no profile in the temp directory", async () => {
 test("a gate that fails an assertion leaves no profile either", async () => {
   await withScratch(async (root) => {
     const r = await oneRun(root, "fail", ["fail"]);
-    assert.equal(r.code, 1, r.stdout);
+    assert.equal(r.code, 1, `exit ${r.code}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
     assert.match(r.stdout, /^FAIL  /m, r.stdout);
     assert.deepEqual(r.left, [], `left ${r.left.join(", ")}: ${r.stdout}`);
   });

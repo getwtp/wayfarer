@@ -276,9 +276,70 @@ jobs:
             corpus/package-lock.json
       - run: npm ci --prefix relay
       - run: npm ci --prefix corpus
-      - name: The browsers the gate drives
+      # The same two caches as the corpus job, so this job's install is a
+      # restore too: the browsers under a key of this job's own — this gate
+      # drives two engines, and the corpus job's entry carries three, so sharing
+      # one would leave a hit that is missing an engine — and the debs under the
+      # corpus job's key, because both install a subset of one apt list and apt
+      # ignores a deb it has no use for.
+      - name: The Playwright version corpus/package-lock.json pins
+        id: playwright
         working-directory: corpus
-        run: npx playwright install --with-deps chromium firefox
+        run: |
+          version=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Restore the browsers
+        id: browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}-dns
+      - name: The runner image family the deb versions belong to
+        id: image
+        run: |
+          echo "family=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+          echo "runner image ${ImageVersion:-unstamped}"
+      - name: Restore the system-library debs
+        id: debs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wayfarer-apt
+          key: ${{ runner.os }}-${{ steps.image.outputs.family }}-playwright-deps
+      - name: Hand the cached debs to apt
+        if: steps.debs.outputs.cache-hit == 'true'
+        run: |
+          if compgen -G "$HOME/.cache/wayfarer-apt/*.deb" > /dev/null; then
+            sudo cp -n "$HOME"/.cache/wayfarer-apt/*.deb /var/cache/apt/archives/
+            echo "$(compgen -G "$HOME/.cache/wayfarer-apt/*.deb" | wc -l) debs handed to apt"
+          else
+            echo "the deb cache is empty; apt will download"
+          fi
+      - name: The system libraries the browsers link against
+        working-directory: corpus
+        run: npx playwright install-deps chromium firefox
+        timeout-minutes: 10
+      - name: The browsers the gate drives
+        id: install
+        if: steps.browsers.outputs.cache-hit != 'true'
+        working-directory: corpus
+        run: npx playwright install chromium firefox
+        timeout-minutes: 5
+      - name: The restored browsers are complete
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: |
+          for browser in chromium firefox; do
+            ls -d "$HOME"/.cache/ms-playwright/"$browser"-*/INSTALLATION_COMPLETE > /dev/null 2>&1 \
+              || { echo "::error::$browser is missing from the restored cache"; exit 1; }
+          done
+      - name: Keep the debs for the next run
+        if: steps.debs.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/wayfarer-apt"
+          if compgen -G "/var/cache/apt/archives/*.deb" > /dev/null; then
+            sudo cp -n /var/cache/apt/archives/*.deb "$HOME/.cache/wayfarer-apt/"
+          fi
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/wayfarer-apt"
+          echo "$(compgen -G "$HOME/.cache/wayfarer-apt/*.deb" | wc -l) debs kept for the next run"
       - run: npm run build:wasm --prefix relay
       - run: cargo build --release --manifest-path posthouse/Cargo.toml
       - name: 20 names, A and AAAA, one datagram each way

@@ -148,14 +148,21 @@ That list is the rewriter's requirements list, and it came from evidence rather 
 which is the entire point of running it before the rewriter exists. See
 [the corpus README](../../corpus/README.md) and [004](../design/004-corpus-and-attribution.md).
 
-In CI the corpus job installs three engines every run, which is two downloads: the browsers
-themselves and the ~192 MiB of system libraries Playwright's `--with-deps` pulls from apt. Both
-are caches, and a cache miss is the only time either is fetched:
+In CI two jobs install browsers every run — the corpus job (three engines) and the dns gate (two) —
+which is two downloads each: the browsers themselves and the ~192 MiB of system libraries
+Playwright's `--with-deps` pulls from apt. Both are caches, so a cache miss is the only time either
+is fetched:
 
 | Cache | Path | Key |
 |---|---|---|
-| browsers | `~/.cache/ms-playwright` | `<runner.os>-playwright-<version>-corpus`, the version read from `corpus/package-lock.json` |
+| browsers | `~/.cache/ms-playwright` | `<runner.os>-playwright-<version>-<job>`, the version read from `corpus/package-lock.json` |
 | system-library debs | `~/.cache/wayfarer-apt`, copied into `/var/cache/apt/archives` so apt reuses them | `<runner.os>-<ImageOS>-playwright-deps` |
+
+The browsers are keyed per job because a job's entry has to hold the engines that job installs: an
+entry carrying three engines, restored by the two-engine gate, would be a hit that is missing
+nothing — and one carrying two, restored by the corpus job, would be a hit missing WebKit, which
+is what the completeness check is there to catch. The debs are shared, because both jobs install a
+subset of one apt list and apt ignores a deb it has no use for.
 
 So a lockfile bump invalidates the browsers and a move to a different runner image family
 invalidates the debs, and nothing else invalidates either. The deb key names the image family
