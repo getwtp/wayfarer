@@ -76,7 +76,7 @@ cd corpus && npm install && npx playwright install chromium && node run.mjs --en
 # Rust relay: its own gates run in getwtp/posthouse (cargo test, test/interop.mjs,
 # test/webtransport.mjs, test/datagram.mjs, test/soak.mjs). Here, from a checkout
 # of it at the pinned tag or a sibling posthouse/:
-POSTHOUSE_DIR=posthouse node interop/matrix.mjs          # the A6 matrix, 22 cells
+POSTHOUSE_DIR=posthouse node interop/matrix.mjs          # the A6 matrix, 23 cells
 POSTHOUSE_DIR=posthouse node bench/posthouse-throughput.mjs --client=rust
 
 # Benchmark against Wisp over a lossy link (needs the bench dependencies once)

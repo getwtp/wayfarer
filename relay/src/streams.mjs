@@ -19,6 +19,7 @@ import {
   finFrame,
   resetFrame,
   encodeResolved,
+  overCeiling,
 } from "./protocol.mjs";
 import { Resumption } from "./resume.mjs";
 import { blockReason } from "./address.mjs";
@@ -293,8 +294,15 @@ export class StreamTable {
   }
 
   window(carrier, f) {
+    const increment = decodeWindow(f.payload);
     if (f.stream === 0) {
-      carrier.sendWindow += decodeWindow(f.payload);
+      // §7's ceiling is every window's, the session's included. Stream 0 cannot
+      // be reset, so the same overflow is the carrier's fault here — never a
+      // silent widening of a window the peer could then fill.
+      if (overCeiling(carrier.sendWindow, increment)) {
+        return carrier.fail(CODE.FLOW_CONTROL_ERROR, "session window overflow");
+      }
+      carrier.sendWindow += increment;
       for (const s of this.streams.values()) if (s.carrier === carrier) this.flush(s);
       return;
     }
@@ -302,10 +310,13 @@ export class StreamTable {
     // WINDOW on any other carrier is refused exactly like the rest.
     const stream = this.owner(carrier, f.stream, { unknown: false });
     if (!stream) return;
-    stream.sendWindow += decodeWindow(f.payload);
+    if (overCeiling(stream.sendWindow, increment)) {
+      return this.abort(stream, CODE.FLOW_CONTROL_ERROR, "stream window overflow");
+    }
+    stream.sendWindow += increment;
     // §7.4: a `WINDOW` increment is the client confirming it consumed that many
     // bytes, so they never go out again — trim the replay buffer's front.
-    this.resumption.confirm(stream, decodeWindow(f.payload));
+    this.resumption.confirm(stream, increment);
     this.flush(stream);
   }
 

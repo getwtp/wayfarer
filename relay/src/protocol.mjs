@@ -426,6 +426,19 @@ export function decodeWindow(payload) {
   return payload.readUInt32LE(0);
 }
 
+/// §7: every window is bounded by 2^31−1 — "if the sum of a window and its
+/// increments would exceed 2^31−1, the receiver MUST `RESET` the stream with
+/// `FLOW_CONTROL_ERROR`." A sender's window is a JavaScript number here, so it
+/// has no width of its own to overflow: this check is the only bound, and it is
+/// what a peer's `WINDOW` cannot raise past the wire's maximum.
+export const WINDOW_CEILING = 0x7fffffff;
+
+/// Whether one increment would take a window past the ceiling. Not `grant`:
+/// an exact sum is legal, which is the case the tests pin.
+export function overCeiling(available, increment) {
+  return available + increment > WINDOW_CEILING;
+}
+
 // ---- DATAGRAM (0x07), draft 02 §5 ----
 
 /// One datagram, raw bytes, boundary intact. A zero-length payload is a legal

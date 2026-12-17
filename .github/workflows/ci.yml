@@ -208,11 +208,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check out the Rust relay at the pinned tag
+      # The window-ceiling cell needs posthouse#30, which is on main and past
+      # v0.1.2. Pinned by commit at its green CI run; becomes `v0.1.3` when
+      # that tag lands, which is the only line that changes.
+      - name: Check out the Rust relay at the pinned commit
         uses: actions/checkout@v4
         with:
           repository: getwtp/posthouse
-          ref: v0.1.2
+          ref: 4f3f7f11f26fb07bea1389dbe1fdaaf1b49c432e
           path: posthouse
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
