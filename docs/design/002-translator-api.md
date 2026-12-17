@@ -372,7 +372,7 @@ UDP associations are outside this addition: `waf_open_udp` keeps the primary.
 ## Picking a session up on another host
 
 Status: ratified for getwtp/translator#58, in `1.11.0`. A host that pins
-`v1.10.1` has none of these four additions; every other repository stays on that
+`v1.10.1` has none of these five additions; every other repository stays on that
 pin on purpose, and `demo-transfer` names the release that retires the
 divergence.
 
@@ -392,9 +392,44 @@ int32_t  waf_stream_offsets(uint32_t handle, uint32_t stream, uint8_t *dst);
 int32_t  waf_resume_adopt(uint32_t handle, uint32_t carrier, uint32_t stream,
                           uint32_t recv_offset, uint32_t sent_offset,
                           uint32_t flags);
-/* And the bit that makes the first carrier the recovery one. */
+/* And the two things that make the arriving host's first carrier a recovery. */
 #define  WAF_FLAG_PRIMARY_RESUME 0x8
+uint32_t waf_client_new_session(uint32_t max_streams, uint32_t init_stream_window,
+                                uint32_t init_session_window, uint32_t max_frame,
+                                const uint8_t *session_ptr, uint32_t session_len,
+                                const uint8_t *token_ptr, uint32_t token_len,
+                                uint32_t flags);
 ```
+
+### Two tokens, two fields, no substitutes
+
+A `HELLO` carries two tokens and they mean different things:
+
+| field | what it is | who reads it |
+|---|---|---|
+| `session` | the §8.4 chain token, single-use, sixteen bytes | the relay joins **this session** by it, or starts a new one when it is empty |
+| `token` | the §8.1 credential, up to 256 bytes | the relay authenticates the client by it |
+
+`waf_client_new_flags` can only carry the second, so a host that was *handed* a
+session could not say so: its `HELLO` looked like a new session with no
+credential, and the relay obliged — `RESUMED` then named no streams while the
+departed host's stream was still retained. That is why a fifth export exists
+rather than a flag on the fourth. `waf_client_new_session` takes both, seeds the
+chain once (§8.4's token is single-use, so a second seed would fork it), and
+answers `0` for a session token that is empty or past sixteen bytes.
+
+Two rules come with it, both learned by getting them wrong:
+
+- **A carrier that presents a session token writes the version-2 caps encoding.**
+  §3.4 keys the encoding on what the frame settles, and a token settles version 2
+  by itself — the relay decides which encoding to parse from the token's presence
+  (`posthouse`'s `negotiate::offer_encoding`). A v1-encoded offer carrying a token
+  is not parseable where it lands.
+- **An offer that cannot be built is an error, never an empty `HELLO`.** A
+  `HELLO` with no payload reads on the wire as a session that said nothing, so a
+  host waits out its own timeout instead of being told what is wrong. The core
+  refuses to queue it and reports the refusal as the session's end, naming the
+  bound.
 
 `WAF_FLAG_PRIMARY_RESUME` on `waf_client_new_flags` is the shape a host that is
 *picking a session up* actually has: it was handed a token and a stream id, and
