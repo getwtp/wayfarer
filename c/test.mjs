@@ -450,6 +450,23 @@ await test("c client: a stream the relay closed carries the relay's own reason",
       err.stderr.includes(`reason "port ${originPort}"`),
       `the relay's words were ${JSON.stringify(err.stderr)}`,
     );
+
+    // The same through the command line, which is what a person reads.
+    const cli = await new Promise((resolve) => {
+      const child = spawn(
+        process.execPath,
+        ["c/host.mjs", `${base}/`, "--relay", `127.0.0.1:${refusing.port}`],
+        { cwd: ROOT },
+      );
+      let stderr = "";
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("close", (status) => resolve({ status, stderr }));
+    });
+    assert.equal(cli.status, 1, cli.stderr);
+    assert.ok(
+      cli.stderr.includes(`reason "port ${originPort}"`),
+      `the command line printed ${JSON.stringify(cli.stderr)}`,
+    );
     return err.stderr.trim();
   } finally {
     refusing.server.close();

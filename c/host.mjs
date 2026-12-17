@@ -272,6 +272,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (out) fs.writeFileSync(out, response);
     else process.stdout.write(response);
   } catch (err) {
+    if (err.stderr) process.stderr.write(err.stderr);
     console.error(err.message);
     process.exit(1);
   }
