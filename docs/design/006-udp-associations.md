@@ -126,8 +126,9 @@ and unimplemented.
 
 ## Where the browser picks it up
 
-`wtp` v1.7.0 added everything the list above asked for and `v1.8.0` is what this
-tree pins, so the gap is closed on the host side too:
+`wtp` v1.7.0 added everything the list above asked for, and the `v1.9.0` tag
+this tree pins is the release that splits the carrier from its channel, so the
+gap is closed on the host side too:
 
 | Piece | Where | What it decides |
 |---|---|---|
