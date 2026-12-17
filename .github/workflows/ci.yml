@@ -98,7 +98,7 @@ jobs:
       - run: npm ci --prefix relay
       - run: npm run build:wasm --prefix relay
       - run: node browser/size.mjs
-      - run: node --test browser/jar.test.mjs browser/rewrite.test.mjs browser/wt.test.mjs browser/dns-wire.test.mjs
+      - run: node --test browser/jar.test.mjs browser/rewrite.test.mjs browser/wt.test.mjs browser/dns-wire.test.mjs browser/profile.test.mjs
       - run: node browser/test.mjs
 
   corpus:

@@ -5,7 +5,7 @@
 // WebSocket carrier) and `test-webtransport.mjs` (the same worker, and the
 // WebTransport carrier, over QUIC).
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +25,58 @@ function findBrowser() {
     "/usr/bin/chromium-browser",
   ].filter(Boolean);
   return candidates.find((c) => fs.existsSync(c)) ?? null;
+}
+
+// `child.kill()` terminates the browser process alone; its renderer, utility
+// and GPU children keep the profile directory open for seconds afterwards, which
+// is what makes the removal fail on Windows. Take the whole tree.
+function killTree(child) {
+  if (process.platform === "win32" && child.pid) {
+    const r = spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    if (r.status === 0) return;
+  }
+  child.kill();
+}
+
+function waitForExit(child, ms) {
+  if (child.exitCode !== null) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
+}
+
+// Even with the tree gone, Windows refuses the delete with EPERM for a moment
+// while the last handle closes, and an error swallowed here leaves ten
+// megabytes in %TEMP% for good. Retry briefly, and when it still will not go,
+// name the path instead of pretending it is gone.
+async function removeProfile(profile) {
+  let last = null;
+  // A leaking run's profile stayed locked past two seconds here, so the budget
+  // is five, not one.
+  for (const wait of [0, 100, 250, 500, 1000, 1000, 1000, 1000]) {
+    if (wait) await sleep(wait);
+    try {
+      fs.rmSync(profile, { recursive: true, force: true });
+      return { removed: true, profile };
+    } catch (err) {
+      if (err.code === "ENOENT") return { removed: true, profile };
+      last = err;
+    }
+  }
+  console.warn(`browser profile left at ${profile} (${last?.code ?? "unknown"})`);
+  return { removed: false, profile };
+}
+
+// A launch that never came up still owns a profile; take it with us.
+async function abandon(child, profile) {
+  killTree(child);
+  await waitForExit(child, 5_000);
+  const { removed } = await removeProfile(profile);
+  return removed ? "profile removed" : `profile left at ${profile}`;
 }
 
 export async function launchBrowser() {
@@ -54,8 +106,7 @@ export async function launchBrowser() {
   const deadline = Date.now() + 20_000;
   while (!fs.existsSync(portFile)) {
     if (Date.now() > deadline) {
-      child.kill();
-      throw new Error("browser did not open a debugging port");
+      throw new Error(`browser did not open a debugging port; ${await abandon(child, profile)}`);
     }
     await sleep(100);
   }
@@ -66,22 +117,26 @@ export async function launchBrowser() {
       if (res.ok) break;
     } catch {}
     if (Date.now() > deadline) {
-      child.kill();
-      throw new Error("browser debugging endpoint unreachable");
+      throw new Error(`browser debugging endpoint unreachable; ${await abandon(child, profile)}`);
     }
     await sleep(100);
   }
+  let closed = false;
+  let outcome = null;
   return {
     child,
     port,
     profile,
     exe,
+    // Settles once the browser process has exited and its profile is gone;
+    // the result says which, so a caller can tell a warning from a leak.
     async close() {
-      child.kill();
-      await sleep(300);
-      try {
-        fs.rmSync(profile, { recursive: true, force: true });
-      } catch {}
+      if (closed) return outcome;
+      closed = true;
+      killTree(child);
+      await waitForExit(child, 10_000);
+      outcome = await removeProfile(profile);
+      return outcome;
     },
   };
 }
