@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.REWRITER_VERSION ?? "v0.1.1";
+const VERSION = process.env.REWRITER_VERSION ?? "v0.2.0";
 const OUT = path.join(HERE, "rewriter.wasm");
 const URL = `https://github.com/getwtp/rewriter/releases/download/${VERSION}/rewriter.wasm`;
 
