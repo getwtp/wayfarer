@@ -369,6 +369,99 @@ case can pass.
 
 UDP associations are outside this addition: `waf_open_udp` keeps the primary.
 
+## Picking a session up on another host
+
+Status: ratified for getwtp/translator#58, in `1.11.0`. A host that pins
+`v1.10.1` has none of these three calls; every other repository stays on that
+pin on purpose, and `demo-transfer` names the release that retires the
+divergence.
+
+Retention (§7.6) survives a carrier. It does not survive a *host*: the session
+the core holds is memory in one program, and a second tab, a second browser or a
+second machine has none of it. Handed a token, the arriving host can already
+join the session — `waf_client_new_flags` takes one — and then its `RESUME` names
+nothing, because the entries it sends are the streams *it* holds and `on_resumed`
+answers `PROTOCOL_VIOLATION` to an id it never listed. §7.4 makes that the
+stream's end: an id absent from `RESUME` is not retained. Every stream the
+departed host had dies at the handoff, which is the gap this batch closes.
+
+```c
+/* What the departing host reads out, and what the arriving host does with it. */
+int32_t  waf_session_token(uint32_t handle, uint8_t *dst, uint32_t cap);
+int32_t  waf_stream_offsets(uint32_t handle, uint32_t stream, uint8_t *dst);
+int32_t  waf_resume_adopt(uint32_t handle, uint32_t carrier, uint32_t stream,
+                          uint32_t recv_offset, uint32_t sent_offset,
+                          uint32_t flags);
+```
+
+`waf_session_token` copies the token this client would present on its next
+carrier (§8.4) and **does not spend it**: the chain is the session's, `attach`
+still takes it, and a host that only wants to show it changes nothing. A buffer
+with no room answers the token's length, so a host sizes its own. §4.1's
+256-byte bound is the most it can be.
+
+`waf_stream_offsets` writes a stream's two offsets as `sent` then `received`,
+each a little-endian `u32`, for an id this session holds — `-2`
+(`WAF_MISSING`) for one it does not. These are the numbers the departing host
+puts in the handoff; they are the core's, not the page's, which is the whole
+point of asking for them.
+
+`waf_resume_adopt` seeds a stream this handle has **never held** into its table,
+pinned to `carrier`, so the `RESUME` that carrier sends names it. `carrier` is a
+recovery carrier already attached with `WAF_ATTACH_RESUME` and not yet fed its
+first bytes: `RESUME` is composed the moment that carrier's `HELLO` arrives
+(§7.1), so adoption is the call between the attach and that `HELLO`. `flags`
+carries the end state the other host saw, as `RESUME` entries do (§7.2):
+`0x01` `FIN_RECEIVED`, `0x02` `FIN_SENT`.
+
+### Adoption asks, and `RESUMED` answers
+
+The two offsets are the departing host's *claim*. Nothing here verifies them,
+because nothing here can: §7.3 makes `RESUMED` the answer, and the relay is the
+side that knows what it still holds. So the authority is unchanged. An id
+`RESUMED` omits ends the stream with `INVALID_STREAM`, exactly as it ends one
+the host listed itself, and a host that adopts an id the relay has since evicted
+learns it the same way it learns a budget eviction. `waf_carrier_awaiting_resumed`
+is still the only thing that says the carrier may be used, and it clears on
+`RESUMED` alone.
+
+### An adopted stream has no replay buffer, and says so
+
+Resumption inside one host works because the core kept the bytes it sent. An
+adopted stream was never sent from here, so there is nothing to replay, and the
+core does not pretend otherwise: its replay base starts at the offset the host
+says it sent. That turns both directions of a bad handoff into a named failure
+instead of a short or duplicated file.
+
+| the relay says | what happens |
+|---|---|
+| it received fewer bytes than the host says it sent | `RESET` with `INTERNAL` on that stream — the bytes it asks for never existed here (§7.4) |
+| it sent fewer bytes than the host says it received | `RESET` with `PROTOCOL_VIOLATION` — the offset is impossible (§7.4) |
+| it does not name the id at all | `INVALID_STREAM` by name: the stream is gone |
+
+A host that hands a session over is therefore never able to finish a file that
+is short without being told; it can finish one that is *long*, because asking
+for an earlier offset is a legal re-request the relay replays, and the file's own
+length and digest are what catch that.
+
+### Refusals
+
+`waf_resume_adopt` answers `0`, or:
+
+- `-22` (`WAF_INVALID`): an id **this session already holds** — adoption never
+  replaces a stream — the `RESET` bit (`0x04`, a reset stream is not resumable),
+  an unknown flag bit, an id outside `1..2^31-1`, a carrier this session does not
+  hold, or a handle this module does not have.
+- `-0x0104` (`BLOCKED_BY_POLICY`): this client will never send `RESUME` — it was
+  created without `WAF_FLAG_RESUME`, or its session settled on version 1, which
+  §2.3 gives neither a second carrier nor a resume.
+
+### Compatibility
+
+All three are new symbols, so a host built against `v1.10.1` is untouched — it
+cannot reach them, and no existing export changes behaviour. The export count
+goes 38 → 41.
+
 ## Face 4 — the JS wrapper
 
 Thin. It owns the WebSocket, base64-free byte handling, and turns readiness into promises.
