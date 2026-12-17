@@ -149,15 +149,23 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}-corpus
-      - name: The runner image the deb versions belong to
+      # Keyed on the image family, not its exact version: the hosted fleet is
+      # never on one image at a time — two attempts of run 50139043012, four
+      # minutes apart, landed on 20261129.15.1 and 20261214.36.1 — so a version
+      # in the key turns every rollout into a miss. apt matches a deb by its
+      # exact version, so a deb from a superseded image is ignored and only the
+      # packages that changed are downloaded, which is the point of the cache.
+      - name: The runner image family the deb versions belong to
         id: image
-        run: echo "id=${ImageOS:-$RUNNER_OS}-${ImageVersion:-unstamped}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "family=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+          echo "runner image ${ImageVersion:-unstamped}"
       - name: Restore the system-library debs
         id: debs
         uses: actions/cache@v4
         with:
           path: ~/.cache/wayfarer-apt
-          key: ${{ runner.os }}-${{ steps.image.outputs.id }}-playwright-deps
+          key: ${{ runner.os }}-${{ steps.image.outputs.family }}-playwright-deps
       - name: Hand the cached debs to apt
         if: steps.debs.outputs.cache-hit == 'true'
         run: |

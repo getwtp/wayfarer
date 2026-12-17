@@ -155,10 +155,13 @@ are caches, and a cache miss is the only time either is fetched:
 | Cache | Path | Key |
 |---|---|---|
 | browsers | `~/.cache/ms-playwright` | `<runner.os>-playwright-<version>-corpus`, the version read from `corpus/package-lock.json` |
-| system-library debs | `~/.cache/wayfarer-apt`, copied into `/var/cache/apt/archives` so apt reuses them | `<runner.os>-<ImageOS>-<ImageVersion>-playwright-deps` |
+| system-library debs | `~/.cache/wayfarer-apt`, copied into `/var/cache/apt/archives` so apt reuses them | `<runner.os>-<ImageOS>-playwright-deps` |
 
-So a lockfile bump invalidates the browsers and a runner-image bump invalidates the debs, and
-nothing else invalidates either. The libraries still have to be installed on every run — they
+So a lockfile bump invalidates the browsers and a move to a different runner image family
+invalidates the debs, and nothing else invalidates either. The deb key names the image family
+rather than its exact version because the hosted fleet is never on one image at a time: apt
+matches a deb by its exact version, so one left over from a superseded image is ignored and only
+the packages that changed are fetched. The libraries still have to be installed on every run — they
 land in the runner's system directories, not in anything a cache can carry — but with the debs
 cached that is dpkg time with no mirror in it.
 
