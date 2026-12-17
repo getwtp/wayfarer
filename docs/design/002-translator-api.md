@@ -372,7 +372,7 @@ UDP associations are outside this addition: `waf_open_udp` keeps the primary.
 ## Picking a session up on another host
 
 Status: ratified for getwtp/translator#58, in `1.11.0`. A host that pins
-`v1.10.1` has none of these three calls; every other repository stays on that
+`v1.10.1` has none of these four additions; every other repository stays on that
 pin on purpose, and `demo-transfer` names the release that retires the
 divergence.
 
@@ -392,7 +392,18 @@ int32_t  waf_stream_offsets(uint32_t handle, uint32_t stream, uint8_t *dst);
 int32_t  waf_resume_adopt(uint32_t handle, uint32_t carrier, uint32_t stream,
                           uint32_t recv_offset, uint32_t sent_offset,
                           uint32_t flags);
+/* And the bit that makes the first carrier the recovery one. */
+#define  WAF_FLAG_PRIMARY_RESUME 0x8
 ```
+
+`WAF_FLAG_PRIMARY_RESUME` on `waf_client_new_flags` is the shape a host that is
+*picking a session up* actually has: it was handed a token and a stream id, and
+it holds one transport rather than two. With that bit the first carrier offers
+both resume capabilities and sends `RESUME` as the first frame after the relay's
+`HELLO`; the bit implies `WAF_FLAG_RESUME`. Attaching a second carrier instead is
+not equivalent, and the relay says why: §7.4 ends the retained streams the moment
+a resume-capable session receives any other frame first, so a capacity carrier
+would have to stay silent through the whole handshake for the handoff to survive.
 
 `waf_session_token` copies the token this client would present on its next
 carrier (§8.4) and **does not spend it**: the chain is the session's, `attach`
@@ -407,12 +418,16 @@ puts in the handoff; they are the core's, not the page's, which is the whole
 point of asking for them.
 
 `waf_resume_adopt` seeds a stream this handle has **never held** into its table,
-pinned to `carrier`, so the `RESUME` that carrier sends names it. `carrier` is a
-recovery carrier already attached with `WAF_ATTACH_RESUME` and not yet fed its
-first bytes: `RESUME` is composed the moment that carrier's `HELLO` arrives
-(§7.1), so adoption is the call between the attach and that `HELLO`. `flags`
-carries the end state the other host saw, as `RESUME` entries do (§7.2):
-`0x01` `FIN_RECEIVED`, `0x02` `FIN_SENT`.
+pinned to `carrier`, so the `RESUME` that carrier sends names it. `carrier` is
+the recovery carrier — the one `WAF_FLAG_PRIMARY_RESUME` made of the primary, or
+one attached with `WAF_ATTACH_RESUME` — and the call comes *before* that
+carrier's `HELLO` is fed, because `RESUME` is composed the moment it arrives
+(§7.1). Adopting on the primary therefore happens before the session has settled
+its version, which is allowed: a session that has not settled yet takes an
+adoption, and if the relay then answers version 1, no `RESUME` was legal and the
+adopted id ends with `INVALID_STREAM` by name. `flags` carries the end state the
+other host saw, as `RESUME` entries do (§7.2): `0x01` `FIN_RECEIVED`, `0x02`
+`FIN_SENT`.
 
 ### Adoption asks, and `RESUMED` answers
 
