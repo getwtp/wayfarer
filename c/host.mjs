@@ -22,12 +22,37 @@ export const C_WASM = path.join(HERE, "build", "wayfetch.wasm");
 const SCRATCH = 1 << 20;
 const URL_CAP = 512;
 
-export const E_BAD_URL = -1;
-export const E_NO_CLIENT = -2;
-export const E_MALFORMED = -3;
-export const E_TRUNCATED = -4;
-export const E_TIMEOUT = -5;
-export const E_CARRIER = -6;
+// The C client's own outcomes (c/wayfetch.c), deliberately outside the WTP
+// code space so a peer's -1 can never read as a bad URL.
+export const E_BAD_URL = -0x10001;
+export const E_NO_CLIENT = -0x10002;
+export const E_MALFORMED = -0x10003;
+export const E_TRUNCATED = -0x10004;
+// This host's own.
+export const E_TIMEOUT = -0x20001;
+export const E_CARRIER = -0x20002;
+
+// wtp::code (translator/src/lib.rs), negated by the ABI. A host that only maps
+// its own numbers reports a peer's protocol error as one of its own outcomes.
+const WTP = new Map([
+  [0x0001, "the peer broke the protocol (PROTOCOL_VIOLATION)"],
+  [0x0002, "the peer speaks a version this client cannot (UNSUPPORTED_VERSION)"],
+  [0x0003, "the peer broke flow control (FLOW_CONTROL_ERROR)"],
+  [0x0004, "the peer sent a frame larger than this client accepts (FRAME_TOO_LARGE)"],
+  [0x0005, "the peer exceeded the stream limit (STREAM_LIMIT)"],
+  [0x0006, "the peer named a stream that does not exist (INVALID_STREAM)"],
+  [0x0007, "the peer reported an internal error (INTERNAL)"],
+  [0x0008, "the peer shares no capability with this client (NO_COMMON_CAPABILITY)"],
+  [0x0101, "the relay refused this request as unauthorized (UNAUTHORIZED)"],
+  [0x0102, "the relay's quota for this session is spent (QUOTA_EXCEEDED)"],
+  [0x0103, "the relay is throttling this session (THROTTLED)"],
+  [0x0104, "the relay's policy refused this request (BLOCKED_BY_POLICY)"],
+  [0x0201, "the destination is unreachable (DEST_UNREACHABLE)"],
+  [0x0202, "the destination refused the connection (DEST_REFUSED)"],
+  [0x0203, "the destination timed out (DEST_TIMEOUT)"],
+  [0x0204, "the destination address is not valid (DEST_INVALID)"],
+  [0x0205, "the destination's name did not resolve (DNS_FAILURE)"],
+]);
 
 export function describe(code) {
   switch (code) {
@@ -42,9 +67,13 @@ export function describe(code) {
     case E_TIMEOUT:
       return "timed out waiting for the response";
     case E_CARRIER:
-      return "the carrier closed before the response was complete";
-    default:
-      return `failed with code ${code}`;
+      return "the carrier failed: it closed early, or sent a message this host cannot hold";
+    case -22:
+      return "the translator refused an argument (invalid)";
+    default: {
+      const peer = WTP.get(-code);
+      return peer ?? `failed with code ${code}`;
+    }
   }
 }
 
@@ -169,9 +198,13 @@ export async function run(url, { relay = "127.0.0.1:8081", timeoutMs = 15_000 } 
     }
 
     function feed(bytes) {
+      // One carrier message must fit the scratch this host copies it into: a
+      // message past it would write outside [coreIn, coreIn + SCRATCH) or be
+      // parsed from the host's own memory, and a throw here has no caller.
+      if (bytes.length > SCRATCH) return settle(E_CARRIER);
       coreBytes().set(bytes, coreIn);
       const r = core.waf_on_bytes(handle, coreIn, bytes.length);
-      if (r !== 0) settle(-r);
+      if (r !== 0) settle(r);
       else step();
     }
 

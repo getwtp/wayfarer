@@ -71,8 +71,14 @@ buys.
   `Connection: close`.
 - Headers are printed the moment the blank line arrives, so streaming is
   visible: first byte long before last.
+- An interim `1xx` head (`100 Continue`, `103 Early Hints`) is skipped and
+  never printed: the answer is the head the request was for. The whole chain
+  of heads shares the 8192-byte budget, so an unbounded run of them is not
+  free.
 - Bodies: `Content-Length`, connection-close, and `Transfer-Encoding: chunked`
-  (framing removed). A truncated body is an error, not a short read.
+  (framing removed). A truncated body is an error, not a short read, and a
+  `Content-Length` that is not a plain decimal, that does not fit the counter,
+  or that is repeated with two different values is a malformed response.
 - `http://` only. `https://` is refused with a clear message: TLS sits above WTP
   and is not linked into this module.
 
@@ -116,6 +122,10 @@ node c/test.mjs
 | 404 | an HTTP error is a response, not a failure |
 | `https` refusal | the unsupported scheme fails loudly and says why |
 | `http://example.com/` | a real page through a relay with default policy |
+| malformed `Content-Length` | a non-numeric, wrapped, or duplicated length is refused, never read as a complete body |
+| interim `1xx` heads | `103` and `100` are skipped, a split head included; a chain past 8192 bytes is refused |
+| WTP error codes | the peer's code is named as such, never printed as the client's verdict on the URL |
+| carrier bounds | a message past the host scratch is a carrier failure, not a dead process |
 
 Two relay bugs surfaced the moment this client fetched its first real page,
 and both are fixed with regression tests in `relay/test/relay.test.mjs`:

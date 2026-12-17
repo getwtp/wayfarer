@@ -20,7 +20,7 @@ linked into this module), so it speaks `http://` only, GET only.
 | `mem.c` | `memcpy`, `memset`, `memcmp` — there is no libc in a freestanding module. |
 | `host.mjs` | The Node host: bridges `waf_*` to the translator module, carries frames over the WebSocket, collects output. |
 | `build.mjs` | Finds clang and wasm-ld, compiles, links, checks the exports. |
-| `test.mjs` | End-to-end: local HTTP server, the relay, and a real page. |
+| `test.mjs` | End-to-end: local HTTP and scripted-origin servers, the relay, a mock ABI, and a real page. |
 
 ## How it runs
 
@@ -73,6 +73,12 @@ node c/host.mjs http://example.com/ --relay 127.0.0.1:8081 --body
 node c/test.mjs
 ```
 
-Six checks: a small `Content-Length` body, a 600 KB body (past several
-windows), a chunked body, a 404, `https` refused with a clear error, and
-`http://example.com/` through a relay with default policy.
+Sixteen checks: a small `Content-Length` body, a 600 KB body (past several
+windows), a chunked body, a 404, `https` refused with a clear error,
+`http://example.com/` through a relay with default policy, and ten framing
+cases a hostile or broken origin can send: a `Content-Length` that is not a
+plain number, that wraps or exceeds the counter, or that is repeated with two
+values; interim `1xx` heads (`103`, `100`, a chain inside the 8192-byte head
+budget and one past it); a WTP error code reported as the peer's failure
+rather than as a verdict on the URL; and carrier messages the translator or
+the host must refuse.
