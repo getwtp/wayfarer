@@ -9,11 +9,13 @@
 // `HELLO`'s capability list (`frames.js`), because those are the host's own
 // decisions: which carrier a frame goes on, and whether the session may resume.
 
-import { PREFACE, frameAt, readHello } from "./frames.js";
+import { PREFACE, frameAt, readHello, readResumed } from "./frames.js";
 import { openTransport } from "./transport.js";
 
 const SCRATCH = 1 << 20;
 const WOULD_BLOCK = -11;
+/** One `waf_take_closed` record: the stream id, then the code that closed it. */
+const CLOSED_RECORD = 6;
 
 function concat(a, b) {
   const out = new Uint8Array(a.length + b.length);
@@ -108,6 +110,26 @@ export class RelaySession {
      * stream, length }`. Headers only, never a body. */
     this.wire = [];
     this.scan = new Map();
+    /** Streams the core has closed: id -> code. Learned by reading, not asked
+     * for — nothing in the ABI lists the streams a session still holds. */
+    this.closedStreams = new Map();
+    /** Where the session is, as a name a page can show: `"new"`, `"loading"`,
+     * `"handshake"`, `"ready"`, `"carrier-lost"`, `"attaching"`,
+     * `"resumed"`, `"failed"`, `"closed"`. A failure keeps its phase in
+     * `error.phase`, so a host shows one named step instead of a dead tab. */
+    this.phase = "new";
+    /** What the relay answered on each recovery carrier: `{ streams }` from
+     * §7.3's `RESUMED`, read for display only — the core applied it already. */
+    this.resumed = new Map();
+    /** Called with the carrier id a recovery resumed, and with `(id, error)`
+     * when a phase failed. Optional. */
+    this.onresumed = null;
+    this.onphase = null;
+  }
+
+  #phase(name) {
+    this.phase = name;
+    this.onphase?.(name);
   }
 
   /** Opens the carrier and finishes the handshake. Idempotent; retries after failure. */
@@ -122,6 +144,7 @@ export class RelaySession {
   }
 
   async #connect() {
+    this.#phase("loading");
     const bytes = await (await fetch(this.wasmUrl)).arrayBuffer();
     const { instance } = await WebAssembly.instantiate(bytes, {});
     const core = instance.exports;
@@ -144,7 +167,9 @@ export class RelaySession {
     this.transport = transport;
     this.carriers.set(0, transport);
     this.#pump();
+    this.#phase("handshake");
     await this.#waitUntil(() => core.waf_ready(this.handle) === 1, "handshake with the relay");
+    this.#phase("ready");
   }
 
   /**
@@ -159,6 +184,7 @@ export class RelaySession {
    */
   async reattach({ resume = true } = {}) {
     if (!this.core) throw new Error("reattach before the first carrier");
+    this.#phase("attaching");
     const held = { id: null, early: [] };
     const transport = await openTransport({
       relayUrl: this.relayUrl,
@@ -188,6 +214,7 @@ export class RelaySession {
     this.#pump(id);
     for (const bytes of held.early) this.#onMessage(id, bytes);
     await this.#waitUntil(() => this.core.waf_carrier_ready(this.handle, id) === 1, "the attach handshake");
+    if (resume && this.awaitingResumed(id)) this.#phase("awaiting-resumed");
     return id;
   }
 
@@ -241,17 +268,36 @@ export class RelaySession {
     for (let off = 0; off < bytes.length; off += SCRATCH) {
       const piece = bytes.subarray(off, Math.min(off + SCRATCH, bytes.length));
       this.mem().set(piece, this.in);
-      const r =
-        carrier === 0
-          ? this.core.waf_on_bytes(this.handle, this.in, piece.length)
-          : this.core.waf_on_carrier_bytes(this.handle, carrier, this.in, piece.length);
+      let r;
+      try {
+        r =
+          carrier === 0
+            ? this.core.waf_on_bytes(this.handle, this.in, piece.length)
+            : this.core.waf_on_carrier_bytes(this.handle, carrier, this.in, piece.length);
+      } catch (err) {
+        // The core traps on a frame it cannot parse — a hostile relay's, or a
+        // bug's. The tab keeps its life: the session stops, named for the step
+        // it was on, rather than the page dying with the module.
+        this.#fail("wire", err);
+        return;
+      }
       if (r !== 0) {
-        this.error = wtpError("waf_on_bytes", r);
-        this.closed = true;
+        this.#fail("wire", wtpError("waf_on_bytes", r));
+        return;
       }
     }
     this.#pump(carrier);
     this.#dispatch();
+    this.#notifyAll();
+  }
+
+  /** Ends the session at a named phase, once. */
+  #fail(phase, err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+    error.phase = phase;
+    this.error = error;
+    this.closed = true;
+    this.#phase("failed");
     this.#notifyAll();
   }
 
@@ -261,14 +307,17 @@ export class RelaySession {
    * it always was.
    */
   #carrierGone(carrier) {
+    if (this.closed) return;
     if (this.core && this.options.resume && carrier >= 0) {
       this.core.waf_close_carrier(this.handle, carrier);
       this.carriers.delete(carrier);
       if (!this.lost.includes(carrier)) this.lost.push(carrier);
+      if (this.carriers.size === 0) this.#phase("carrier-lost");
       this.#notifyAll();
       return;
     }
     this.closed = true;
+    this.#phase("closed");
     this.#notifyAll();
   }
 
@@ -277,9 +326,7 @@ export class RelaySession {
       this.#carrierGone(carrier);
       return;
     }
-    this.error = err;
-    this.closed = true;
-    this.#notifyAll();
+    this.#fail("carrier", err);
   }
 
   /**
@@ -305,12 +352,27 @@ export class RelaySession {
           // A HELLO this host cannot read is the core's to refuse, not ours.
         }
       }
+      if (frame.type === 0x10 && dir === "in") {
+        // §7.3's answer, kept for the page to show. The core applied it before
+        // this line ran: nothing here decides what is resumed.
+        try {
+          const resumed = readResumed(buf.subarray(at, frame.end));
+          if (resumed) {
+            this.resumed.set(carrier, resumed);
+            this.#phase("resumed");
+            this.onresumed?.(carrier, resumed);
+          }
+        } catch {
+          // A malformed RESUMED is the core's to refuse.
+        }
+      }
       at = frame.end;
     }
     this.scan.set(key, buf.subarray(at));
   }
 
   #dispatch() {
+    this.#takeClosed();
     for (;;) {
       const n = this.core.waf_poll(this.handle, this.out, 4096);
       if (n <= 0) break;
@@ -323,22 +385,53 @@ export class RelaySession {
     }
   }
 
-  #waitUntil(test, what) {
+  /**
+   * Streams the core has closed, with the code that closed them. A stream the
+   * relay did not retain across a seam arrives here rather than as a frame the
+   * host could have seen (§7.4), so this is how a survivor's end is learned:
+   * `read()` answers from this table first.
+   */
+  #takeClosed() {
+    if (!this.core.waf_take_closed) return;
+    for (;;) {
+      const n = this.core.waf_take_closed(this.handle, this.out, CLOSED_RECORD * 64);
+      if (n <= 0) break;
+      const view = new DataView(this.core.memory.buffer);
+      for (let i = 0; i < n; i++) {
+        const stream = view.getUint32(this.out + i * CLOSED_RECORD, true);
+        const code = view.getUint16(this.out + i * CLOSED_RECORD + 4, true);
+        this.closedStreams.set(stream, code);
+        const set = this.streamWaiters.get(stream);
+        if (set) for (const wake of [...set]) wake();
+      }
+    }
+  }
+
+  #waitUntil(test, what, ms = 10_000) {
     return new Promise((resolve, reject) => {
       const check = () => {
         if (test()) {
           this.anyWaiters.delete(check);
+          clearTimeout(timer);
           resolve();
           return true;
         }
         if (this.closed || this.error) {
           this.anyWaiters.delete(check);
+          clearTimeout(timer);
           reject(this.error ?? new Error(`carrier closed waiting for ${what}`));
           return true;
         }
         return false;
       };
-      if (!check()) this.anyWaiters.add(check);
+      const timer = setTimeout(() => {
+        this.anyWaiters.delete(check);
+        const error = new Error(`timed out after ${ms} ms waiting for ${what}`);
+        error.phase = what;
+        reject(error);
+      }, ms);
+      if (check()) clearTimeout(timer);
+      else this.anyWaiters.add(check);
     });
   }
 
@@ -356,10 +449,23 @@ export class RelaySession {
     for (const wake of [...this.anyWaiters]) wake();
   }
 
+  /**
+   * The carrier a new stream goes on: the first one the session holds that is
+   * not still waiting for `RESUMED` (§7.1 lets nothing be opened there).
+   */
+  openCarrier() {
+    for (const id of this.carriers.keys()) if (!this.awaitingResumed(id)) return id;
+    return 0;
+  }
+
   open(host, port) {
     const hostBytes = new TextEncoder().encode(host);
     this.mem().set(hostBytes, this.in);
-    const id = this.core.waf_open(this.handle, this.in, hostBytes.length, port);
+    const carrier = this.openCarrier();
+    const id =
+      carrier !== 0 && this.core.waf_open_on
+        ? this.core.waf_open_on(this.handle, carrier, this.in, hostBytes.length, port)
+        : this.core.waf_open(this.handle, this.in, hostBytes.length, port);
     if (id < 0) throw new Error(`waf_open: ${id}`);
     this.#pump();
     return id;
@@ -450,8 +556,25 @@ export class RelaySession {
       }
       if (n === 0) return new Uint8Array(0);
       if (n !== WOULD_BLOCK) throw new Error(`waf_read: ${n}`);
+      // A stream the core has closed — a peer's `FIN` the read already gave
+      // back, or a stream no carrier resumed — is an answer, not a wait.
+      if (this.closedStreams.has(stream)) throw this.streamError(stream);
       await this.#waitStream(stream);
     }
+  }
+
+  /** The error for a stream the core closed: its code, and the peer's reason
+   * when it gave one. */
+  streamError(stream) {
+    const code = this.closedStreams.get(stream) ?? 0;
+    const reason = this.peerError(stream);
+    const error = new Error(
+      reason
+        ? `stream ${stream} closed: ${code}${reason.reason ? ` (${reason.reason})` : ""}`
+        : `stream ${stream} closed: ${code}`,
+    );
+    error.code = code;
+    return error;
   }
 
   /** Resolves at the next call to `#notifyAll`, having registered for `stream`. */
