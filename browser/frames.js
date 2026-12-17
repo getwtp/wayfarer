@@ -166,9 +166,9 @@ export function readResumed(frame, at = 0) {
       stream: stream.value,
       recv: recv.value,
       sent: sent.value,
-      finReceived: (payload[sent.next] & 0x01) === 1,
-      finSent: (payload[sent.next] & 0x02) === 1,
-      reset: (payload[sent.next] & 0x04) === 1,
+      finReceived: (payload[sent.next] & 0x01) !== 0,
+      finSent: (payload[sent.next] & 0x02) !== 0,
+      reset: (payload[sent.next] & 0x04) !== 0,
       code: payload[sent.next + 1] | (payload[sent.next + 2] << 8),
     });
     cursor = sent.next + 3;
