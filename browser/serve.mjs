@@ -20,8 +20,12 @@ const REWRITER = path.join(HERE, "rewriter.wasm");
 const WTLS = path.join(HERE, "wtls.wasm");
 
 const FILES = {
-  "/": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8" },
-  "/index.html": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8" },
+  // The shell is the one document that may ask this worker for a token, so it is
+  // the one document a page on this origin must not be able to script: a proxied
+  // page is same-origin with it, and COOP is what leaves `window.open(shell)`
+  // with a reference it cannot read. See bind-gate.js.
+  "/": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8", headers: { "cross-origin-opener-policy": "same-origin" } },
+  "/index.html": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8", headers: { "cross-origin-opener-policy": "same-origin" } },
   "/probe.html": { file: path.join(HERE, "probe.html"), type: "text/html; charset=utf-8" },
   "/probe.js": { file: path.join(HERE, "probe.js"), type: "text/javascript; charset=utf-8" },
   "/resume.html": { file: path.join(HERE, "resume.html"), type: "text/html; charset=utf-8" },
@@ -38,6 +42,8 @@ const FILES = {
   "/jar.js": { file: path.join(HERE, "jar.js"), type: "text/javascript; charset=utf-8" },
   "/rewrite.js": { file: path.join(HERE, "rewrite.js"), type: "text/javascript; charset=utf-8" },
   "/token.js": { file: path.join(HERE, "token.js"), type: "text/javascript; charset=utf-8" },
+  "/head.js": { file: path.join(HERE, "head.js"), type: "text/javascript; charset=utf-8" },
+  "/bind-gate.js": { file: path.join(HERE, "bind-gate.js"), type: "text/javascript; charset=utf-8" },
   "/proxy-url.js": { file: path.join(HERE, "proxy-url.js"), type: "text/javascript; charset=utf-8" },
   "/bind.js": { file: path.join(HERE, "bind.js"), type: "text/javascript; charset=utf-8" },
   "/request.js": { file: path.join(HERE, "request.js"), type: "text/javascript; charset=utf-8" },
@@ -63,7 +69,7 @@ export function startServer(port = 0) {
         res.end(`missing ${path.basename(entry.file)}: build the translator first (relay's npm run build:wasm)\n`);
         return;
       }
-      res.writeHead(200, { "content-type": entry.type, "cache-control": "no-store" });
+      res.writeHead(200, { "content-type": entry.type, "cache-control": "no-store", ...entry.headers });
       res.end(bytes);
     });
   });

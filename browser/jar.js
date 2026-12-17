@@ -23,6 +23,13 @@ const MAX_BYTES = 8 * 1024;
 
 const keyOf = (cookie) => `${cookie.name}\u0000${cookie.path}`;
 
+// A field value may carry no control byte: below 0x20 one is a line terminator or
+// a header boundary wherever the value lands, and a cookie's name and value are
+// what the next request's `Cookie:` line is built from. HTAB stays, because a
+// field value may legally contain one.
+const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f]/;
+const isFieldValue = (value) => typeof value === "string" && !CONTROL.test(value);
+
 function pathMatches(cookiePath, requestPath) {
   if (cookiePath === "/") return true;
   if (requestPath === cookiePath) return true;
@@ -37,9 +44,16 @@ export function createJar(now = () => Date.now()) {
     const [pair, ...attrs] = header.split(";").map((part) => part.trim());
     const at = pair.indexOf("=");
     if (at <= 0) return null;
+    const name = pair.slice(0, at);
+    const value = pair.slice(at + 1);
+    // A control byte in either half — a bare LF most of all — makes this field
+    // unusable rather than part of the value: the name and value are what the
+    // next request's `Cookie:` line is built from, and a line terminator in one
+    // of them ends that line early at the origin.
+    if (!isFieldValue(name) || !isFieldValue(value)) return null;
     const cookie = {
-      name: pair.slice(0, at),
-      value: pair.slice(at + 1),
+      name,
+      value,
       path: "/",
       expires: null,
       secure: false,

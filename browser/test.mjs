@@ -78,6 +78,13 @@ const origin = http.createServer((req, res) => {
   } else if (req.url === "/dir/app.js") {
     res.writeHead(200, { "content-type": "text/javascript" });
     res.end(APP);
+  } else if (req.url === "/bare-lf") {
+    // A bare LF inside an ordinary header: a field terminator (RFC 9112 2.2),
+    // not a value to append and not a reason to fail the page. It used to answer
+    // 502 "Headers.append: ... is an invalid header value". See head.js.
+    res.socket.write(
+      "HTTP/1.1 200 OK\r\nX-Thing: a\nSet-Cookie: evil=1\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+    );
   } else if (req.url === "/api") {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ answer: 42 }));
@@ -286,6 +293,30 @@ try {
         throw new Error(`the three shapes answered ${phases}; expected a miss, then unknown, then mismatch`);
       }
       return `${reach[0].status} outside the prefix, then ${reach[1].status}/token-unknown and ${reach[2].status}/token-mismatch`;
+    } finally {
+      page.close();
+    }
+  });
+
+  // A header the browser itself refuses to hold used to fail the whole response:
+  // the head was read to CRLF only, so a bare LF stayed inside a value and
+  // Headers.append threw. The field ends there, and the page gets its answer.
+  await test("a bare LF in a response header ends the field instead of failing the page", async () => {
+    const page = await openPage(
+      browser,
+      `${harnessBase}/?relay=${encodeURIComponent("ws://127.0.0.1:" + relayPort)}&target=${encodeURIComponent(`http://127.0.0.1:${originPort}/dir/page`)}`,
+    );
+    try {
+      await poll(page, SNAPSHOT, (s) => s && s.title === "wayfarer origin");
+      const answer = await page.evaluate(`(async () => {
+        const frame = document.getElementById("page");
+        const token = frame.contentWindow.location.pathname.split("/")[2];
+        const response = await frame.contentWindow.fetch("/sw/" + token + "/" + encodeURIComponent(${JSON.stringify(`http://127.0.0.1:${originPort}/bare-lf`)}));
+        return { status: response.status, thing: response.headers.get("x-thing"), body: await response.text() };
+      })()`);
+      if (answer.status !== 200) throw new Error(`the response was ${answer.status}: ${answer.body}`);
+      if (answer.thing !== "a") throw new Error(`x-thing came back ${JSON.stringify(answer.thing)}`);
+      return `${answer.status} with x-thing "${answer.thing}" and the cookie kept out of the response`;
     } finally {
       page.close();
     }
