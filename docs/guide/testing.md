@@ -8,7 +8,7 @@ cd relay && npm test                 # 47 tests: 22 relay, 20 codec, 5 address p
 node c/build.mjs && node c/test.mjs  # C client in WASM: 6 checks, incl. a real page
 node browser/test.mjs                # headless Chrome: 2 checks, a page through the service worker
 node --test browser/jar.test.mjs browser/rewrite.test.mjs  # the cookie jar, and the URL mapping
-cd corpus && node run.mjs --engines=chromium  # 10 channel cases, 29 checks, on any of three engines
+cd corpus && node run.mjs --engines=chromium  # 18 channel cases, 182 checks, on any of three engines
 cd corpus && node run.mjs --live --engines=chromium  # 51 real origins; nightly, never a merge gate
 node bench/bench.mjs                 # WTP against Wisp over an emulated lossy link (cd bench && npm install once)
 cd relay && npm run test:all         # builds the WASM and runs everything, including integration
@@ -124,11 +124,15 @@ Every check has a verdict, and a check that fails carries the component that own
 | `REGRESSION` | failed, and the attribution rules blame a component |
 | `UNATTRIBUTED` | failed with no explanation; this fails the run |
 
-Ten cases, 29 checks, all passing on all three engines: documents, status codes, chunked streaming
-with the chunks arriving apart, `Range` answered with a real 206, relative redirects, a root-absolute
-`Location` and a root-absolute `url()` in a stylesheet both mapped back inside the prefix, a cookie
-round trip through the worker's jar, and a worker started through the prefix. No case carries a
-`known` marker, so anything that fails here is a regression and not a note.
+Eighteen cases, 182 checks, passing on all three engines, and one case skipped on WebKit with its
+reason printed: documents, status codes, an aborted fetch, chunked streaming reassembled byte-exact,
+SSE with real gaps between events, `Range` answered with a real 206 and a resume whose halves hash to
+the origin's whole file, relative redirects, a root-absolute `Location` and a root-absolute `url()`
+in a stylesheet both mapped back inside the prefix, a cookie round trip through the worker's jar, a
+worker started through the prefix, `COOP`/`COEP` and a Subresource Integrity check, a media segment
+whose bytes hash identically to the origin, the real `navigator` in the page and the worker's
+`User-Agent` at the target, and a WebSocket that records its own direct-connection gap. No case
+carries a `known` marker, so anything that fails here is a regression and not a note.
 
 That list is the rewriter's requirements list, and it came from evidence rather than intuition —
 which is the entire point of running it before the rewriter exists. See

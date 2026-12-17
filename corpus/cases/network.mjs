@@ -41,7 +41,7 @@ export default [
     page: () => ({
       "/": page(
         "corpus streaming",
-        `<p data-wf="chunks">pending</p>
+        `<p data-wf="chunks">pending</p><p data-wf="text">pending</p>
          <script>
            (async () => {
              const started = performance.now();
@@ -59,13 +59,14 @@ export default [
              // The marker the corpus settles on has to be the last thing set:
              // setting it first let a fast settle read __wf before it existed,
              // which failed the case with "the document did not run".
+             document.querySelector('[data-wf="chunks"]').textContent = String(times.length);
+             document.querySelector('[data-wf="text"]').textContent = text;
              window.__wf = {
                chunks: times.length,
                first: times[0] ?? 0,
                last: times[times.length - 1] ?? 0,
                text,
              };
-             document.querySelector('[data-wf="chunks"]').textContent = String(times.length);
            })();
          </script>`,
       ),
@@ -89,6 +90,9 @@ export default [
       { check: "marker-at-least", key: "chunks", value: 2 },
       { check: "marker-gap-at-least", from: "first", to: "last", ms: 150 },
       { check: "element-matches", key: "chunks", pattern: "^[23]$" },
+      // Chunk framing is the worker's decoder, so the reassembled body has to
+      // be exactly what the origin wrote � one chunk per line, in order.
+      { check: "element-text", key: "text", value: "chunk-1\nchunk-2\nchunk-3" },
     ],
   },
 
