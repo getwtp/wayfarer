@@ -14,7 +14,7 @@ import { decoderFor, bodyType, readBody, concatAll } from "./body.js";
 import { createJar } from "./jar.js";
 import { plainChannel, secureChannel } from "./channel.js";
 import { HOP_BY_HOP, REQUEST_CAP, isCarryable, notCarried, readRequest, requestHead, tooLarge } from "./request.js";
-import { PREFIX, mapUrl, mapRefresh, mapBody } from "./rewrite.js";
+import { PREFIX, mapUrl, mapRefresh, mapBody, openStream } from "./rewrite.js";
 
 const params = new URL(self.location.href).searchParams;
 const RELAY = params.get("relay") ?? "ws://127.0.0.1:8081";
@@ -116,6 +116,25 @@ async function proxy(request, url) {
           headers.set("content-length", String(mapped.length));
           return new Response(mapped, { status, statusText, headers });
         }
+      } else {
+        // Past the buffer: the same grammar runs over the stream, so a body
+        // bigger than BODY_CAP is mapped instead of being passed through. The
+        // length is ours now and the origin's validators no longer describe
+        // these bytes, so both leave the response.
+        const pass = await openStream(type, target).catch((err) => {
+          console.warn(`${target}: ${err.message}`);
+          return null;
+        });
+        if (pass) {
+          headers.delete("etag");
+          headers.delete("content-md5");
+          headers.delete("content-length");
+          return new Response(rewrittenBody(channel, framing, first, body, pass, target), {
+            status,
+            statusText,
+            headers,
+          });
+        }
       }
       return new Response(streamBody(channel, framing, first, body), {
         status,
@@ -200,6 +219,82 @@ function parseHead(text, target) {
   if (refresh !== null) headers.set("refresh", mapRefresh(refresh, target));
 
   return { status, statusText, headers, framing, cookies };
+}
+
+// A body past the cap, rewritten as it streams. The pieces the worker already
+// read are fed to the pass first, then every decoded piece on the wire. A pass
+// that refuses mid-body is the one failure this path can have: what it has
+// already emitted is mapped, so the rest is passed through unchanged and the
+// reason is logged instead of serving half a mapped document silently.
+function rewrittenBody(channel, framing, first, pre, pass, target) {
+  const decoder = pre.decoder;
+  const queue = [];
+  let done = pre.done;
+  let broken = false;
+  let closed = false;
+
+  const push = (piece) => {
+    if (piece.length === 0) return;
+    if (broken) {
+      queue.push(piece);
+      return;
+    }
+    try {
+      const out = pass.push(piece);
+      if (out.length > 0) queue.push(out);
+    } catch (err) {
+      broken = true;
+      console.warn(`${target}: ${err.message}; the rest of the body is passed through`);
+      queue.push(piece);
+    }
+  };
+
+  const finish = () => {
+    if (closed) return;
+    closed = true;
+    if (!broken) {
+      try {
+        const tail = pass.end();
+        if (tail.length > 0) queue.push(tail);
+      } catch (err) {
+        console.warn(`${target}: ${err.message}; the tail was passed through`);
+      }
+    }
+    const skipped = pass.skipped();
+    if (skipped > 0) console.warn(`${target}: ${skipped} bytes were over the pass's carry and were not mapped`);
+    pass.close();
+    channel.close();
+  };
+
+  for (const piece of pre.queue) push(piece);
+  if (pre.done) finish();
+
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        while (queue.length === 0 && !closed) {
+          const bytes = await channel.read();
+          if (bytes.length === 0) {
+            decoder.end();
+            finish();
+            break;
+          }
+          const r = decoder.push(bytes);
+          for (const piece of r.out) push(piece);
+          if (r.done) finish();
+        }
+      } catch (err) {
+        finish();
+        controller.error(err);
+        return;
+      }
+      if (queue.length > 0) controller.enqueue(queue.shift());
+      if (closed && queue.length === 0) controller.close();
+    },
+    cancel() {
+      finish();
+    },
+  });
 }
 
 function streamBody(channel, framing, first, pre) {

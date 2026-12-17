@@ -12,6 +12,10 @@ const PIXEL = Buffer.from(
   "base64",
 );
 
+// A body bigger than the worker's 2 MiB buffer. One comment, so the pass is
+// measured on a construct it copies through rather than on text it renders.
+const BIG_BYTES = 16 * 1024 * 1024;
+
 const png = (req, res) => {
   res.writeHead(200, { "content-type": "image/png", "content-length": PIXEL.length });
   res.end(PIXEL);
@@ -162,6 +166,81 @@ export default [
       { check: "element-text", key: "first", value: "no-cookie" },
       { check: "element-text", key: "second", value: "sid=abc" },
       { check: "origin-header", path: "/whoami", header: "cookie", matches: "sid=abc" },
+    ],
+  },
+
+  {
+    // The class the live tier loses pages to: a request built in JavaScript from
+    // a string literal. The literal is mapped by the JS pass, so the fetch stays
+    // in the prefix; without it the request resolves against the harness and the
+    // origin never sees it.
+    id: "js-string-url",
+    channels: ["routing", "documents"],
+    settle: { fact: "text" },
+    page: () => ({
+      "/": page(
+        "corpus js string",
+        `<p data-wf="text">pending</p>
+         <script>
+           fetch("/api/js")
+             .then((r) => r.text())
+             .then((body) => {
+               const text = body.trim();
+               document.querySelector('[data-wf="text"]').textContent = text;
+               window.__wf = { text };
+             });
+         </script>`,
+      ),
+      "/api/js": text("text/plain", "js-string-ok"),
+    }),
+    assertions: [
+      { check: "element-text", key: "text", value: "js-string-ok" },
+      { check: "origin-saw", path: "/api/js", via: "worker" },
+    ],
+  },
+
+  {
+    // The buffer's own boundary: a document past the worker's 2 MiB cap. The
+    // bulk is one comment, so the pass copies it through rather than holding it,
+    // and the image after it has to be mapped by the streaming scanner. Before
+    // the streaming pass this body streamed unrewritten: the image left the
+    // prefix, the harness answered it, and the origin never saw the request.
+    id: "body-over-cap",
+    channels: ["routing", "documents"],
+    memory: true,
+    settle: { fact: "src" },
+    page: () => ({
+      "/": (req, res) => {
+        const body = Buffer.concat([
+          Buffer.from('<!doctype html><meta charset="utf-8"><title>corpus body over cap</title>'),
+          Buffer.from("<!--"),
+          Buffer.alloc(BIG_BYTES, 0x78),
+          Buffer.from("-->"),
+          Buffer.from(
+            '<body><img id="px" src="/pixel.png" alt=""><p data-wf="src">pending</p>' +
+              '<script>const img = document.getElementById("px");' +
+              'const src = img.getAttribute("src");' +
+              'document.querySelector(\'[data-wf="src"]\').textContent = src;' +
+              "window.__wf = { src };</script></body>",
+          ),
+        ]);
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": body.length,
+          "cache-control": "no-store",
+        });
+        res.end(body);
+      },
+      "/pixel.png": png,
+    }),
+    assertions: [
+      // The mapped attribute, as the document sees it.
+      { check: "element-matches", key: "src", pattern: "^/sw/http://127[.]0[.]0[.]1:" },
+      { check: "origin-saw", path: "/pixel.png", via: "worker" },
+      { check: "images-loaded" },
+      // The figure is the whole browser tree over the case's own baseline: a
+      // body of this size that was held would move it by the body, twice.
+      { check: "rss-delta-under", mib: 150 },
     ],
   },
 ];

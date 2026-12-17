@@ -92,6 +92,20 @@ export const checks = {
     return { ok: entry !== null && entry.closed === true, got: entry === null ? "origin never saw it" : entry.closed === true };
   },
 
+  // What the whole browser tree cost over the case's own baseline. A figure
+  // that moves with the body says the body was held; a figure that does not is
+  // the streaming path's bound, measured rather than stated.
+  "rss-delta-under": ({ mib }, e) => {
+    const memory = e.memory;
+    if (!memory || memory.deltaMiB === undefined) {
+      return { ok: true, got: "not measured on this platform" };
+    }
+    return {
+      ok: memory.deltaMiB <= mib,
+      got: `${memory.deltaMiB} MiB peak over ${memory.baselineMiB} MiB (bound ${mib} MiB)`,
+    };
+  },
+
   // A body the page hashed. The value is the origin's own hash for whichever
   // file the engine chose, so the assertion still binds the two.
   "fact-table": ({ from, key, map }, e) => {
