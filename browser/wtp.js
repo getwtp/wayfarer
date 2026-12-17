@@ -14,6 +14,8 @@ import { openTransport } from "./transport.js";
 
 const SCRATCH = 1 << 20;
 const WOULD_BLOCK = -11;
+/** One `waf_take_closed` record: the stream id, then the code that closed it. */
+const CLOSED_RECORD = 6;
 
 function concat(a, b) {
   const out = new Uint8Array(a.length + b.length);
@@ -108,6 +110,9 @@ export class RelaySession {
      * stream, length }`. Headers only, never a body. */
     this.wire = [];
     this.scan = new Map();
+    /** Streams the core has closed: id -> code. Learned by reading, not asked
+     * for — nothing in the ABI lists the streams a session still holds. */
+    this.closedStreams = new Map();
     /** Where the session is, as a name a page can show: `"new"`, `"loading"`,
      * `"handshake"`, `"ready"`, `"carrier-lost"`, `"attaching"`,
      * `"resumed"`, `"failed"`, `"closed"`. A failure keeps its phase in
@@ -367,6 +372,7 @@ export class RelaySession {
   }
 
   #dispatch() {
+    this.#takeClosed();
     for (;;) {
       const n = this.core.waf_poll(this.handle, this.out, 4096);
       if (n <= 0) break;
@@ -379,22 +385,53 @@ export class RelaySession {
     }
   }
 
-  #waitUntil(test, what) {
+  /**
+   * Streams the core has closed, with the code that closed them. A stream the
+   * relay did not retain across a seam arrives here rather than as a frame the
+   * host could have seen (§7.4), so this is how a survivor's end is learned:
+   * `read()` answers from this table first.
+   */
+  #takeClosed() {
+    if (!this.core.waf_take_closed) return;
+    for (;;) {
+      const n = this.core.waf_take_closed(this.handle, this.out, CLOSED_RECORD * 64);
+      if (n <= 0) break;
+      const view = new DataView(this.core.memory.buffer);
+      for (let i = 0; i < n; i++) {
+        const stream = view.getUint32(this.out + i * CLOSED_RECORD, true);
+        const code = view.getUint16(this.out + i * CLOSED_RECORD + 4, true);
+        this.closedStreams.set(stream, code);
+        const set = this.streamWaiters.get(stream);
+        if (set) for (const wake of [...set]) wake();
+      }
+    }
+  }
+
+  #waitUntil(test, what, ms = 10_000) {
     return new Promise((resolve, reject) => {
       const check = () => {
         if (test()) {
           this.anyWaiters.delete(check);
+          clearTimeout(timer);
           resolve();
           return true;
         }
         if (this.closed || this.error) {
           this.anyWaiters.delete(check);
+          clearTimeout(timer);
           reject(this.error ?? new Error(`carrier closed waiting for ${what}`));
           return true;
         }
         return false;
       };
-      if (!check()) this.anyWaiters.add(check);
+      const timer = setTimeout(() => {
+        this.anyWaiters.delete(check);
+        const error = new Error(`timed out after ${ms} ms waiting for ${what}`);
+        error.phase = what;
+        reject(error);
+      }, ms);
+      if (check()) clearTimeout(timer);
+      else this.anyWaiters.add(check);
     });
   }
 
@@ -519,8 +556,25 @@ export class RelaySession {
       }
       if (n === 0) return new Uint8Array(0);
       if (n !== WOULD_BLOCK) throw new Error(`waf_read: ${n}`);
+      // A stream the core has closed — a peer's `FIN` the read already gave
+      // back, or a stream no carrier resumed — is an answer, not a wait.
+      if (this.closedStreams.has(stream)) throw this.streamError(stream);
       await this.#waitStream(stream);
     }
+  }
+
+  /** The error for a stream the core closed: its code, and the peer's reason
+   * when it gave one. */
+  streamError(stream) {
+    const code = this.closedStreams.get(stream) ?? 0;
+    const reason = this.peerError(stream);
+    const error = new Error(
+      reason
+        ? `stream ${stream} closed: ${code}${reason.reason ? ` (${reason.reason})` : ""}`
+        : `stream ${stream} closed: ${code}`,
+    );
+    error.code = code;
+    return error;
   }
 
   /** Resolves at the next call to `#notifyAll`, having registered for `stream`. */

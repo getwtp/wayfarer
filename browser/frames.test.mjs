@@ -48,9 +48,15 @@ test("an empty RESUMED is the answer for a recovery that retained nothing", () =
 });
 
 test("a RESUMED that ends inside an entry is refused, not half-read", () => {
-  const whole = resumedBytes([{ stream: 1, recv: 300_000, sent: 300_000, flags: 0, code: 0 }]);
-  const short = whole.subarray(0, whole.length - 1);
-  assert.throws(() => readResumed(short), /ended inside/);
+  // The count says one entry and the entry runs out after its stream id: the
+  // frame arrived whole, but the entry did not.
+  const payload = Uint8Array.from([1, ...writeVarint(1)]);
+  assert.throws(() => readResumed(frame(0x10, 0, payload)), /ended inside/);
+});
+
+test("a RESUMED whose frame has not all arrived yet is not read at all", () => {
+  const bytes = resumedBytes([{ stream: 1, recv: 300_000, sent: 300_000, flags: 0, code: 0 }]);
+  assert.equal(readResumed(bytes.subarray(0, bytes.length - 1)), null);
 });
 
 test("a frame that is not a RESUMED is not read as one", () => {
