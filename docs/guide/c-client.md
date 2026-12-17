@@ -29,11 +29,12 @@ Return values are byte counts, `0` at end of stream, or negative: `-11` means
 or `-22` for a bad argument. There are no callbacks and no Rust types across the
 line.
 
-The host provides two hooks the ABI does not own:
+The host provides three hooks the ABI does not own:
 
 ```c
 int32_t host_emit(const uint8_t *buf, uint32_t len);   // bytes to the carrier
 int32_t host_out(const uint8_t *buf, uint32_t len);    // application output
+int32_t host_err(const uint8_t *buf, uint32_t len);    // diagnostics: stderr
 ```
 
 ## The shape of a program: steps, not a blocking loop
@@ -77,8 +78,16 @@ buys.
   free.
 - Bodies: `Content-Length`, connection-close, and `Transfer-Encoding: chunked`
   (framing removed). A truncated body is an error, not a short read, and a
-  `Content-Length` that is not a plain decimal, that does not fit the counter,
-  or that is repeated with two different values is a malformed response.
+  `Content-Length` that is not a plain decimal, that is past `2^64 - 1`, or
+  that is repeated with two different values is a malformed response. The
+  counter is 64 bits, so a length past 4 GiB is counted and streamed rather
+  than refused; when chunked framing is present it decides where the body
+  ends and the length is only a claim.
+- When a stream ends because the peer ended it, the peer's own reason is
+  printed on stderr, as the one record `waf.h` documents: the code, its
+  retry-after hint, and the reason text, which is quoted and escaped so a
+  relay cannot hand the terminal an instruction of its own. A clean close has
+  no record and prints nothing.
 - `http://` only. `https://` is refused with a clear message: TLS sits above WTP
   and is not linked into this module.
 
@@ -122,7 +131,10 @@ node c/test.mjs
 | 404 | an HTTP error is a response, not a failure |
 | `https` refusal | the unsupported scheme fails loudly and says why |
 | `http://example.com/` | a real page through a relay with default policy |
-| malformed `Content-Length` | a non-numeric, wrapped, or duplicated length is refused, never read as a complete body |
+| malformed `Content-Length` | a non-numeric, past-`2^64`, or duplicated length is refused, never read as a complete body |
+| a length past 4 GiB | counted, not refused: the bytes delivered come through and the rest is reported short |
+| a length past 4 GiB with chunked framing | the framing ends the body; the claimed length does not |
+| the peer's reason | a relay's policy refusal prints the relay's own words, code and retry hint |
 | interim `1xx` heads | `103` and `100` are skipped, a split head included; a chain past 8192 bytes is refused |
 | WTP error codes | the peer's code is named as such, never printed as the client's verdict on the URL |
 | carrier bounds | a message past the host scratch is a carrier failure, not a dead process |

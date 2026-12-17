@@ -80,6 +80,8 @@ export function describe(code) {
 /**
  * Fetches `url` through the relay and resolves with the raw response bytes:
  * status line, headers, blank line, decoded body (as `curl -i` prints it).
+ * The buffer carries whatever the client printed on stderr as `.stderr`,
+ * which on a failure is where the peer's own reason lands.
  */
 export async function run(url, { relay = "127.0.0.1:8081", timeoutMs = 15_000 } = {}) {
   for (const file of [C_WASM, WTP_WASM]) {
@@ -99,6 +101,7 @@ export async function run(url, { relay = "127.0.0.1:8081", timeoutMs = 15_000 } 
   let handle = 0;
   let ws = null;
   const output = [];
+  const diagnostics = [];
   const coreBytes = () => new Uint8Array(core.memory.buffer);
   const cBytes = () => new Uint8Array(c.memory.buffer);
 
@@ -153,6 +156,11 @@ export async function run(url, { relay = "127.0.0.1:8081", timeoutMs = 15_000 } 
       if (len > 0) get(dst, coreOut, Math.min(len, cap));
       return n;
     },
+    waf_peer_error: (h, stream, dst, cap) => {
+      const len = core.waf_peer_error(h, stream, coreOut, cap);
+      if (cap > 0 && len > 0) get(dst, coreOut, Math.min(len, cap));
+      return len;
+    },
   };
 
   const host = {
@@ -162,6 +170,12 @@ export async function run(url, { relay = "127.0.0.1:8081", timeoutMs = 15_000 } 
     },
     host_out: (ptr, len) => {
       output.push(Buffer.from(cBytes().subarray(ptr, ptr + len)));
+      return len;
+    },
+    // Diagnostics, never response bytes: the peer's own reason for a stream it
+    // closed travels here so the body on stdout stays the body.
+    host_err: (ptr, len) => {
+      diagnostics.push(Buffer.from(cBytes().subarray(ptr, ptr + len)));
       return len;
     },
   };
@@ -183,10 +197,18 @@ export async function run(url, { relay = "127.0.0.1:8081", timeoutMs = 15_000 } 
       try {
         ws.close();
       } catch {}
+      const stderr = Buffer.concat(diagnostics).toString("utf8");
       if (code) {
-        reject(Object.assign(new Error(`wayfetch: ${describe(code)}`), { code, output: Buffer.concat(output) }));
+        reject(
+          Object.assign(new Error(`wayfetch: ${describe(code)}`), {
+            code,
+            output: Buffer.concat(output),
+            stderr,
+          }),
+        );
       } else {
-        resolve(Buffer.concat(output));
+        // The response bytes, with whatever the client said on stderr beside them.
+        resolve(Object.assign(Buffer.concat(output), { stderr }));
       }
     }
 
@@ -246,6 +268,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const split = response.indexOf("\r\n\r\n");
       if (split >= 0) response = response.subarray(split + 4);
     }
+    if (response.stderr) process.stderr.write(response.stderr);
     if (out) fs.writeFileSync(out, response);
     else process.stdout.write(response);
   } catch (err) {
