@@ -263,16 +263,6 @@ export class RelaySession {
     }
   }
 
-  /**
-   * Drains every carrier the session still holds. A stream that was resumed
-   * answers on the carrier it moved to, not the primary, so a read or write
-   * that drained only carrier 0 would leave its `WINDOW` or `DATA` queued and
-   * the transfer stalled at the seam.
-   */
-  #pumpAll() {
-    for (const carrier of this.carriers.keys()) this.#pump(carrier);
-  }
-
   #onMessage(carrier, bytes) {
     this.#scan(carrier, "in", bytes);
     for (let off = 0; off < bytes.length; off += SCRATCH) {
@@ -477,7 +467,7 @@ export class RelaySession {
         ? this.core.waf_open_on(this.handle, carrier, this.in, hostBytes.length, port)
         : this.core.waf_open(this.handle, this.in, hostBytes.length, port);
     if (id < 0) throw new Error(`waf_open: ${id}`);
-    this.#pumpAll();
+    this.#pump();
     return id;
   }
 
@@ -490,7 +480,7 @@ export class RelaySession {
     this.mem().set(hostBytes, this.in);
     const id = this.core.waf_open_udp(this.handle, this.in, hostBytes.length, port);
     if (id < 0) throw new Error(`waf_open_udp: ${id}`);
-    this.#pumpAll();
+    this.#pump();
     return id;
   }
 
@@ -511,7 +501,7 @@ export class RelaySession {
     this.mem().set(bytes, this.in);
     const n = this.core.waf_send_datagram(this.handle, stream, this.in, bytes.length);
     if (n < 0) throw new Error(`waf_send_datagram: ${n}`);
-    this.#pumpAll();
+    this.#pump();
     return { sent: n === 1, limit, length: bytes.length };
   }
 
@@ -529,7 +519,7 @@ export class RelaySession {
       const n = this.core.waf_recv_datagram(this.handle, stream, this.out, room);
       if (n >= 0) {
         const bytes = this.mem().slice(this.out, this.out + n);
-        this.#pumpAll();
+        this.#pump();
         return bytes;
       }
       if (n !== WOULD_BLOCK) throw new Error(`waf_recv_datagram: ${n}`);
@@ -550,7 +540,7 @@ export class RelaySession {
         continue;
       }
       off += n;
-      this.#pumpAll();
+      this.#pump();
     }
   }
 
@@ -561,7 +551,7 @@ export class RelaySession {
       const n = this.core.waf_read(this.handle, stream, this.out, Math.min(max, SCRATCH));
       if (n > 0) {
         const bytes = this.mem().slice(this.out, this.out + n);
-        this.#pumpAll();
+        this.#pump();
         return bytes;
       }
       if (n === 0) return new Uint8Array(0);
@@ -608,7 +598,7 @@ export class RelaySession {
   closeStream(stream) {
     try {
       this.core.waf_fin(this.handle, stream);
-      this.#pumpAll();
+      this.#pump();
     } catch {
       // The session is gone; the stream went with it.
     }
