@@ -74,3 +74,26 @@ test("two ports on one host are two credential sets", () => {
   assert.equal(jar.headerFor("http://127.0.0.1:9090", "/"), null);
   assert.equal(jar.headerFor("http://127.0.0.1:8080", "/"), "a=1");
 });
+
+// The origin sends a field that is only terminated by a bare LF. It is one line
+// to a reader that accepts LF, and RFC 9112 §2.2 says a recipient may accept it;
+// reading only CRLF makes it one Set-Cookie whose value carries the next field,
+// and the jar would replay both inside a Cookie: line it built itself.
+test("a bare LF in a Set-Cookie is not part of the value", () => {
+  const jar = createJar(at(1000));
+  jar.store("http://example.com", ["sid=abc\nHost: evil.example"]);
+  const header = jar.headerFor("http://example.com", "/");
+  assert.equal(header, null, `stored and replayed ${JSON.stringify(header)}`);
+});
+
+test("a bare CR in a Set-Cookie is not part of the value", () => {
+  const jar = createJar(at(1000));
+  jar.store("http://example.com", ["sid=abc\rHost: evil.example"]);
+  assert.equal(jar.headerFor("http://example.com", "/"), null);
+});
+
+test("the refusal is the field, not the jar: a good cookie beside it still comes back", () => {
+  const jar = createJar(at(1000));
+  jar.store("http://example.com", ["sid=abc\nHost: evil.example", "kept=1; Path=/"]);
+  assert.equal(jar.headerFor("http://example.com", "/"), "kept=1");
+});
