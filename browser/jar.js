@@ -5,6 +5,10 @@
 // cookie, and a harness cookie must never go upstream. This jar holds target
 // origins' cookies, keyed by hostname, and nothing else.
 //
+// Keyed by origin, not hostname: the caller is the worker, the origin is the one
+// its token is bound to, and two ports on one host are two sites with two
+// credential sets. A jar keyed by host hands the cookie of :8080 to :9090.
+//
 // Scope is deliberate: name, value, Path, Domain (same-site only), Max-Age or
 // Expires, and Secure. `HttpOnly` is recorded and ignored because there is no
 // page script on the target origin to hide a cookie from yet, and `SameSite` is
@@ -73,12 +77,14 @@ export function createJar(now = () => Date.now()) {
     }
   }
 
+  const hostOf = (origin) => new URL(origin).hostname.toLowerCase();
+
   return {
-    store(host, headers) {
+    store(origin, headers) {
       if (!headers || headers.length === 0) return;
-      const jar = hosts.get(host) ?? new Map();
+      const jar = hosts.get(origin) ?? new Map();
       for (const header of headers) {
-        const cookie = parse(header, host.toLowerCase());
+        const cookie = parse(header, hostOf(origin));
         if (!cookie) continue;
         const key = keyOf(cookie);
         if (cookie.expires !== null && cookie.expires <= now()) {
@@ -88,11 +94,11 @@ export function createJar(now = () => Date.now()) {
         jar.set(key, cookie);
       }
       trim(jar);
-      hosts.set(host, jar);
+      hosts.set(origin, jar);
     },
 
-    headerFor(host, path) {
-      const jar = hosts.get(host);
+    headerFor(origin, path) {
+      const jar = hosts.get(origin);
       if (!jar) return null;
       const live = [];
       for (const [key, cookie] of jar) {
@@ -107,8 +113,8 @@ export function createJar(now = () => Date.now()) {
       return live.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
     },
 
-    size(host) {
-      return hosts.get(host)?.size ?? 0;
+    size(origin) {
+      return hosts.get(origin)?.size ?? 0;
     },
   };
 }

@@ -7,6 +7,7 @@
 </style>
 <p id="status">starting…</p>
 <script type="module">
+  import { bindOrigin } from "/bind.js";
   const params = new URLSearchParams(location.search);
   const relayParam = params.get("relay") ?? "127.0.0.1:8081";
   const relay = /^wss?:/.test(relayParam) ? relayParam : "ws://" + relayParam;
@@ -23,13 +24,23 @@
     }
     await navigator.serviceWorker.register(script, { scope: "/", type: "module" });
     await navigator.serviceWorker.ready;
+    // The worker will not proxy a URL it did not bind: the token it answers with
+    // is this page's permission for exactly this origin, and it is in the path of
+    // every URL that reaches the target.
+    const bound = await bindOrigin(target);
+    if (!bound.ok) {
+      status.textContent = "bind refused: " + bound.reason;
+      throw new Error("bind refused: " + bound.reason);
+    }
     status.textContent = "service worker ready";
     // frame=0 skips the page frame: a probe that only needs to fetch through the
     // worker should not also navigate a frame at the target.
     if (params.get("frame") !== "0") {
       const frame = document.createElement("iframe");
       frame.id = "page";
-      frame.src = "/sw/" + target;
+      // The whole target is one segment: from this document's URL a relative URL
+      // can only move within /sw/<token>/, so it cannot name a target of its own.
+      frame.src = "/sw/" + bound.token + "/" + encodeURIComponent(new URL(target, location.href).href);
       document.body.append(frame);
     }
     window.harnessReady = true;

@@ -11,19 +11,24 @@
 
 export const PREFIX = "/sw/";
 
-// The shape the harness and the worker already agree on: /sw/<absolute target
-// url>. index.html builds it the same way, so a mapped URL is indistinguishable
-// from one the page asked for itself.
-export function insidePrefix(url) {
-  // The worker decodes the prefix slice, so a literal % in the target path is
-  // escaped once more: without that, /dir/x%2Fy decodes back as /dir/x/y.
-  const path = url.pathname.replace(/%/g, "%25");
-  return PREFIX + url.origin + path + url.search + url.hash;
+// The shape the harness and the worker already agree on:
+// /sw/<token>/<target>. The token is the page's permission for the one origin it
+// is bound to, and it travels with every mapped URL so a link inside a proxied
+// page is still one that page may follow. index.html builds the same shape, so a
+// mapped URL is indistinguishable from one the page asked for itself.
+//
+// The target is one percent-encoded segment, not raw segments: from a document
+// whose whole target is one segment, `..` can only move within /sw/<token>/, so
+// a relative URL cannot name a target of its own. A literal % in the target path
+// is encoded with it and decodes exactly once, which is what keeps /dir/x%2Fy
+// from coming back as /dir/x/y.
+export function insidePrefix(url, prefix) {
+  return prefix + encodeURIComponent(url.origin + url.pathname + url.search) + url.hash;
 }
 
 // Resolve `value` the way the browser would — against the response's URL — and
 // return the prefixed form when the result stays on that origin.
-export function mapUrl(value, target) {
+export function mapUrl(value, target, prefix) {
   const raw = String(value).trim();
   if (raw === "") return value;
   const base = new URL(target);
@@ -34,7 +39,7 @@ export function mapUrl(value, target) {
     return value;
   }
   if (next.origin !== base.origin) return value;
-  return insidePrefix(next);
+  return insidePrefix(next, prefix);
 }
 
 // The body pass is the same rules over markup, CSS, JavaScript and JSON, run
@@ -99,28 +104,28 @@ const PASSES = {
 // `core` is the instantiated module. The worker passes nothing and the loader
 // supplies it, because a service worker cannot read a file; a test passes the
 // same wasm read from disk.
-export async function mapBody(kind, bytes, target, core) {
+export async function mapBody(kind, bytes, target, prefix, core) {
   // A body of no bytes arrives as it left: the pass answers 0 for one whatever
   // the configuration is, and loading the wasm to be told so is waste.
   if (bytes.length === 0) return null;
   const wasm = core ?? (await load());
   const encoder = new TextEncoder();
   const origin = encoder.encode(new URL(target).origin);
-  const prefix = encoder.encode(PREFIX);
+  const prefixBytes = encoder.encode(prefix);
   const originLen = Math.max(origin.length, 1);
   const input = wasm.rwa_alloc(bytes.length);
   const originPtr = wasm.rwa_alloc(originLen);
-  const prefixPtr = wasm.rwa_alloc(prefix.length);
+  const prefixPtr = wasm.rwa_alloc(prefixBytes.length);
   // rwa_bound is the rewriter's own worst case for a body this length, so one
   // allocation covers it. `len * 9 + 4096` was a guess, and a dense body
   // against a long origin is past it.
-  let cap = wasm.rwa_bound(bytes.length, origin.length, prefix.length);
+  let cap = wasm.rwa_bound(bytes.length, origin.length, prefixBytes.length);
   let out = wasm.rwa_alloc(cap);
   try {
     const mem = new Uint8Array(wasm.memory.buffer);
     mem.set(bytes, input);
     if (origin.length > 0) mem.set(origin, originPtr);
-    mem.set(prefix, prefixPtr);
+    mem.set(prefixBytes, prefixPtr);
     const rewrite = wasm[PASSES[kind] ?? PASSES.html];
     if (typeof rewrite !== "function") {
       // A pinned rewriter older than the grammar: a sentence naming the pin is
@@ -129,7 +134,7 @@ export async function mapBody(kind, bytes, target, core) {
       throw new Error(`rewrite: the pinned rewriter has no ${kind} pass; pin 0.2.0`);
     }
     for (let attempt = 0; ; attempt += 1) {
-      const n = rewrite(input, bytes.length, originPtr, origin.length, prefixPtr, prefix.length, out, cap);
+      const n = rewrite(input, bytes.length, originPtr, origin.length, prefixPtr, prefixBytes.length, out, cap);
       if (n >= 0) return new Uint8Array(wasm.memory.buffer).slice(out, out + n);
       if (n !== SHORT_OUTPUT) throw new Error(`rewrite: ${why(n)}`);
       // A short answer after rwa_bound is not something to keep guessing at:
@@ -142,7 +147,7 @@ export async function mapBody(kind, bytes, target, core) {
   } finally {
     wasm.rwa_dealloc(input, bytes.length);
     wasm.rwa_dealloc(originPtr, originLen);
-    wasm.rwa_dealloc(prefixPtr, prefix.length);
+    wasm.rwa_dealloc(prefixPtr, prefixBytes.length);
     wasm.rwa_dealloc(out, cap);
   }
 }
@@ -151,10 +156,10 @@ export async function mapBody(kind, bytes, target, core) {
 // Only the url= value is mapped; the delay belongs to the origin.
 const REFRESH = /^(\s*)([^;,]+?)(\s*;\s*url\s*=\s*)(\S+)(\s*)$/i;
 
-export function mapRefresh(value, target) {
+export function mapRefresh(value, target, prefix) {
   const m = REFRESH.exec(String(value));
   if (!m) return value;
-  return m[1] + m[2] + m[3] + mapUrl(m[4], target) + m[5];
+  return m[1] + m[2] + m[3] + mapUrl(m[4], target, prefix) + m[5];
 }
 
 // --- the streaming pass -----------------------------------------------------
@@ -169,27 +174,27 @@ export function mapRefresh(value, target) {
 // is drained in a loop, never refused.
 const STREAM_OUT = 64 * 1024;
 
-export async function openStream(kind, target, core) {
+export async function openStream(kind, target, prefix, core) {
   const wasm = core ?? (await load());
   if (typeof wasm.rwa_stream_open !== "function") {
     throw new Error("rewrite: the pinned rewriter has no streaming pass; pin 0.2.0");
   }
   const encoder = new TextEncoder();
   const origin = encoder.encode(new URL(target).origin);
-  const prefix = encoder.encode(PREFIX);
+  const prefixBytes = encoder.encode(prefix);
   const originLen = Math.max(origin.length, 1);
-  const prefixLen = Math.max(prefix.length, 1);
+  const prefixLen = Math.max(prefixBytes.length, 1);
   const originPtr = wasm.rwa_alloc(originLen);
   const prefixPtr = wasm.rwa_alloc(prefixLen);
   const mem = () => new Uint8Array(wasm.memory.buffer);
   mem().set(origin, originPtr);
-  mem().set(prefix, prefixPtr);
+  mem().set(prefixBytes, prefixPtr);
   const handle = wasm.rwa_stream_open(
     KINDS[kind] ?? KINDS.html,
     originPtr,
     origin.length,
     prefixPtr,
-    prefix.length,
+    prefixBytes.length,
   );
   wasm.rwa_dealloc(originPtr, originLen);
   wasm.rwa_dealloc(prefixPtr, prefixLen);

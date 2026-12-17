@@ -1,13 +1,18 @@
 // The service worker: the browser's side of the proxy.
 //
-// It owns the network. A request under /sw/<absolute target url> is decoded
-// back to a target, carried over a WTP stream through the relay — raw for
-// http://, wrapped in TLS 1.3 from wtls.wasm for https:// — and answered with
-// the origin's response, streamed. Nothing in this file reads a page: the
-// URLs that point at the target are mapped instead of copied — Location and
-// Refresh here, and a body by the rewriter crate, which rewrite.js calls. A page
-// whose subresources are relative works as-is: relative URLs resolve inside
-// /sw/, straight back here.
+// It owns the network. A request under /sw/<token>/<absolute target url> is
+// decoded back to a target the token is bound to, carried over a WTP stream
+// through the relay — raw for http://, wrapped in TLS 1.3 from wtls.wasm for
+// https:// — and answered with the origin's response, streamed. Nothing in this
+// file reads a page: the URLs that point at the target are mapped instead of
+// copied — Location and Refresh here, and a body by the rewriter crate, which
+// rewrite.js calls. A page whose subresources are relative works as-is: relative
+// URLs resolve inside /sw/<token>/, straight back here.
+//
+// The token is what makes this a proxy rather than a hole. A page the worker
+// proxied runs on the harness origin, so /sw/... is a URL it is allowed to
+// write; the token is what says which origin it may reach, and it is minted only
+// for a top-level client that is not itself proxied (token.js, proxy-url.js).
 
 import { RelaySession } from "./wtp.js";
 import { decoderFor, bodyType, readBody, concatAll } from "./body.js";
@@ -15,6 +20,8 @@ import { createJar } from "./jar.js";
 import { plainChannel, secureChannel } from "./channel.js";
 import { HOP_BY_HOP, REQUEST_CAP, isCarryable, notCarried, readRequest, requestHead, tooLarge } from "./request.js";
 import { PREFIX, mapUrl, mapRefresh, mapBody, openStream } from "./rewrite.js";
+import { BIND, BOUND, createTokens } from "./token.js";
+import { targetFor, refusal } from "./proxy-url.js";
 
 const params = new URL(self.location.href).searchParams;
 const RELAY = params.get("relay") ?? "ws://127.0.0.1:8081";
@@ -28,27 +35,75 @@ const session = new RelaySession(RELAY, "/wtp.wasm", {
 });
 const encoder = new TextEncoder();
 const jar = createJar();
+const tokens = createTokens();
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || data.type !== BIND) return;
+  const answer = bindOrigin(event.source, data.target ?? data.origin);
+  const port = event.ports && event.ports[0];
+  if (port) port.postMessage(answer);
+  else event.source?.postMessage(answer);
+});
+
+// Only the shell asks. A proxied page shares this origin, so the client's own
+// URL is the check that matters: under /sw/ it is somebody else's page. It has
+// to be a top-level window as well, which is what keeps a page from laundering
+// the same request through a worker client of its own.
+function bindOrigin(source, target) {
+  let asked = null;
+  try {
+    asked = source ? new URL(source.url) : null;
+  } catch {
+    asked = null;
+  }
+  if (!source || source.frameType !== "top-level" || !asked || asked.pathname.startsWith(PREFIX)) {
+    return { type: BOUND, ok: false, reason: "not-the-shell" };
+  }
+  let wanted;
+  try {
+    wanted = new URL(String(target));
+  } catch {
+    return { type: BOUND, ok: false, reason: "bad-origin" };
+  }
+  if (wanted.protocol !== "http:" && wanted.protocol !== "https:") {
+    return { type: BOUND, ok: false, reason: "bad-origin" };
+  }
+  const minted = tokens.mint(wanted);
+  return {
+    type: BOUND,
+    ok: true,
+    token: minted.token,
+    origin: minted.origin,
+    expires: minted.expires,
+  };
+}
+
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (!url.pathname.startsWith(PREFIX)) return;
-  event.respondWith(proxy(event.request, url));
+  event.respondWith(proxy(event.request));
 });
 
-async function proxy(request, url) {
+async function proxy(request) {
+  const url = new URL(request.url);
+  const parsed = targetFor(url.pathname, url.search, tokens);
+  if (!parsed.ok) {
+    if (parsed.phase === "bad-url") return new Response("wayfarer: bad proxy path\n", { status: 400 });
+    if (parsed.phase === "bad-scheme") {
+      return new Response(`wayfarer: ${parsed.scheme} is not proxied\n`, { status: 400 });
+    }
+    return refusal(parsed.phase);
+  }
+  const { target, prefix, token } = parsed;
   if (!isCarryable(request.method)) return notCarried(request.method);
-  let target;
-  try {
-    target = new URL(decodeURIComponent(url.pathname.slice(PREFIX.length)) + url.search);
-  } catch {
-    return new Response("wayfarer: bad proxy path\n", { status: 400 });
-  }
-  if (target.protocol !== "http:" && target.protocol !== "https:") {
-    return new Response(`wayfarer: ${target.protocol} is not proxied\n`, { status: 400 });
-  }
+  // Where the document is, for the URLs it leaves relative. Only a navigation
+  // moves it: an image request must not become the base for the next relative
+  // URL on the page.
+  if (request.mode === "navigate") tokens.navigate(token, target);
   const secure = target.protocol === "https:";
   const port = Number(target.port || (secure ? 443 : 80));
 
@@ -78,13 +133,15 @@ async function proxy(request, url) {
   try {
     const body = carried.bytes ?? new Uint8Array(0);
     const head = requestHead(request, target, {
-      cookie: jar.headerFor(target.hostname, target.pathname),
+      // The jar answers for the origin the token is bound to — which is this
+      // target's origin only because the check above said so.
+      cookie: jar.headerFor(target.origin, target.pathname),
       length: body.length,
     });
     await channel.write(encoder.encode(head));
     if (body.length > 0) await channel.write(body);
-    const { status, statusText, headers, framing, cookies, first } = await readHead(channel, target);
-    jar.store(target.hostname, cookies);
+    const { status, statusText, headers, framing, cookies, first } = await readHead(channel, target, prefix);
+    jar.store(target.origin, cookies);
     // A HEAD response is the head it just read and nothing else: closing here
     // is what keeps the origin from holding a stream open for a body no page
     // asked for.
@@ -104,7 +161,7 @@ async function proxy(request, url) {
         // refuses — serves the origin's bytes instead of failing the page. The
         // reason is the rewriter's own code, so it names the fix: a bad origin
         // and a full buffer used to look the same from here.
-        const mapped = await mapBody(type, concatAll(body.queue), target).catch((err) => {
+        const mapped = await mapBody(type, concatAll(body.queue), target, prefix).catch((err) => {
           console.warn(`${target}: ${err.message}`);
           return null;
         });
@@ -121,7 +178,7 @@ async function proxy(request, url) {
         // bigger than BODY_CAP is mapped instead of being passed through. The
         // length is ours now and the origin's validators no longer describe
         // these bytes, so both leave the response.
-        const pass = await openStream(type, target).catch((err) => {
+        const pass = await openStream(type, target, prefix).catch((err) => {
           console.warn(`${target}: ${err.message}`);
           return null;
         });
@@ -166,7 +223,7 @@ function concat(a, b) {
   return out;
 }
 
-async function readHead(channel, target) {
+async function readHead(channel, target, prefix) {
   let buf = new Uint8Array(0);
   for (;;) {
     const chunk = await channel.read();
@@ -175,13 +232,13 @@ async function readHead(channel, target) {
     const at = findHeadEnd(buf);
     if (at >= 0) {
       const text = new TextDecoder("latin1").decode(buf.subarray(0, at));
-      return { ...parseHead(text, target), first: buf.subarray(at + 4) };
+      return { ...parseHead(text, target, prefix), first: buf.subarray(at + 4) };
     }
     if (buf.length > 65_536) throw new Error("response headers too large");
   }
 }
 
-function parseHead(text, target) {
+function parseHead(text, target, prefix) {
   const lines = text.split("\r\n");
   const m = /^HTTP\/1\.[01] (\d{3})(?: (.*))?$/.exec(lines[0]);
   if (!m) throw new Error("bad status line");
@@ -214,9 +271,9 @@ function parseHead(text, target) {
   // root-absolute Location leaves /sw/ and lands on our own 404. Map URLs that
   // point at the target back inside the prefix; everything else stays as sent.
   const location = headers.get("location");
-  if (location !== null) headers.set("location", mapUrl(location, target));
+  if (location !== null) headers.set("location", mapUrl(location, target, prefix));
   const refresh = headers.get("refresh");
-  if (refresh !== null) headers.set("refresh", mapRefresh(refresh, target));
+  if (refresh !== null) headers.set("refresh", mapRefresh(refresh, target, prefix));
 
   return { status, statusText, headers, framing, cookies };
 }
