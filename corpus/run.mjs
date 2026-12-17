@@ -58,6 +58,7 @@ function verdict(assertion, evidence) {
 async function runCase(browser, engine, testCase, context) {
   const origin = await startOrigin();
   origin.setRoutes(testCase.page(origin.port));
+  if (testCase.sockets) origin.setSockets(testCase.sockets(origin.port));
   const browserContext = await browser.newContext();
   const page = await browserContext.newPage();
   const consoleLines = [];
@@ -111,9 +112,14 @@ function line(result, assertion) {
 }
 
 function report(results) {
-  const counts = { pass: 0, gap: 0, fixed: 0, regression: 0, unattributed: 0, error: 0 };
+  const counts = { pass: 0, gap: 0, fixed: 0, regression: 0, unattributed: 0, error: 0, skipped: 0 };
   for (const result of results) {
     console.log(`\n${result.engine}  ${result.tier}  ${result.id}`);
+    if (result.skipped) {
+      counts.skipped++;
+      console.log(`  SKIP       ${result.id}  (${result.skipped})`);
+      continue;
+    }
     for (const assertion of result.assertions) {
       counts[assertion.state]++;
       if (assertion.state !== "pass") console.log(line(result, assertion));
@@ -137,7 +143,22 @@ async function runSynthetic(engines, selected, context) {
     const browser = await ENGINES[name].launch();
     console.log(`\n${name} ${browser.version()}`);
     try {
-      for (const testCase of selected) results.push(await runCase(browser, name, testCase, context));
+      for (const testCase of selected) {
+        // A case may name the engines whose platform can express it. The skip is
+        // a row in the report with its reason, never a silent absence.
+        if (testCase.engines && !testCase.engines.includes(name)) {
+          results.push({
+            tier: "synthetic",
+            engine: name,
+            id: testCase.id,
+            channels: testCase.channels,
+            assertions: [],
+            skipped: testCase.why,
+          });
+          continue;
+        }
+        results.push(await runCase(browser, name, testCase, context));
+      }
     } finally {
       await browser.close();
     }

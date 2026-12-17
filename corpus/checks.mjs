@@ -66,5 +66,26 @@ export const checks = {
     return { ok, got: entry === null ? "origin never saw it" : got };
   },
 
+  "origin-saw-matching": ({ pattern, via }, e) => ({
+    ok: e.origin.some((r) => new RegExp(pattern).test(r.path) && (!via || r.via === via)),
+    got: seen(e),
+  }),
 
+  // The origin's socket closed while the origin still had bytes to send: the
+  // client stopped reading, and the worker passed the cancellation on.
+  "origin-closed": ({ path }, e) => {
+    const entry = last(e.origin, path);
+    return { ok: entry !== null && entry.closed === true, got: entry === null ? "origin never saw it" : entry.closed === true };
+  },
+
+  // A body the page hashed. The value is the origin's own hash for whichever
+  // file the engine chose, so the assertion still binds the two.
+  "fact-table": ({ from, key, map }, e) => {
+    const source = str(e.snapshot.facts[from]);
+    const expected = source === null ? null : (map[source] ?? null);
+    return {
+      ok: expected !== null && str(e.snapshot.facts[key]) === expected,
+      got: `${source} -> ${e.snapshot.facts[key]}`,
+    };
+  },
 };

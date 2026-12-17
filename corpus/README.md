@@ -37,10 +37,47 @@ and the browser console. A verdict is reproducible from that file alone.
 
 ## What it reports today
 
-Ten cases, 29 checks: every one passes, on Chromium, Firefox and WebKit.
+Eighteen cases, 182 checks, and one case skipped on one engine. The run, its host, and its date:
 
-No case carries a `known` marker any more, so a failure here is news. That is the state the suite was
-built to reach, and it took four passes over the same problem:
+```
+node corpus/run.mjs --engines=chromium,firefox,webkit   2026-12-17, DESKTOP-OKF8SI2 (Windows), Node 24.12.0
+182 passed, 0 known gaps, 0 fixed, 0 failing, 1 skipped   24.7 s
+```
+
+Every figure in this file is that run's. A number that does not name its host and run is not
+published here.
+
+### Every channel on the list, and where its case is
+
+| Channel | Case | What it asserts |
+|---|---|---|
+| Documents | `documents-relative`, `root-absolute-url`, `stylesheet-root-absolute-url` | HTML, CSS, an image, a script; a root-absolute attribute and a CSS `url()` mapped into the prefix |
+| fetch / XHR | `fetch-status-codes`, `fetch-abort` | 200 and 404 through the worker; an aborted read stops, and the origin's socket closes |
+| Streaming | `streaming-chunked`, `sse-events` | a chunked body reassembles byte-exact; three SSE events arrive with real gaps between them |
+| Sockets | `websocket-echo` | the echo, and that the handshake reached the target `direct` — see the gaps below |
+| Forms | — | `POST` needs the worker's request-body path; it is the next change, not this one |
+| Downloads | `range-request`, `range-resume` | a 206 with the page's `Range`; a resume whose two halves hash to the origin's whole file |
+| Media | `media-segment`, `media-playback` | a segment fetched in a range whose bytes hash to the origin's; an element that plays those bytes |
+| Cookies / storage | `set-cookie-roundtrip` | the worker's own jar hands the target's cookie back |
+| Headers | `headers-coop-coep-sri` | `COOP`/`COEP` arrive intact; a script with the origin's SRI hash runs and a tampered one does not |
+| Environment | `environment-apis` | the page sees the real `navigator` and storage; the target sees the worker's `User-Agent` |
+| Workers | `worker-echo` | a worker script served through the prefix starts and answers |
+| Origin-bound | — | out of scope for tier 1 by design: a synthetic origin cannot honestly be a login wall, a CAPTCHA or a DRM licence. Tier 2 carries that channel as `REFUSAL` rows |
+
+### Two gaps recorded rather than hidden
+
+Both are the engine's, not the stack's, and both are visible in a run rather than in a note:
+
+- `websocket-echo` asserts the echo **and** that the handshake reached the target `direct`. A
+  service worker gets no event for an upgrade, so a WebSocket is not proxied. Routing that started
+  carrying one would fail this case until the assertion was updated with it.
+- `media-playback` is skipped on WebKit, and the report prints the reason: WebKit's media loader
+  does not send its requests through a service worker and refuses blob URLs, so a proxied segment
+  cannot reach its element there. `media-segment` runs on all three engines and holds the bytes to
+  the origin's hash, so the channel is still measured everywhere.
+
+No case carries a `known` marker, so a failure here is news. That is the state the suite was built
+to reach, and it took four passes over the same problem:
 
 - `Range` comes back as a real 206 because the worker forwards the page's request headers.
 - The cookie round trip works because the worker keeps its own jar for target origins
@@ -79,6 +116,9 @@ Four rules that are not negotiable:
   third-party-shaped data and the runner executes only checks it owns.
 - **A known failure carries an owner and a reason.** `known: { owner: "routing", why: "…" }`. The
   reason is what a reader sees instead of a mystery.
+- **A case an engine cannot express names that engine and why.** `engines: ["chromium", "firefox"]`
+  with a `why`; the run prints a `SKIP` row with the reason for every other engine, so the
+  limitation is measured rather than assumed. Nothing else on that case is weakened.
 
 ## The live tier
 
