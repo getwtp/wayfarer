@@ -98,7 +98,12 @@ jobs:
       - run: npm ci --prefix relay
       - run: npm run build:wasm --prefix relay
       - run: node browser/size.mjs
-      - run: node --test browser/jar.test.mjs browser/rewrite.test.mjs browser/wt.test.mjs browser/dns-wire.test.mjs browser/profile.test.mjs browser/request.test.mjs browser/proxy-url.test.mjs browser/resume.test.mjs
+      # A glob, not the list of files that existed the last time someone edited
+      # this line: `browser/frames.test.mjs`, `proxy-url` before it, and the two
+      # tests that reached CI only after a second pull request each were written
+      # and then never run here. A test file in `browser/` now runs in CI the
+      # commit it lands.
+      - run: node --test browser/*.test.mjs
       - run: node browser/test.mjs
 
   corpus:
@@ -124,8 +129,76 @@ jobs:
       - run: npm ci --prefix ../relay
       - run: npm ci
       - run: npm test
-      - run: npx playwright install --with-deps chromium firefox webkit
-        timeout-minutes: 12
+      # The install this job used to do inline is the slow half of every run:
+      # about 555 MiB of browsers plus 192 MiB of apt debs. On run 50135448026
+      # the deb fetch stalled a minute at a time per package and ate the whole
+      # twelve-minute bound before a single browser was downloaded — and the
+      # red read as the change's fault. Both halves are caches now, so the
+      # normal path downloads nothing big and depends on no mirror for more
+      # than apt's package indexes.
+      - name: The Playwright version corpus/package-lock.json pins
+        id: playwright
+        run: |
+          version=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Two keys, one per half, so a lockfile bump invalidates the browsers and
+      # an image bump invalidates the debs — nothing else invalidates either.
+      - name: Restore the browsers
+        id: browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}-corpus
+      - name: The runner image the deb versions belong to
+        id: image
+        run: echo "id=${ImageOS:-$RUNNER_OS}-${ImageVersion:-unstamped}" >> "$GITHUB_OUTPUT"
+      - name: Restore the system-library debs
+        id: debs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wayfarer-apt
+          key: ${{ runner.os }}-${{ steps.image.outputs.id }}-playwright-deps
+      - name: Hand the cached debs to apt
+        if: steps.debs.outputs.cache-hit == 'true'
+        run: |
+          if compgen -G "$HOME/.cache/wayfarer-apt/*.deb" > /dev/null; then
+            sudo cp -n "$HOME"/.cache/wayfarer-apt/*.deb /var/cache/apt/archives/
+            echo "$(compgen -G "$HOME/.cache/wayfarer-apt/*.deb" | wc -l) debs handed to apt"
+          else
+            echo "the deb cache is empty; apt will download"
+          fi
+      # apt installs the libraries every run — they live in the runner's system
+      # directories, not in anything a cache can carry — but it reuses a deb it
+      # already has in /var/cache/apt/archives, so with the cache above this is
+      # dpkg time and no download. Split from the browser download so that a
+      # stall on one half of a cache miss costs one step, not the suite.
+      - name: The system libraries the browsers link against
+        run: npx playwright install-deps chromium firefox webkit
+        timeout-minutes: 10
+      - name: The browsers themselves
+        if: steps.browsers.outputs.cache-hit != 'true'
+        run: npx playwright install chromium firefox webkit
+        timeout-minutes: 5
+      # A cache entry is saved only after a complete install, and Playwright
+      # marks each browser directory INSTALLATION_COMPLETE, so a hit needs no
+      # install at all — only this check, so a broken entry fails in one second
+      # with a legible message instead of halfway through the corpus.
+      - name: The restored browsers are complete
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: |
+          for browser in chromium firefox webkit; do
+            ls -d "$HOME"/.cache/ms-playwright/"$browser"-*/INSTALLATION_COMPLETE > /dev/null 2>&1 \
+              || { echo "::error::$browser is missing from the restored cache"; exit 1; }
+          done
+      - name: Keep the debs for the next run
+        if: steps.debs.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/wayfarer-apt"
+          if compgen -G "/var/cache/apt/archives/*.deb" > /dev/null; then
+            sudo cp -n /var/cache/apt/archives/*.deb "$HOME/.cache/wayfarer-apt/"
+          fi
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/wayfarer-apt"
+          echo "$(compgen -G "$HOME/.cache/wayfarer-apt/*.deb" | wc -l) debs kept for the next run"
       - run: npm run build:wasm --prefix ../relay
       - run: node run.mjs --engines=chromium,firefox,webkit
 
