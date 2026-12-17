@@ -87,7 +87,9 @@ int32_t  waf_client_new(uint32_t max_streams, uint32_t init_stream_window,
                         const uint8_t *token, uint32_t token_len);
 void     waf_client_free(uint32_t handle);
 
-/* The same with a flags word; bit 0 (WAF_FLAG_DATAGRAMS) asks for datagrams. */
+/* The same with a flags word: bit 0 (WAF_FLAG_DATAGRAMS) asks for datagrams —
+   carrier 3, carrier 4 and datagram-reliability — and bit 1
+   (WAF_FLAG_WEBTRANSPORT) asks for carrier 3 alone. */
 int32_t  waf_client_new_flags(uint32_t max_streams, uint32_t init_stream_window,
                         uint32_t init_session_window, uint32_t max_frame,
                         const uint8_t *token, uint32_t token_len, uint32_t flags);
@@ -152,8 +154,12 @@ association's business and not an error the host has to handle.
 holds all of it, so a host that guessed a buffer size too small gets the length
 back and the datagram still waiting; `waf_datagram_len` is the call that sizes it
 first. A client that was not created with `WAF_FLAG_DATAGRAMS` answers
-`-0x0104` (`BLOCKED_BY_POLICY`) from `waf_open_udp` before a `CONNECT` goes out,
-and sends the same `HELLO` bytes it always did.
+`-0x0104` (`BLOCKED_BY_POLICY`) from `waf_open_udp` and `waf_send_datagram`
+before a `CONNECT` or a frame goes out, and sends the same `HELLO` bytes it
+always did. That is what lets a host ask for carrier `3` on its own
+(`WAF_FLAG_WEBTRANSPORT`): it carries WebTransport, offers no `4` and no
+`datagram-reliability`, advertises `max_datagram = 0`, and every datagram call
+is refused rather than silently dropping the datagram.
 
 Two exports are additive and landed with the `v1.3.0` pin:
 `waf_pending_output_len`, which sizes the `waf_take_output` buffer, and

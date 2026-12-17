@@ -82,6 +82,11 @@ export class DnsDemo {
   async #open() {
     this.session = new RelaySession(this.options.relay, "/wtp.wasm", {
       carrier: "webtransport",
+      // This session opens an association and moves datagrams, so it offers
+      // carrier `4` and its channel (translator#40: the carrier and the channel
+      // are separate claims, and this is the one host in `browser/` that makes
+      // the second).
+      datagrams: true,
       wtUrl: this.options.wt,
       wtHash: this.options.wtHash,
     });

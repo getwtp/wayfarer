@@ -131,7 +131,7 @@ tree pins, so the gap is closed on the host side too:
 
 | Piece | Where | What it decides |
 |---|---|---|
-| The flags word | `browser/wtp.js::clientFlags` | `waf_client_new_flags` with `FLAG_DATAGRAMS` (bit 0): the core offers `carrier = 3` and `4` and refuses every `DATAGRAM` without it. |
+| The flags word | `browser/wtp.js::clientFlags` | `waf_client_new_flags` with `FLAG_WEBTRANSPORT` (bit 1) for a WebTransport session, and `FLAG_DATAGRAMS` (bit 0) only for the one session that opens associations (`browser/dns.js`), which is what offers `carrier = 4`. A session that never opens one withdraws `4` (translator#40). |
 | The association | `browser/wtp.js::openUdp` | `waf_open_udp(handle, host, port)` — one connected association, one destination (§6.1). |
 | One datagram a call | `browser/wtp.js::sendDatagram` | `waf_send_datagram`, whose `0` is §11.1's answer for a message over the negotiated size: dropped, never split. The host reads the peer's `max_datagram` off the relay's `HELLO` (`browser/frames.js::readHello`) so the sentence can quote it. |
 | The boundary back | `browser/wtp.js::recvDatagram` | `waf_recv_datagram` only: its `0` is a **zero-length datagram**, not "nothing queued", which is why `waf_datagram_len` alone cannot decide the empty case. |

@@ -10,6 +10,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { declareTransport, frameAt, readHello, readVarint, writeVarint } from "./frames.js";
+import { clientFlags } from "./wtp.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VECTORS = JSON.parse(fs.readFileSync(path.join(HERE, "..", "spec", "vectors.json"), "utf8"));
@@ -65,4 +66,15 @@ test("an offer that already names WebTransport is left alone", () => {
   const once = declareTransport(OFFER);
   const twice = declareTransport(once);
   assert.equal(hex(twice), hex(once));
+});
+
+test("the flags word names the carrier, and the channel only when asked", () => {
+  // translator#40: `0x1` still means carrier 3 and 4, `0x2` means carrier 3
+  // alone. The host sets the second by default and the first only for a session
+  // that opens UDP associations (`browser/dns.js`), so the two claims cannot
+  // drift back together without this failing.
+  assert.equal(clientFlags("webtransport"), 0x2, "the carrier, no channel");
+  assert.equal(clientFlags("webtransport", { datagrams: true }), 0x1, "the carrier and its channel");
+  assert.equal(clientFlags("websocket"), 0, "the WebSocket carrier offers nothing (§3.5.1)");
+  assert.notEqual(clientFlags("webtransport"), clientFlags("webtransport", { datagrams: true }));
 });

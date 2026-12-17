@@ -6,6 +6,20 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The browser host tells the ABI which capabilities it has, instead of
+  claiming both from one bit.** `waf_client_new_flags` used to offer carrier `3`
+  and carrier `4` together, so a WebTransport session that never opened a UDP
+  association still advertised the datagram channel. `browser/wtp.js::clientFlags`
+  now asks for `FLAG_WEBTRANSPORT` (bit 1, getwtp/translator#40) on a session
+  that carries WebTransport and no datagram: the `HELLO` offers `1, 3` with no
+  `4`, no `datagram-reliability` and `max_datagram = 0`. The one session that
+  does open associations — `browser/dns.js` — asks for `FLAG_DATAGRAMS` (bit 0)
+  and keeps the `1, 3, 4` offer it has today, so `node browser/test-dns.mjs` is
+  unchanged. `browser/test-webtransport.mjs` now asserts the pair: carrier `3`
+  offered, carrier `4` withdrawn, and the flags word named by each.
+
 ### Added
 
 - **The browser path drives a connected UDP association, and a page resolves DNS
