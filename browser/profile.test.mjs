@@ -1,13 +1,13 @@
 // A browser gate must not leave its Chrome profile in the temp directory.
 //
-// On Windows the profile directory stays open for a few hundred milliseconds
-// after the browser process exits, so a removal that runs right after the kill
-// hits EPERM; the old `close()` swallowed that and left the profile behind, ten
-// megabytes per run, once in every five to ten runs on DESKTOP-OKF8SI2.
+// On Windows the profile directory stays open after the browser process exits,
+// so a removal that runs right after the kill hits EPERM; the old `close()`
+// swallowed that and left the profile behind, ten megabytes per run, once in
+// every five to ten runs on DESKTOP-OKF8SI2.
 //
-// Each run gets a temp directory of its own, so a profile another run — or
-// another job on the same machine — left in the shared temp directory cannot be
-// mistaken for ours.
+// Every run gets a temp directory of its own, so a profile another run left
+// cannot be mistaken for this one's, and a failure names the run and prints
+// what that run said.
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -20,10 +20,10 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CHILD = path.join(HERE, "profile-child.mjs");
 
-function run(args, env) {
+function run(args, tmp, extraEnv) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [CHILD, ...args], {
-      env: { ...process.env, ...env },
+      env: { ...process.env, TMP: tmp, TEMP: tmp, TMPDIR: tmp, ...extraEnv },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -34,54 +34,59 @@ function run(args, env) {
   });
 }
 
-function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "wayfarer-profile-"));
-}
-
 function profilesIn(dir) {
   return fs.readdirSync(dir).filter((n) => n.startsWith("wayfarer-browser-"));
 }
 
-async function withScratch(kind) {
-  const tmp = scratch();
+async function withScratch(fn) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "wayfarer-profile-"));
   try {
-    return await kind({ TMP: tmp, TEMP: tmp, TMPDIR: tmp }, tmp);
+    return await fn(root);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
   }
 }
 
+// One run in a temp directory nothing else shares, checked for a profile.
+async function oneRun(root, name, args, extraEnv = {}) {
+  const tmp = path.join(root, name);
+  fs.mkdirSync(tmp);
+  const { code, stdout, stderr } = await run(args, tmp, extraEnv);
+  const profile = /^profile (.+)$/m.exec(stdout)?.[1]?.trim();
+  const left = profilesIn(tmp);
+  return { code, stdout, stderr, tmp, profile, left };
+}
+
 test("a gate that passes leaves no profile in the temp directory", async () => {
-  await withScratch(async (env, tmp) => {
+  await withScratch(async (root) => {
     // Three runs, because the leak was a race: one clean run proves little.
     for (let i = 0; i < 3; i++) {
-      const { code, stdout } = await run([], env);
-      assert.equal(code, 0, stdout);
-      const profile = /^profile (.+)$/m.exec(stdout)?.[1]?.trim();
-      assert.ok(profile?.startsWith(tmp), `no profile path under the temp directory: ${stdout}`);
-      assert.match(stdout, new RegExp(`^removed true `, "m"), stdout);
-      assert.equal(fs.existsSync(profile), false, `profile left behind: ${profile}`);
-      assert.deepEqual(profilesIn(tmp), []);
+      const r = await oneRun(root, `pass-${i}`, []);
+      assert.equal(r.code, 0, r.stdout);
+      assert.ok(r.profile?.startsWith(r.tmp), `no profile path under the temp directory: ${r.stdout}`);
+      assert.match(r.stdout, /^removed true /m, r.stdout);
+      assert.equal(fs.existsSync(r.profile), false, `profile left behind: ${r.profile}`);
+      assert.deepEqual(r.left, [], `run ${i} left ${r.left.join(", ")}: ${r.stdout}`);
     }
   });
 });
 
 test("a gate that fails an assertion leaves no profile either", async () => {
-  await withScratch(async (env, tmp) => {
-    const { code, stdout } = await run(["fail"], env);
-    assert.equal(code, 1, stdout);
-    assert.match(stdout, /^FAIL  /m, stdout);
-    assert.equal(profilesIn(tmp).length, 0, `profiles left behind: ${profilesIn(tmp)}`);
+  await withScratch(async (root) => {
+    const r = await oneRun(root, "fail", ["fail"]);
+    assert.equal(r.code, 1, r.stdout);
+    assert.match(r.stdout, /^FAIL  /m, r.stdout);
+    assert.deepEqual(r.left, [], `left ${r.left.join(", ")}: ${r.stdout}`);
   });
 });
 
 test("a browser that never opens a debugging port leaves no profile", async () => {
-  await withScratch(async (env, tmp) => {
+  await withScratch(async (root) => {
     // Node cannot accept Chrome's flags, so the launch times out — the path
     // that used to kill the child and throw without touching the profile.
-    const { code, stderr } = await run([], { ...env, CHROME: process.execPath });
-    assert.notEqual(code, 0, stderr);
-    assert.match(stderr, /did not open a debugging port/, stderr);
-    assert.equal(profilesIn(tmp).length, 0, `profiles left behind: ${profilesIn(tmp)}`);
+    const r = await oneRun(root, "wedge", [], { CHROME: process.execPath });
+    assert.notEqual(r.code, 0, r.stderr);
+    assert.match(r.stderr, /did not open a debugging port/, r.stderr);
+    assert.deepEqual(r.left, [], `left ${r.left.join(", ")}: ${r.stderr}`);
   });
 });
