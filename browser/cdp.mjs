@@ -29,13 +29,73 @@ function findBrowser() {
 
 // `child.kill()` terminates the browser process alone; its renderer, utility
 // and GPU children keep the profile directory open for seconds afterwards, which
-// is what makes the removal fail on Windows. Take the whole tree.
+// is what makes the removal fail on Windows. Take the whole tree: the process
+// group on POSIX (the browser is spawned as its own group leader), and
+// `taskkill /T` on Windows.
 function killTree(child) {
-  if (process.platform === "win32" && child.pid) {
+  if (!child.pid) return;
+  if (process.platform === "win32") {
     const r = spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
     if (r.status === 0) return;
+    child.kill();
+    return;
   }
-  child.kill();
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+
+/**
+ * The processes still holding a profile open, by command line.
+ *
+ * A fixed "wait for the child to exit" is what made this flaky: on a loaded
+ * machine the browser's own helpers outlive the process this code spawned, and
+ * the profile stays locked behind them. Asking the OS which processes name the
+ * profile is the tree, rather than a guess at how long it takes to go.
+ */
+async function profileHolders(profile) {
+  // A PowerShell single-quoted string keeps backslashes literal, so the path is
+  // used as it is.
+  const needle = profile;
+  const run = (command, args) =>
+    new Promise((resolve) => {
+      const child = spawn(command, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.on("exit", () => resolve(out));
+      child.on("error", () => resolve(""));
+    });
+
+  if (process.platform === "win32") {
+    const script =
+      `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*` +
+      needle +
+      `*' } | Select-Object -ExpandProperty ProcessId`;
+    const out = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]);
+    return out
+      .split(/\r?\n/)
+      .map((line) => Number(line.trim()))
+      .filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid);
+  }
+  const out = await run("ps", ["-eo", "pid=,args="]);
+  return out
+    .split("\n")
+    .filter((line) => line.includes(profile))
+    .map((line) => Number(line.trim().split(/\s+/)[0]))
+    .filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid);
+}
+
+/** Kills whatever still names the profile, and says how many that was. */
+async function releaseProfile(profile) {
+  const holders = await profileHolders(profile);
+  for (const pid of holders) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {}
+  }
+  return holders.length;
 }
 
 function waitForExit(child, ms) {
@@ -51,14 +111,16 @@ function waitForExit(child, ms) {
 
 // Even with the tree gone, Windows refuses the delete with EPERM for a moment
 // while the last handle closes, and an error swallowed here leaves ten
-// megabytes in %TEMP% for good. Retry briefly, and when it still will not go,
-// name the path instead of pretending it is gone.
+// megabytes in %TEMP% for good. The budget is a deadline, not a list of sleeps:
+// under load a lock can outlast any short schedule, and the honest thing is to
+// keep asking the OS who holds the profile and stop when the answer is nobody.
+const PROFILE_RELEASE_MS = 30_000;
+
 async function removeProfile(profile) {
+  const deadline = Date.now() + PROFILE_RELEASE_MS;
   let last = null;
-  // A leaking run's profile stayed locked past two seconds here, so the budget
-  // is five, not one.
-  for (const wait of [0, 100, 250, 500, 1000, 1000, 1000, 1000]) {
-    if (wait) await sleep(wait);
+  let attempts = 0;
+  for (;;) {
     try {
       fs.rmSync(profile, { recursive: true, force: true });
       return { removed: true, profile };
@@ -66,6 +128,14 @@ async function removeProfile(profile) {
       if (err.code === "ENOENT") return { removed: true, profile };
       last = err;
     }
+    if (Date.now() > deadline) break;
+    attempts += 1;
+    // Ask the OS who still names the profile once, then let the removal retry
+    // on its own: a query under load costs seconds, and repeating it starves
+    // the very handles it is waiting for. The tree was taken by killTree; this
+    // sweep is for the helper that outlived it.
+    if (attempts === 1) await releaseProfile(profile);
+    await sleep(100);
   }
   console.warn(`browser profile left at ${profile} (${last?.code ?? "unknown"})`);
   return { removed: false, profile };
@@ -77,6 +147,30 @@ async function abandon(child, profile) {
   await waitForExit(child, 5_000);
   const { removed } = await removeProfile(profile);
   return removed ? "profile removed" : `profile left at ${profile}`;
+}
+/**
+ * Asks the browser to close over the protocol before anything is killed.
+ *
+ * A killed browser leaves its handles to the OS, and a starved machine can hold
+ * the profile past any deadline — which is exactly what made a loaded runner
+ * fail "no profile left behind". `Browser.close` is the protocol's own shutdown
+ * and releases them in order.
+ */
+async function askToClose(port, ms = 5_000) {
+  try {
+    const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+    const ws = new WebSocket(version.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("timeout")), ms);
+      ws.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
+      ws.addEventListener("error", () => { clearTimeout(timer); reject(new Error("error")); }, { once: true });
+    });
+    ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+    ws.close();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function launchBrowser() {
@@ -100,7 +194,9 @@ export async function launchBrowser() {
       "--remote-debugging-port=0",
       "about:blank",
     ],
-    { stdio: "ignore" },
+    // On POSIX the browser leads its own process group, so killing the group
+    // takes the renderers with it rather than leaving them to notice.
+    { stdio: "ignore", detached: process.platform !== "win32" },
   );
   const portFile = path.join(profile, "DevToolsActivePort");
   const deadline = Date.now() + 20_000;
@@ -133,8 +229,14 @@ export async function launchBrowser() {
     async close() {
       if (closed) return outcome;
       closed = true;
-      killTree(child);
-      await waitForExit(child, 10_000);
+      // Graceful first, then the tree: a browser that was asked to close has
+      // released its profile by the time it exits, which is the deterministic
+      // teardown; the kill is the fallback for a browser that did not answer.
+      await askToClose(port);
+      if (!(await waitForExit(child, 10_000))) {
+        killTree(child);
+        await waitForExit(child, 5_000);
+      }
       outcome = await removeProfile(profile);
       return outcome;
     },

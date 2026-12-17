@@ -38,12 +38,25 @@ function profilesIn(dir) {
   return fs.readdirSync(dir).filter((n) => n.startsWith("wayfarer-browser-"));
 }
 
+// The scratch root is removed the same way a profile is: to a deadline, not on
+// the first attempt. A loaded machine can hold the directory a moment longer
+// than the last child took to exit, and a cleanup error would fail the test for
+// a reason that is not the test's.
 async function withScratch(fn) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "wayfarer-profile-"));
   try {
     return await fn(root);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      try {
+        fs.rmSync(root, { recursive: true, force: true });
+        break;
+      } catch (err) {
+        if (err.code === "ENOENT" || Date.now() > deadline) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
   }
 }
 

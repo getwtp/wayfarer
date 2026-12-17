@@ -27,11 +27,15 @@ try {
   await test("a page in the browser", async () => {
     const page = await openPage(browser, "data:text/html,<title>wayfarer profile</title>");
     try {
+      // Not a short budget: this runs on CI beside other work, and a
+      // three-second paint deadline is what turned a loaded runner into a red
+      // test. A real hang still fails, at the default twenty seconds. The
+      // failure mode is expected to fail, so it does not need to wait.
       const title = await poll(
         page,
         "document.title",
         (t) => mode !== "fail" && t === "wayfarer profile",
-        3_000,
+        mode === "fail" ? 5_000 : undefined,
       );
       return `title "${title}"`;
     } finally {
