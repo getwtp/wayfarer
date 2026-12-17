@@ -183,6 +183,191 @@ Two exports are additive and landed with the `v1.3.0` pin:
 retry-after and reason — as one record. Both are declared in `c/waf.h`; a host
 that pins an older tag has neither.
 
+## A second carrier, and a stream that names one
+
+Status: ratified for getwtp/translator#46, in `1.10.0`, the release after the
+pinned `v1.9.0`. A host that pins `v1.9.0` has neither `waf_attach` nor any way
+to name a carrier on open; the exports below land together with the rest of
+resumption's host-side surface. `1.10.0` is the release that implements the
+carrier-scoped open, `waf_close_carrier` effective on the primary, and
+`waf_carrier_ready` answering 0 for a closed carrier.
+
+A session that survives its primary carrier is worth exactly what the host can
+still do with it. After the loss that resumption exists for, the host can finish
+the streams it had and open nothing new: `waf_open` is the only open export and
+it queues `CONNECT` on the primary, so the next stream is allocated, its
+`CONNECT` goes into a carrier nobody reads, and the read times out on a session
+that is otherwise healthy. Nothing in the protocol requires that carrier to be
+the primary — §8.3 pins a stream to whichever carrier its `CONNECT` went out on
+— so the choice is the ABI's to expose, and today the ABI exposes none.
+Retention (§7.6) buys back the streams that were open; this buys back the ones
+that come next.
+
+### The carrier calls
+
+Beside the exports above:
+
+```c
+/* A carrier attached to this session: what it is, how it is fed, when it is ready. */
+int32_t  waf_attach(uint32_t handle, uint32_t flags);
+int32_t  waf_close_carrier(uint32_t handle, uint32_t carrier);
+int32_t  waf_carrier_ready(uint32_t handle, uint32_t carrier);
+int32_t  waf_carrier_awaiting_resumed(uint32_t handle, uint32_t carrier);
+int32_t  waf_on_carrier_bytes(uint32_t handle, uint32_t carrier,
+                              const uint8_t *buf, uint32_t len);
+int32_t  waf_carrier_pending_len(uint32_t handle, uint32_t carrier);
+int32_t  waf_take_carrier_output(uint32_t handle, uint32_t carrier,
+                              uint8_t *dst, uint32_t cap);
+```
+
+`waf_attach` returns the carrier's id; the host never chooses it. Ids start at
+1, and 1 is the primary. The host presents no token — the core builds it from
+the session it already holds (§7.6) — which is why this is an attach and not a
+token setter. `WAF_FLAG_RESUME` (`0x4`) on `waf_client_new_flags` says the host
+can resume at all; `WAF_ATTACH_RESUME` (`0x1`) on `waf_attach` says this carrier
+is a recovery, and zero is the capacity attach that joins the session and fences
+nothing (§7.5).
+
+`waf_on_carrier_bytes`, `waf_carrier_pending_len` and `waf_take_carrier_output`
+are `waf_on_bytes` and `waf_take_output` with the carrier named. A host with one
+carrier keeps using the primary pair; the primary's id is an ordinary carrier
+id, so neither spelling is special.
+
+**`0` is the primary, in every carrier argument.** One host already needs that
+spelling: `browser/wtp.js` sends bytes and takes output for the primary with no
+carrier at all, and the one carrier call it makes on a loss is
+`waf_close_carrier(handle, 0)`. Ids start at `1`, so that call answers `0` and
+closes nothing — the primary can never be retired from the core, which is the
+same silence this issue is about, one call over. The rule for every argument
+that names a carrier: `0` means the primary, `1` is that same carrier by its
+explicit id, and any other value must be a carrier the session holds or the
+call is refused with the code below. `0` is a sentinel, not an id: no carrier is
+ever created with it, and passing it says "the primary" rather than naming a
+carrier.
+
+`waf_carrier_awaiting_resumed` is 1 between the relay's `HELLO` and its
+`RESUMED` (§7.1). No stream may be opened on that carrier until it clears: a
+`CONNECT` sent before `RESUMED` is a `PROTOCOL_VIOLATION` at the relay and
+spends an id, so the client refuses it locally with the same code.
+
+### Naming a carrier on open
+
+One new export:
+
+```c
+int32_t  waf_open_on(uint32_t handle, uint32_t carrier,
+                     const char *host, uint32_t host_len, uint16_t port);
+```
+
+`carrier` 0 means the default — the primary — so `waf_open_on(handle, 0, ...)`
+is `waf_open`, and a host that does not care which carrier it has writes 0. It
+takes no scheduling options: `waf_open_ex` stays the primary's form, and a named
+carrier with `weight` and `parent` is not part of this addition.
+
+A new export rather than a parameter on `waf_open`: the ABI is a contract,
+[`c/waf.h`](../../c/waf.h) and every host built against it call the four-argument
+form, and C has no default arguments that would let a fifth appear behind it.
+`waf_open_ex` is the precedent — an option added as a second symbol, never as a
+changed `waf_open` — and a seventh parameter there would break the same hosts one
+symbol later. The "carrier id defaulting to primary" the issue offers is
+therefore `carrier = 0` on a new symbol, and no existing signature moves.
+
+**When to name one.** A host names a carrier only in the two situations
+resumption creates, and takes the default otherwise:
+
+- **Capacity.** After an attach with `WAF_ATTACH_RESUME` clear, open on the new
+  carrier as soon as `waf_carrier_ready` is 1. It joined the session, nothing was
+  fenced, and it takes new streams immediately.
+- **Recovery.** After an attach with `WAF_ATTACH_RESUME` set, open on it once
+  `waf_carrier_awaiting_resumed` clears — and not on the carrier the streams came
+  off, which §7.5 fenced shut for exactly those streams.
+
+A host that holds one carrier passes 0 and notices nothing.
+
+**The error a host sees.** An id the session never issued, or one it has
+retired, is not a carrier it can act on: `waf_open_on` answers `-22`
+(`WAF_INVALID`) and sends nothing. That replaces
+the behaviour that produced this issue, stated so it is not re-invented: today
+the same call returns a stream id, queues the `CONNECT` into the dead carrier's
+buffer, and strands the read until it times out on a session that is otherwise
+healthy — carrier `2`'s whole wire traffic in #46's measurement was two
+`HELLO`s. An id and a timeout become a code.
+
+A host that sees it treats the id as spent: the carrier it named is gone, so it
+attaches again — capacity or recovery, whichever the loss was — and retries on
+the new id with a new stream id, never the old one (§8.5). A carrier draining
+after `GOAWAY` answers `-0x0104` (`BLOCKED_BY_POLICY`), which
+is the same advice with the carrier still alive long enough to drain; a recovery
+carrier still awaiting `RESUMED` answers the `PROTOCOL_VIOLATION` the relay
+would have answered, and the host waits for `RESUMED` before opening there.
+
+**Retired is not the same as never issued.** A call that would act on a carrier
+refuses `-22`; a call that reads what is there answers `0` when there is
+nothing. `waf_carrier_pending_len`, `waf_take_carrier_output` and
+`waf_on_carrier_bytes` answer `0` for a carrier this session has retired —
+nothing is queued for it, and a close racing an in-flight transport message must
+not become an error on a session that is healthy — while an id that was never
+issued is `-22` on all three, and on `waf_open_on`. Erroring the read path would
+let a host's own close race look like a programming error, and would contradict
+the batch's test that a closed carrier has nothing pending.
+
+### Which carriers a host can name
+
+No export is needed to list them, because the list is the host's own. Every id
+comes from the client's creation or from `waf_attach`'s return value; the core
+never allocates an id the host was not given, and only the host retires one with
+`waf_close_carrier` — transport loss is the host's to observe, because it owns
+the socket. Naming a carrier therefore presumes nothing the host does not
+already hold, and an id it never received gets the refusal above, not a queue.
+
+What the core must answer per id, it already does: `waf_carrier_ready` for "its
+`HELLO` has been answered", `waf_carrier_awaiting_resumed` for "not yet open to
+new streams", and the refusal codes for "not usable at all". Readiness is not
+liveness, and the gap is a defect in the batch rather than an observation: a
+closed carrier keeps its `hello_recv`, so `waf_carrier_ready` must answer 0 for
+a carrier that is closed or no longer held, and a test must show it. Readiness
+mistaken for liveness is the same failure as the `waf_close_carrier(handle, 0)`
+no-op. With the answer, a host whose transport died asks readiness, gets 0, and
+knows the id is spent.
+
+A list export would be convenience, not capability: `waf_carrier_count` and
+`waf_take_carriers`, following `waf_closed_pending`/`waf_take_closed`, would be
+two more exports to keep stable for information the host already has. It is
+deliberately not proposed; if a host asks, it is two symbols and one record
+format.
+
+### Compatibility
+
+A host built against `waf_open` observes nothing new. With `WAF_FLAG_RESUME`
+clear it sends the `HELLO` that `1.9.0` sends and opens on the primary as it
+always did, and `waf_open` keeps that meaning even in a host that opted in — an
+old call never silently changes target. Two of the additions cannot reach a host
+that does not call them: new symbols, and a new flags bit. The third is the
+`0`-is-primary rule, and it changes one call that today answers `0` and does
+nothing — `waf_close_carrier(handle, 0)` — which no host could have relied on for
+anything but a no-op.
+
+For a host that opts in, what changes is the shape of failure: an open that used
+to return an id and then time out returns a code instead, and the id is not
+spent.
+
+### What it rides
+
+The next minor, `1.10.0`, beside the carrier exports already on `main` and in no
+release yet: `waf_attach`, `waf_close_carrier` and the per-carrier I/O. The ABI
+on `main` has 36 exports today — the 29 a `1.9.0` host can call plus those
+seven — and this adds one, `waf_open_on`, for 37; no enumeration export, so the
+count moves by one. The batch also carries `waf_carrier_ready`'s closed-carrier
+answer and the JS host's primary retirement, the latter with a test that the
+primary is actually retired after a loss — the `0` sentinel makes
+`browser/wtp.js`'s `waf_close_carrier(handle, 0)` reach the core, and a call
+that silently did nothing is exactly what stays broken under a passing suite.
+translator#45's window adoption is client behaviour behind these same exports
+and does not gate the ABI, but the resume harness needs both before its recovery
+case can pass.
+
+UDP associations are outside this addition: `waf_open_udp` keeps the primary.
+
 ## Face 4 — the JS wrapper
 
 Thin. It owns the WebSocket, base64-free byte handling, and turns readiness into promises.

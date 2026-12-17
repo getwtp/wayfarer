@@ -22,6 +22,15 @@
 //   4. the bytes are counted at both ends: the origin wrote the whole payload and
 //      the client received the whole payload, identical.
 //
+// Against the client as it is today the mid-stream drop fails, on purpose, and
+// the issues say why: getwtp/translator#45 — on `RESUMED` the client does not
+// adopt the relay's per-stream window, so a client that is behind refuses the
+// first post-seam burst with `FLOW_CONTROL_ERROR`; getwtp/translator#46 — there
+// is no carrier-scoped open, so a host cannot open a stream on a carrier that
+// survived the primary's loss. The negotiation assertions and the
+// silent-downgrade guard pass regardless, and they are what this harness proves
+// until those land.
+//
 // The second half of the run is the guard's own negative control: the same
 // client, the same drop, against a relay started with `--stream-resume=off`. The
 // download that follows still completes — on a new stream — so "the run
