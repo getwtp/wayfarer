@@ -49,6 +49,11 @@ rewriter.wasm built locally from getwtp/rewriter 0.2.0, not the pinned v0.1.1 as
 260 passed, 0 known gaps, 0 fixed, 0 failing, 2 skipped   43.4 s
 ```
 
+The three cases this milestone added were also run against the **pinned v0.1.1** wasm, and all three
+fail there — `js-string-url` 2 checks, `json-string-url` 3, `body-over-cap` 3 (the image left
+`/pixel.png`, broken, the origin never saw it) — so the cases bite rather than merely pass. Every
+figure here is against a locally built 0.2.0 wasm, not a release asset.
+
 Every figure in this file is that run's. A number that does not name its host and run is not
 published here.
 
@@ -88,6 +93,12 @@ Both are the engine's, not the stack's, and both are visible in a run rather tha
   does not send its requests through a service worker and refuses blob URLs, so a proxied segment
   cannot reach its element there. `media-segment` runs on all three engines and holds the bytes to
   the origin's hash, so the channel is still measured everywhere.
+- `worker-echo` is **known-flaky on this VM's Chromium**: about one run in four the worker never
+  starts and the origin never sees `/w.js` (the row reads `pending`, and the origin log holds only
+  `/`). It does the same against the pinned v0.1.1 wasm, where the JavaScript pass is not involved at
+  all, so it is the box's Chromium and not the pass. Measured 2026-12-17 on capy-hollis-vm: 1 of 4
+  runs on v0.1.1, 1 of 10 on the local 0.2.0 build. Re-run the case before treating its red row as
+  news.
 - `post-redirect-307` is skipped on WebKit for a different engine bug: the first leg arrives with
   the body (`who=corpus` in the origin's log) and the re-issued second leg arrives as a POST with
   `content-length 0`. Without a service worker the same form keeps its body across the 307, so the
@@ -201,7 +212,8 @@ stopped, not where the pass changed shape. `browser/rewrite.js` now opens a stre
 fast path for bodies that fit. The rewriter holds at most its carry (64 KiB) per stream; a single
 construct longer than that is copied through and counted.
 
-Two figures, two questions, both measured on capy-hollis-vm (2026-12-17, chromium 160.0.8195.19):
+Two figures, two questions, both measured on capy-hollis-vm (2026-12-17, chromium 160.0.8195.19),
+against a locally built 0.2.0 wasm rather than a release asset:
 
 ```
 node corpus/stream-heap.mjs --bytes=16777216 --bound=8

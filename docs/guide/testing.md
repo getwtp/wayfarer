@@ -125,6 +125,12 @@ Every check has a verdict, and a check that fails carries the component that own
 | `REGRESSION` | failed, and the attribution rules blame a component |
 | `UNATTRIBUTED` | failed with no explanation; this fails the run |
 
+The three cases the rewrite milestone added (`js-string-url`, `json-string-url`, `body-over-cap`) fail
+against the pinned v0.1.1 rewriter wasm, which is what makes them evidence: against a locally built
+0.2.0 they pass on all three engines, and that run is what the corpus README publishes.
+`worker-echo` is known-flaky on capy-hollis-vm's Chromium (about 1 run in 4, worker never starts,
+origin never sees `/w.js`; the same on the pinned build), so re-run it before treating it as news.
+
 Twenty-seven cases, 260 checks, passing on all three engines, and two cases skipped on WebKit with
 their reasons printed: documents, status codes, an aborted fetch, a `HEAD` that answers with its head
 alone, chunked streaming reassembled byte-exact, SSE with real gaps between events, `Range` answered
