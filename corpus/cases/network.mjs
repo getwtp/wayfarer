@@ -35,6 +35,38 @@ export default [
   },
 
   {
+    id: "head-request",
+    channels: ["fetch"],
+    settle: { fact: "headStatus" },
+    page: () => ({
+      "/": page(
+        "corpus head",
+        `<p data-wf="headStatus">pending</p><p data-wf="headBody">pending</p>
+         <script>
+           fetch("doc", { method: "HEAD" }).then(async (r) => {
+             const body = await r.text();
+             document.querySelector('[data-wf="headStatus"]').textContent = String(r.status);
+             document.querySelector('[data-wf="headBody"]').textContent = String(body.length);
+             window.__wf = { headStatus: r.status, headBody: body.length };
+           });
+         </script>`,
+      ),
+      // A HEAD answer is the head alone: the origin must not be asked for bytes
+      // the page never wanted, and the worker must not stream a body it was
+      // never sent.
+      "/doc": (req, res) => {
+        res.writeHead(200, { "content-type": "text/plain", "content-length": 11 });
+        res.end("hello world");
+      },
+    }),
+    assertions: [
+      { check: "element-text", key: "headStatus", value: "200" },
+      { check: "element-text", key: "headBody", value: "0" },
+      { check: "origin-method", path: "/doc", method: "HEAD", via: "worker" },
+    ],
+  },
+
+  {
     id: "streaming-chunked",
     channels: ["streaming"],
     settle: { marker: "chunks" },

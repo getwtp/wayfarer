@@ -11,6 +11,7 @@ import streaming from "./streaming.mjs";
 import headers from "./headers.mjs";
 import media from "./media.mjs";
 import environment from "./environment.mjs";
+import forms from "./forms.mjs";
 
 export default [
   ...[documents],
@@ -23,4 +24,5 @@ export default [
   ...[headers],
   ...media,
   ...[environment],
+  ...forms,
 ];

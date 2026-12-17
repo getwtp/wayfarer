@@ -73,6 +73,20 @@ export const checks = {
 
   // The origin's socket closed while the origin still had bytes to send: the
   // client stopped reading, and the worker passed the cancellation on.
+  // The last request the origin saw for a path was of this method: a redirect
+  // after a POST is a POST, and asserting the path alone would not say so.
+  "origin-method": ({ path, method, via }, e) => {
+    const entry = last(e.origin, path);
+    return {
+      ok: entry !== null && entry.method === method && (!via || entry.via === via),
+      got: entry === null ? "origin never saw it" : `${entry.method} (${entry.via})`,
+    };
+  },
+
+  // Nothing with this path reached the origin at all: what a refusal has to
+  // prove, since a refusal that still sent the request is not one.
+  "origin-never-saw": ({ path }, e) => ({ ok: !e.origin.some((r) => r.path === path), got: seen(e) }),
+
   "origin-closed": ({ path }, e) => {
     const entry = last(e.origin, path);
     return { ok: entry !== null && entry.closed === true, got: entry === null ? "origin never saw it" : entry.closed === true };

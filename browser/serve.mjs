@@ -35,6 +35,7 @@ const FILES = {
   "/body.js": { file: path.join(HERE, "body.js"), type: "text/javascript; charset=utf-8" },
   "/jar.js": { file: path.join(HERE, "jar.js"), type: "text/javascript; charset=utf-8" },
   "/rewrite.js": { file: path.join(HERE, "rewrite.js"), type: "text/javascript; charset=utf-8" },
+  "/request.js": { file: path.join(HERE, "request.js"), type: "text/javascript; charset=utf-8" },
   "/wtp.wasm": { file: WASM, type: "application/wasm" },
   "/rewriter.wasm": { file: REWRITER, type: "application/wasm" },
   "/wtls.wasm": { file: WTLS, type: "application/wasm" },

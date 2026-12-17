@@ -37,11 +37,11 @@ and the browser console. A verdict is reproducible from that file alone.
 
 ## What it reports today
 
-Eighteen cases, 182 checks, and one case skipped on one engine. The run, its host, and its date:
+Twenty-four cases, 230 checks, and two cases skipped on one engine. The run, its host, and its date:
 
 ```
 node corpus/run.mjs --engines=chromium,firefox,webkit   2026-12-17, DESKTOP-OKF8SI2 (Windows), Node 24.12.0
-182 passed, 0 known gaps, 0 fixed, 0 failing, 1 skipped   24.7 s
+230 passed, 0 known gaps, 0 fixed, 0 failing, 2 skipped   31.7 s
 ```
 
 Every figure in this file is that run's. A number that does not name its host and run is not
@@ -52,10 +52,10 @@ published here.
 | Channel | Case | What it asserts |
 |---|---|---|
 | Documents | `documents-relative`, `root-absolute-url`, `stylesheet-root-absolute-url` | HTML, CSS, an image, a script; a root-absolute attribute and a CSS `url()` mapped into the prefix |
-| fetch / XHR | `fetch-status-codes`, `fetch-abort` | 200 and 404 through the worker; an aborted read stops, and the origin's socket closes |
+| fetch / XHR | `fetch-status-codes`, `fetch-abort`, `head-request` | 200 and 404 through the worker; an aborted read stops and the origin's socket closes; a `HEAD` answer is the head alone |
 | Streaming | `streaming-chunked`, `sse-events` | a chunked body reassembles byte-exact; three SSE events arrive with real gaps between them |
 | Sockets | `websocket-echo` | the echo, and that the handshake reached the target `direct` — see the gaps below |
-| Forms | — | `POST` needs the worker's request-body path; it is the next change, not this one |
+| Forms | `form-post`, `post-redirect-307`, `post-json`, `post-multipart`, `post-over-bound` | a real form submission lands with its body; a 307 is followed as a POST with the same body; JSON and multipart arrive typed; a body past the bound is refused with `413` and never reaches the origin |
 | Downloads | `range-request`, `range-resume` | a 206 with the page's `Range`; a resume whose two halves hash to the origin's whole file |
 | Media | `media-segment`, `media-playback` | a segment fetched in a range whose bytes hash to the origin's; an element that plays those bytes |
 | Cookies / storage | `set-cookie-roundtrip` | the worker's own jar hands the target's cookie back |
@@ -64,7 +64,15 @@ published here.
 | Workers | `worker-echo` | a worker script served through the prefix starts and answers |
 | Origin-bound | — | out of scope for tier 1 by design: a synthetic origin cannot honestly be a login wall, a CAPTCHA or a DRM licence. Tier 2 carries that channel as `REFUSAL` rows |
 
-### Two gaps recorded rather than hidden
+### The request body
+
+`browser/request.js` reads a body whole, up to 1 MiB, before the worker opens a stream, then states
+the length it holds. A body past that bound is refused at the page with
+`413 wayfarer: request body over 1048576 bytes`, and the origin is never asked to accept half a
+request. Methods outside `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE` still answer `405` with
+the sentence naming the method.
+
+### Three gaps recorded rather than hidden
 
 Both are the engine's, not the stack's, and both are visible in a run rather than in a note:
 
@@ -75,6 +83,11 @@ Both are the engine's, not the stack's, and both are visible in a run rather tha
   does not send its requests through a service worker and refuses blob URLs, so a proxied segment
   cannot reach its element there. `media-segment` runs on all three engines and holds the bytes to
   the origin's hash, so the channel is still measured everywhere.
+- `post-redirect-307` is skipped on WebKit for a different engine bug: the first leg arrives with
+  the body (`who=corpus` in the origin's log) and the re-issued second leg arrives as a POST with
+  `content-length 0`. Without a service worker the same form keeps its body across the 307, so the
+  loss is WebKit's handling of a redirect the worker answered. `form-post` proves the body path on
+  all three engines, and the redirect leg is asserted where the browser re-sends the body.
 
 No case carries a `known` marker, so a failure here is news. That is the state the suite was built
 to reach, and it took four passes over the same problem:
