@@ -148,6 +148,23 @@ That list is the rewriter's requirements list, and it came from evidence rather 
 which is the entire point of running it before the rewriter exists. See
 [the corpus README](../../corpus/README.md) and [004](../design/004-corpus-and-attribution.md).
 
+In CI the corpus job installs three engines every run, which is two downloads: the browsers
+themselves and the ~192 MiB of system libraries Playwright's `--with-deps` pulls from apt. Both
+are caches, and a cache miss is the only time either is fetched:
+
+| Cache | Path | Key |
+|---|---|---|
+| browsers | `~/.cache/ms-playwright` | `<runner.os>-playwright-<version>-corpus`, the version read from `corpus/package-lock.json` |
+| system-library debs | `~/.cache/wayfarer-apt`, copied into `/var/cache/apt/archives` so apt reuses them | `<runner.os>-<ImageOS>-playwright-deps` |
+
+So a lockfile bump invalidates the browsers and a move to a different runner image family
+invalidates the debs, and nothing else invalidates either. The deb key names the image family
+rather than its exact version because the hosted fleet is never on one image at a time: apt
+matches a deb by its exact version, so one left over from a superseded image is ignored and only
+the packages that changed are fetched. The libraries still have to be installed on every run — they
+land in the runner's system directories, not in anything a cache can carry — but with the debs
+cached that is dpkg time with no mirror in it.
+
 Tier 2 is the live tier: `node corpus/run.mjs --live` measures the fifty-one origins in
 `corpus/origins.json` through the same worker and the same relay, writes what it saw back into
 each origin's `observed`, and prints the baseline. The first recorded run: **34 of 51 origins
