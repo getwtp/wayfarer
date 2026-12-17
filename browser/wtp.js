@@ -1,15 +1,43 @@
 // The browser's JS face over the translator.
 //
-// One carrier to the relay, one WTP client in WASM, one stream per HTTP
-// request. Nothing here knows what a frame is: the C ABI (`waf_*`) is the whole
-// interface, exactly as it is for the C client in `c/`. The browser supplies
-// the carrier — the built-in WebSocket by default, WebTransport when the page
-// asks for it — and the host drives the state machine.
+// One WTP client in WASM, one stream per HTTP request, and the carriers the host
+// can serve it on: the built-in WebSocket by default, WebTransport when the page
+// asks for it, and, when the session asked for resumption, a carrier attached
+// after the first one is lost (draft 02 §7). Nothing here knows what a frame
+// means: the C ABI (`waf_*`) is the whole interface, exactly as it is for the C
+// client in `c/`. What the host does read of the wire is the frame header and a
+// `HELLO`'s capability list (`frames.js`), because those are the host's own
+// decisions: which carrier a frame goes on, and whether the session may resume.
 
+import { PREFACE, frameAt, readHello } from "./frames.js";
 import { openTransport } from "./transport.js";
 
 const SCRATCH = 1 << 20;
 const WOULD_BLOCK = -11;
+
+function concat(a, b) {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
+/** The WTP codes an ABI call can come back with, for a message a person can read. */
+const CODES = {
+  1: "PROTOCOL_VIOLATION",
+  2: "UNSUPPORTED_VERSION",
+  3: "FLOW_CONTROL_ERROR",
+  4: "FRAME_TOO_LARGE",
+  5: "STREAM_LIMIT",
+  6: "INVALID_STREAM",
+  7: "INTERNAL",
+  8: "NO_COMMON_CAPABILITY",
+};
+
+function wtpError(what, code) {
+  const name = CODES[-code];
+  return new Error(name ? `${what}: ${code} (${name})` : `${what}: ${code}`);
+}
 
 /** §11: the `max_datagram` this client advertises. The effective size is the
  * smaller of this and what the relay's `HELLO` accepts. */
@@ -26,6 +54,19 @@ const FLAG_WEBTRANSPORT = 0x2;
  * `openUdp` needs. */
 const FLAG_DATAGRAMS = 0x1;
 
+/** The waf_client_new_flags bit FLAG_RESUME: offer `session-resume` and
+ * `stream-resume` (§3.5), which is what lets a carrier this host attaches after
+ * a loss send `RESUME`. */
+const FLAG_RESUME = 0x4;
+
+/** The `waf_attach` bit ATTACH_RESUME: the carrier is a recovery, not extra
+ * capacity (draft 02 §7.1). */
+const ATTACH_RESUME = 0x1;
+
+/** §3.5.1's capability ids the host reads back out of a `HELLO` response. */
+const CAP_SESSION_RESUME = 0x06;
+const CAP_STREAM_RESUME = 0x07;
+
 /**
  * The flags word this host asks the core for. A WebTransport carrier is the one
  * that has the offer at all, so a WebSocket carrier asks for nothing.
@@ -37,9 +78,9 @@ const FLAG_DATAGRAMS = 0x1;
  * translator#40's split: the carrier's bit and the channel's bit are separate
  * claims, and the host sets only the ones its own code honours.
  */
-export function clientFlags(carrier, { datagrams = false } = {}) {
-  if (carrier !== "webtransport") return 0;
-  return datagrams ? FLAG_DATAGRAMS : FLAG_WEBTRANSPORT;
+export function clientFlags(carrier, { datagrams = false, resume = false } = {}) {
+  const bits = carrier === "webtransport" ? (datagrams ? FLAG_DATAGRAMS : FLAG_WEBTRANSPORT) : 0;
+  return resume ? bits | FLAG_RESUME : bits;
 }
 
 export class RelaySession {
@@ -55,6 +96,18 @@ export class RelaySession {
     this.error = null;
     this.streamWaiters = new Map();
     this.anyWaiters = new Set();
+    /** carrier id -> its transport. `0` is the primary, the connection this
+     * session was created with (§8.2). */
+    this.carriers = new Map();
+    /** Carrier ids the host has lost, in the order it learned of them. */
+    this.lost = [];
+    /** What the relay's `HELLO` said per carrier: `{ version, caps }`, cap ids
+     * in `caps`. Absent until that carrier's `HELLO` has been read. */
+    this.relayHello = new Map();
+    /** Frames this host put on, or took off, a carrier: `{ carrier, dir, type,
+     * stream, length }`. Headers only, never a body. */
+    this.wire = [];
+    this.scan = new Map();
   }
 
   /** Opens the carrier and finishes the handshake. Idempotent; retries after failure. */
@@ -79,47 +132,172 @@ export class RelaySession {
     this.handle = core.waf_client_new_flags(64, 262_144, 8_388_608, 65_536, 0, 0, clientFlags(this.options.carrier, this.options));
     if (!this.handle) throw new Error("waf_client_new_flags returned 0");
 
-    this.transport = await openTransport({
+    const transport = await openTransport({
       relayUrl: this.relayUrl,
       carrier: this.options.carrier,
       wtUrl: this.options.wtUrl,
       wtHash: this.options.wtHash,
-      onBytes: (bytes) => this.#onMessage(bytes),
-      onClose: () => {
-        this.closed = true;
-        this.#notifyAll();
-      },
-      onError: (err) => {
-        this.error = err;
-        this.#notifyAll();
-      },
+      onBytes: (bytes) => this.#onMessage(0, bytes),
+      onClose: () => this.#carrierGone(0),
+      onError: (err) => this.#carrierError(0, err),
     });
-    this.#pump();
+    this.transport = transport;
+    this.carriers.set(0, transport);
+    this.#pump(0);
     await this.#waitUntil(() => core.waf_ready(this.handle) === 1, "handshake with the relay");
   }
 
-  #pump() {
-    if (!this.core || !this.transport) return;
+  /**
+   * Attaches a carrier to this session (§7.1). `resume` makes it a recovery:
+   * the core presents the token its last `HELLO` response issued and sends
+   * `RESUME` once the relay's `HELLO` confirms `stream-resume`. Without it the
+   * carrier only adds capacity and fences nothing (§7.5).
+   *
+   * Resolves with the carrier id once its `HELLO` has been answered. On a
+   * recovery, writes are held by the core until `RESUMED` arrives; `read()`
+   * resumes at the offset the relay reports.
+   */
+  async reattach({ resume = true } = {}) {
+    if (!this.core) throw new Error("reattach before the first carrier");
+    const held = { id: null, early: [] };
+    const transport = await openTransport({
+      relayUrl: this.relayUrl,
+      carrier: this.options.carrier,
+      wtUrl: this.options.wtUrl,
+      wtHash: this.options.wtHash,
+      onBytes: (bytes) => {
+        if (held.id === null) held.early.push(bytes);
+        else this.#onMessage(held.id, bytes);
+      },
+      onClose: () => {
+        if (held.id === null) this.#carrierError(-1, new Error("the carrier closed before it attached"));
+        else this.#carrierGone(held.id);
+      },
+      onError: (err) => {
+        if (held.id === null) this.#carrierError(-1, err);
+        else this.#carrierError(held.id, err);
+      },
+    });
+    const id = this.core.waf_attach(this.handle, resume ? ATTACH_RESUME : 0);
+    if (id < 0) {
+      transport.close();
+      throw new Error(`waf_attach: ${id}`);
+    }
+    held.id = id;
+    this.carriers.set(id, transport);
+    this.#pump(id);
+    for (const bytes of held.early) this.#onMessage(id, bytes);
+    await this.#waitUntil(() => this.core.waf_carrier_ready(this.handle, id) === 1, "the attach handshake");
+    return id;
+  }
+
+  /** 1 while a recovery carrier waits for `RESUMED`: nothing may be opened on
+   * it before then (§7.1). */
+  awaitingResumed(carrier) {
+    return this.core ? this.core.waf_carrier_awaiting_resumed(this.handle, carrier) === 1 : false;
+  }
+
+  /** The capability ids the relay's `HELLO` on `carrier` settled, or null. */
+  relayCaps(carrier = 0) {
+    return this.relayHello.get(carrier)?.caps ?? null;
+  }
+
+  /** §3.5: both halves must have advertised both capabilities for `RESUME` to
+   * be legal, so this is the question a host asks before it counts on a resume. */
+  canResume(carrier = 0) {
+    const caps = this.relayCaps(carrier);
+    if (!caps) return false;
+    return caps.includes(CAP_SESSION_RESUME) && caps.includes(CAP_STREAM_RESUME);
+  }
+
+  #pump(carrier = 0) {
+    if (!this.core) return;
+    const transport = this.carriers.get(carrier);
+    if (!transport) return;
     for (;;) {
-      const n = this.core.waf_take_output(this.handle, this.out, SCRATCH);
+      const n =
+        carrier === 0
+          ? this.core.waf_take_output(this.handle, this.out, SCRATCH)
+          : this.core.waf_take_carrier_output(this.handle, carrier, this.out, SCRATCH);
       if (n <= 0) break;
-      this.transport.send(this.mem().slice(this.out, this.out + n));
+      const bytes = this.mem().slice(this.out, this.out + n);
+      this.#scan(carrier, "out", bytes);
+      transport.send(bytes);
     }
   }
 
-  #onMessage(bytes) {
+  #onMessage(carrier, bytes) {
+    this.#scan(carrier, "in", bytes);
     for (let off = 0; off < bytes.length; off += SCRATCH) {
       const piece = bytes.subarray(off, Math.min(off + SCRATCH, bytes.length));
       this.mem().set(piece, this.in);
-      const r = this.core.waf_on_bytes(this.handle, this.in, piece.length);
+      const r =
+        carrier === 0
+          ? this.core.waf_on_bytes(this.handle, this.in, piece.length)
+          : this.core.waf_on_carrier_bytes(this.handle, carrier, this.in, piece.length);
       if (r !== 0) {
-        this.error = new Error(`waf_on_bytes: ${r}`);
+        this.error = wtpError("waf_on_bytes", r);
         this.closed = true;
       }
     }
-    this.#pump();
+    this.#pump(carrier);
     this.#dispatch();
     this.#notifyAll();
+  }
+
+  /**
+   * The carrier's transport is gone. A session that offered resumption keeps its
+   * streams and waits for a carrier (§7.3, §7.6); one that did not is over, as
+   * it always was.
+   */
+  #carrierGone(carrier) {
+    if (this.core && this.options.resume && carrier >= 0) {
+      this.core.waf_close_carrier(this.handle, carrier);
+      this.carriers.delete(carrier);
+      if (!this.lost.includes(carrier)) this.lost.push(carrier);
+      this.#notifyAll();
+      return;
+    }
+    this.closed = true;
+    this.#notifyAll();
+  }
+
+  #carrierError(carrier, err) {
+    if (this.core && this.options.resume && carrier >= 0) {
+      this.#carrierGone(carrier);
+      return;
+    }
+    this.error = err;
+    this.closed = true;
+    this.#notifyAll();
+  }
+
+  /**
+   * Reads frame headers off a carrier, and a `HELLO`'s capability list with
+   * them. This is the host's own bookkeeping: which frames it has sent on what,
+   * and what the relay agreed to. Bodies are left to the core.
+   */
+  #scan(carrier, dir, bytes) {
+    const key = `${carrier}:${dir}`;
+    const pending = this.scan.get(key);
+    let buf = pending && pending.length ? concat(pending, bytes) : bytes;
+    let at = 0;
+    if (buf.length >= PREFACE.length && PREFACE.every((b, i) => buf[i] === b)) at = PREFACE.length;
+    for (;;) {
+      const frame = frameAt(buf, at);
+      if (!frame) break;
+      this.wire.push({ carrier, dir, type: frame.type, stream: frame.stream, length: frame.end - frame.payload });
+      if (frame.type === 0x01 && dir === "in") {
+        try {
+          const hello = readHello(buf.subarray(at, frame.end), { encoding: "settled" });
+          this.relayHello.set(carrier, { version: hello.version, caps: hello.entries.map((e) => e.id) });
+        } catch {
+          // A HELLO this host cannot read is the core's to refuse, not ours.
+        }
+      }
+      at = frame.end;
+    }
+    this.scan.set(key, buf.subarray(at));
   }
 
   #dispatch() {
