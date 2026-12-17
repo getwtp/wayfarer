@@ -143,7 +143,7 @@ export class RelaySession {
     });
     this.transport = transport;
     this.carriers.set(0, transport);
-    this.#pump(0);
+    this.#pump();
     await this.#waitUntil(() => core.waf_ready(this.handle) === 1, "handshake with the relay");
   }
 
@@ -210,19 +210,29 @@ export class RelaySession {
     return caps.includes(CAP_SESSION_RESUME) && caps.includes(CAP_STREAM_RESUME);
   }
 
-  #pump(carrier = 0) {
+  /**
+   * Sends whatever the core queued: one carrier's output, or — with no carrier
+   * named — every carrier this host still holds.
+   *
+   * The core queues a frame on the carrier its stream is pinned to, not on the
+   * primary: the credit a read grants, the `WINDOW` a resumed stream owes, and
+   * every frame a host starts on a carrier it attached go to that carrier alone
+   * (§8.3, §002). A host that drains only the primary takes those frames off the
+   * wire; after a resume they are the credit the relay is waiting for, and
+   * nothing is left to arrive that would pump the right carrier.
+   */
+  #pump(carrier) {
     if (!this.core) return;
-    const transport = this.carriers.get(carrier);
-    if (!transport) return;
-    for (;;) {
-      const n =
-        carrier === 0
-          ? this.core.waf_take_output(this.handle, this.out, SCRATCH)
-          : this.core.waf_take_carrier_output(this.handle, carrier, this.out, SCRATCH);
-      if (n <= 0) break;
-      const bytes = this.mem().slice(this.out, this.out + n);
-      this.#scan(carrier, "out", bytes);
-      transport.send(bytes);
+    for (const id of carrier === undefined ? [...this.carriers.keys()] : [carrier]) {
+      const transport = this.carriers.get(id);
+      if (!transport) continue;
+      for (;;) {
+        const n = this.core.waf_take_carrier_output(this.handle, id, this.out, SCRATCH);
+        if (n <= 0) break;
+        const bytes = this.mem().slice(this.out, this.out + n);
+        this.#scan(id, "out", bytes);
+        transport.send(bytes);
+      }
     }
   }
 
