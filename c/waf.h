@@ -172,8 +172,11 @@ WAF_IMPORT_X("waf", waf_take_carrier_output) int32_t waf_take_carrier_output(uin
 /* Host-provided, not part of the translator: the carrier the host drives.
  *
  * host_emit sends bytes to the relay (the WebSocket, in every host so far).
- * host_out delivers application output: stdout in the command-line host. */
+ * host_out delivers application output: stdout in the command-line host.
+ * host_err delivers a diagnostic: stderr there. Response bytes only ever take
+ * host_out, so a reason printed on the way out cannot land in the body. */
 WAF_IMPORT_X("host", host_emit) int32_t host_emit(const uint8_t *buf, uint32_t len);
 WAF_IMPORT_X("host", host_out) int32_t host_out(const uint8_t *buf, uint32_t len);
+WAF_IMPORT_X("host", host_err) int32_t host_err(const uint8_t *buf, uint32_t len);
 
 #endif

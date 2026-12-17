@@ -30,7 +30,7 @@ Two WASM modules, each with its own memory:
 ```
 wayfetch.wasm (C)  --imports waf_*-->  host.mjs  --calls-->  wtp.wasm (Rust translator)
       ^                                   |                        |
-      |  host_emit / host_out             | waf_on_bytes           | waf_open, waf_write, ...
+      |  host_emit / out / err            | waf_on_bytes           | waf_open, waf_write, ...
       +-----------------------------------+------------------------+
                                           |
                                      WebSocket -> relay -> TCP
@@ -77,12 +77,15 @@ node c/fuzz/bounds.mjs    # the head budget, one-byte chunked reads, the chunk c
 
 The fuzz targets build natively; `c/fuzz/README.md` has the two clang commands.
 
-Sixteen checks: a small `Content-Length` body, a 600 KB body (past several
+Twenty-two checks: a small `Content-Length` body, a 600 KB body (past several
 windows), a chunked body, a 404, `https` refused with a clear error,
-`http://example.com/` through a relay with default policy, and ten framing
+`http://example.com/` through a relay with default policy, and fifteen framing
 cases a hostile or broken origin can send: a `Content-Length` that is not a
-plain number, that wraps or exceeds the counter, or that is repeated with two
-values; interim `1xx` heads (`103`, `100`, a chain inside the 8192-byte head
-budget and one past it); a WTP error code reported as the peer's failure
-rather than as a verdict on the URL; and carrier messages the translator or
-the host must refuse.
+plain number, that is past `2^64 - 1`, or that is repeated with two values; a
+length past 4 GiB, which the 64-bit counter counts rather than refusing, and
+which does not decide where a chunked body ends; interim `1xx` heads (`103`,
+`100`, a chain inside the 8192-byte head budget and one past it); a WTP error
+code reported as the peer's failure rather than as a verdict on the URL, and
+the peer's own reason for a stream it closed, printed as `waf.h`'s record,
+from a real relay refusal and from a mock; and carrier messages the translator
+or the host must refuse.

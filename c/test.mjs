@@ -19,6 +19,7 @@ import {
   describe,
   E_BAD_URL,
   E_MALFORMED,
+  E_TRUNCATED,
   WTP_WASM,
   C_WASM,
 } from "./host.mjs";
@@ -167,6 +168,14 @@ const rawScripts = {
   "/cl-empty": (s) => s.end("HTTP/1.1 200 OK\r\nContent-Length: \r\n\r\nhello"),
   "/cl-hex": (s) => s.end("HTTP/1.1 200 OK\r\nContent-Length: 0x5\r\n\r\nhello"),
   "/cl-conflict": (s) => s.end("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello"),
+  // A length this client's counter cannot hold: 2^64 does not fit a uint64_t,
+  // so it is the first value that must still be refused.
+  "/cl-overflow": (s) => s.end("HTTP/1.1 200 OK\r\nContent-Length: 18446744073709551616\r\n\r\nhello"),
+  // A length past 4 GiB beside the framing that really ends the message.
+  "/cl-huge-chunked": (s) =>
+    s.end("HTTP/1.1 200 OK\r\nContent-Length: 4294967297\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"),
+  // A clean close that is simply short: nothing to blame on the peer.
+  "/clean-short": (s) => s.end("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello"),
   "/interim": (s) => s.end(interim("103 Early Hints", "Link: </a.css>; rel=preload\r\n") + ok200),
   "/interim-cl0": (s) => s.end(interim("103 Early Hints", "Content-Length: 0\r\n") + ok200),
   "/interim-split": (s) => {
@@ -211,15 +220,47 @@ await test("c client: a Content-Length that is not a plain number is refused", a
   return "negative, empty and hexadecimal";
 });
 
-await test("c client: a Content-Length past the counter is refused, not read as complete", async () => {
+await test("c client: a Content-Length past 4 GiB is counted, not refused", async () => {
   for (const route of ["/cl-wrap", "/cl-wrap-plus-one"]) {
-    await assert.rejects(
-      run(`${rawBase}${route}`, { relay: localRelay }),
-      (err) => err.code === E_MALFORMED && /cannot parse/.test(err.message),
-      `${route} was accepted`,
+    const err = await run(`${rawBase}${route}`, { relay: localRelay }).then(
+      () => null,
+      (e) => e,
+    );
+    assert.ok(err, `${route} resolved as a complete body`);
+    assert.equal(err.code, E_TRUNCATED, `${route}: ${describe(err.code)}`);
+    assert.ok(
+      err.output.includes(Buffer.from("hello")),
+      `${route}: the bytes the origin sent did not come through`,
     );
   }
-  return "2^32 and 2^32 + 1";
+  return "2^32 and 2^32 + 1 counted; 5 of the claimed bytes delivered, the rest reported short";
+});
+
+await test("c client: a Content-Length past 2^64 is still refused, not wrapped", async () => {
+  await assert.rejects(
+    run(`${rawBase}/cl-overflow`, { relay: localRelay }),
+    (err) => err.code === E_MALFORMED && /cannot parse/.test(err.message),
+    "2^64 was accepted",
+  );
+  return "2^64 cannot wrap into a length this client would count";
+});
+
+await test("c client: a length past 4 GiB does not decide where the body ends", async () => {
+  const { head, body } = splitResponse(await run(`${rawBase}/cl-huge-chunked`, { relay: localRelay }));
+  assert.ok(head.startsWith("HTTP/1.1 200"), head.split("\r\n")[0]);
+  assert.ok(body.equals(Buffer.from("hello")), `body was ${JSON.stringify(body.toString())}`);
+  return "chunked framing ends the body; Content-Length: 4294967297 is only a claim";
+});
+
+await test("c client: a clean close invents no peer reason", async () => {
+  const err = await run(`${rawBase}/clean-short`, { relay: localRelay }).then(
+    () => null,
+    (e) => e,
+  );
+  assert.ok(err, "a short body resolved as complete");
+  assert.equal(err.code, E_TRUNCATED, describe(err.code));
+  assert.equal(err.stderr, "", `a clean close printed ${JSON.stringify(err.stderr)}`);
+  return "short body reported, no reason attributed to the peer";
 });
 
 await test("c client: two Content-Length headers that disagree are refused", async () => {
@@ -254,6 +295,11 @@ await test("c client: a chain of interim heads is bounded by the header budget",
 // reaches it without a relay: this is the number space the host names, tested
 // where the two sides meet.
 async function mockAbi(overrides) {
+  let c = null;
+  const said = [];
+  // A mock that has to hand the program a record writes it with this, after
+  // the instance exists; a plain object of overrides needs no writer.
+  const put = (ptr, buf) => new Uint8Array(c.memory.buffer).set(buf, ptr);
   const imports = {
     waf: {
       waf_client_new: () => 1,
@@ -265,30 +311,110 @@ async function mockAbi(overrides) {
       waf_fin: () => 0,
       waf_reset: () => 0,
       waf_take_output: () => 0,
-      ...overrides,
+      waf_take_closed: () => 0,
+      waf_peer_error: () => -2,
+      ...(typeof overrides === "function" ? overrides(put) : overrides),
     },
-    host: { host_emit: () => 0, host_out: () => 0 },
+    host: {
+      host_emit: () => 0,
+      host_out: () => 0,
+      host_err: (ptr, len) => {
+        said.push(Buffer.from(new Uint8Array(c.memory.buffer).subarray(ptr, ptr + len)));
+        return len;
+      },
+    },
   };
   const { instance } = await WebAssembly.instantiate(fs.readFileSync(C_WASM), imports);
-  const c = instance.exports;
+  c = instance.exports;
   const url = Buffer.from("http://example.com/");
   new Uint8Array(c.memory.buffer).set(url, c.wayfetch_url_buf());
-  return c.wayfetch_begin(url.length);
+  return { code: c.wayfetch_begin(url.length), stderr: Buffer.concat(said).toString("utf8") };
 }
 
+// waf.h's two record layouts, built the way the translator builds them.
+const closedRecord = (stream, code) => {
+  const rec = Buffer.alloc(6);
+  rec.writeUInt32LE(stream, 0);
+  rec.writeUInt16LE(code, 4);
+  return rec;
+};
+const peerRecord = (code, retryAfter, reason) => {
+  const text = Buffer.from(reason, "utf8");
+  const rec = Buffer.alloc(8 + text.length);
+  rec.writeUInt16LE(code, 0);
+  rec.writeUInt32LE(retryAfter, 2);
+  rec.writeUInt16LE(text.length, 6);
+  text.copy(rec, 8);
+  return rec;
+};
+
 await test("c client: a WTP code names the peer's failure, not the URL", async () => {
-  const protocol = await mockAbi({ waf_read: () => -0x0001 });
+  const { code: protocol } = await mockAbi({ waf_read: () => -0x0001 });
   assert.notEqual(protocol, E_BAD_URL, "a protocol violation reported as an unusable URL");
   assert.match(describe(protocol), /PROTOCOL_VIOLATION/);
 
-  const frame = await mockAbi({ waf_read: () => -0x0004 });
+  const { code: frame } = await mockAbi({ waf_read: () => -0x0004 });
   assert.notEqual(frame, E_BAD_URL);
   assert.notEqual(frame, E_MALFORMED);
   assert.match(describe(frame), /FRAME_TOO_LARGE/);
 
-  const opened = await mockAbi({ waf_open: () => -0x0104 });
+  const { code: opened } = await mockAbi({ waf_open: () => -0x0104 });
   assert.match(describe(opened), /BLOCKED_BY_POLICY/);
   return "PROTOCOL_VIOLATION, FRAME_TOO_LARGE, BLOCKED_BY_POLICY";
+});
+
+await test("c client: the peer's record is read as waf.h shapes it", async () => {
+  const reason = "slow down; retry-after=30";
+  const record = peerRecord(0x0103, 30, reason);
+  const { code, stderr } = await mockAbi((put) => {
+    let queued = true;
+    return {
+      waf_read: () => -0x0103,
+      waf_take_closed: (h, dst, cap) => {
+        if (!queued || cap < 6) return 0;
+        queued = false;
+        put(dst, closedRecord(1, 0x0103));
+        return 1;
+      },
+      waf_peer_error: (h, stream, dst, cap) => {
+        assert.equal(stream, 1, "the id waf_take_closed reported");
+        if (cap >= record.length) put(dst, record);
+        return record.length;
+      },
+    };
+  });
+  assert.equal(code, -0x0103, describe(code));
+  assert.match(stderr, /the peer gave a reason: code 0x0103/, stderr);
+  assert.match(stderr, /retry-after 30s/, stderr);
+  assert.ok(stderr.includes(`reason "${reason}"`), stderr);
+  return stderr.trim();
+});
+
+await test("c client: a hostile reason is printed as text, not as instructions", async () => {
+  const reason = Buffer.from([0x1b, 0x5b, 0x32, 0x4a, 0x22, 0x00, 0x41]); // ESC[2J " NUL A
+  const record = peerRecord(0x0104, 0xffffffff, "");
+  record.writeUInt16LE(reason.length, 6);
+  const { stderr } = await mockAbi((put) => {
+    let queued = true;
+    return {
+      waf_read: () => -0x0104,
+      waf_take_closed: (h, dst, cap) => {
+        if (!queued || cap < 6) return 0;
+        queued = false;
+        put(dst, closedRecord(1, 0x0104));
+        return 1;
+      },
+      waf_peer_error: (h, stream, dst, cap) => {
+        const whole = Buffer.concat([record.subarray(0, 8), reason]);
+        if (cap >= whole.length) put(dst, whole);
+        return whole.length;
+      },
+    };
+  });
+  assert.match(stderr, /retry-after none/, stderr);
+  assert.ok(stderr.includes('reason "\\x1b[2J\\"\\x00A"'), stderr);
+  assert.equal(stderr.includes("\u001b"), false, "a control byte reached the terminal");
+  return stderr.trim();
 });
 
 const policy = await startRelay({ allowPorts: [80], allowPrivate: true });
@@ -300,6 +426,50 @@ await test("c client: a relay policy refusal names the policy", async () => {
     );
   } finally {
     policy.server.close();
+  }
+});
+
+await test("c client: a stream the relay closed carries the relay's own reason", async () => {
+  // The reference relay answers a port outside its policy with
+  // RESET(BLOCKED_BY_POLICY, "port <n>"): a real peer error, not a mock one.
+  const refusing = await startRelay({ allowPorts: [80], allowPrivate: true });
+  try {
+    const err = await run(`${base}/`, { relay: `127.0.0.1:${refusing.port}` }).then(
+      () => null,
+      (e) => e,
+    );
+    assert.ok(err, "a policy refusal resolved");
+    assert.equal(err.code, -0x0104, describe(err.code));
+    assert.match(
+      err.stderr,
+      /the peer gave a reason: code 0x0104/,
+      `stderr was ${JSON.stringify(err.stderr)}`,
+    );
+    assert.match(err.stderr, /retry-after none/, err.stderr);
+    assert.ok(
+      err.stderr.includes(`reason "port ${originPort}"`),
+      `the relay's words were ${JSON.stringify(err.stderr)}`,
+    );
+
+    // The same through the command line, which is what a person reads.
+    const cli = await new Promise((resolve) => {
+      const child = spawn(
+        process.execPath,
+        ["c/host.mjs", `${base}/`, "--relay", `127.0.0.1:${refusing.port}`],
+        { cwd: ROOT },
+      );
+      let stderr = "";
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("close", (status) => resolve({ status, stderr }));
+    });
+    assert.equal(cli.status, 1, cli.stderr);
+    assert.ok(
+      cli.stderr.includes(`reason "port ${originPort}"`),
+      `the command line printed ${JSON.stringify(cli.stderr)}`,
+    );
+    return err.stderr.trim();
+  } finally {
+    refusing.server.close();
   }
 });
 
@@ -322,12 +492,12 @@ async function stubCarrier(message) {
   await once(server, "listening");
   server.on("connection", (sock) => sock.send(message));
   return {
-    relay: `127.0.0.1:${server.address().port}`,
-    close: async () => {
-      for (const client of server.clients) client.terminate();
-      await new Promise((r) => server.close(r));
-    },
-  };
+      relay: `127.0.0.1:${server.address().port}`,
+      close: async () => {
+        for (const client of server.clients) client.terminate();
+        await new Promise((r) => server.close(r));
+      },
+    };
 }
 
 await test("c client: a carrier message the translator rejects keeps the peer's code", async () => {

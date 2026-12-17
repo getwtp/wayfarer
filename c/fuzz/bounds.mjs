@@ -41,6 +41,8 @@ function drive(bytes, slice) {
       waf_fin: () => 0,
       waf_reset: () => 0,
       waf_take_output: () => 0,
+      waf_take_closed: () => 0,
+      waf_peer_error: () => -2,
     },
     host: {
       host_emit: () => 0,
@@ -48,6 +50,7 @@ function drive(bytes, slice) {
         output.push(Buffer.from(memory().subarray(ptr, ptr + len)));
         return len;
       },
+      host_err: () => 0,
     },
   };
   return WebAssembly.instantiate(fs.readFileSync(WASM), imports).then(({ instance }) => {

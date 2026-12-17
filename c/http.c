@@ -10,7 +10,9 @@ static uint32_t head_total;
 static int headers_done;
 static int status;
 static int mode;
-static uint32_t remaining;
+/* 64 bits: the largest length a server can state is counted, so a body past
+ * 4 GiB is read through rather than refused for being past a counter. */
+static uint64_t remaining;
 static int ch_state;
 static uint32_t ch_size, ch_left, trailer_len;
 
@@ -61,7 +63,7 @@ static int parse_headers(const uint8_t *h, uint32_t len) {
     status = (h[i] - '0') * 100 + (h[i + 1] - '0') * 10 + (h[i + 2] - '0');
 
     int chunked = 0, have_len = 0;
-    uint32_t clen = 0;
+    uint64_t clen = 0;
     while (i < len && h[i] != '\n') i++;
     i++;
     while (i < len) {
@@ -79,13 +81,15 @@ static int parse_headers(const uint8_t *h, uint32_t len) {
         if (name_is(h + start, colon - start, "content-length")) {
             /* A length is a plain decimal this counter can hold, or the message
              * is malformed: a value that wraps would read as a shorter body and
-             * terminate early, and a value this client cannot count (past
-             * 0xFFFFFFFF) cannot be satisfied at all (RFC 9110 §8.6). */
-            uint32_t value = 0, k = v;
+             * terminate early, and the counter is 64 bits, so the bound is the
+             * one a uint64_t has rather than the one a uint32_t had. A value
+             * past 2^64 - 1 cannot be counted at all (RFC 9110 §8.6). */
+            uint64_t value = 0;
+            uint32_t k = v;
             int digits = 0;
             for (; k < end && h[k] >= '0' && h[k] <= '9'; k++) {
-                uint32_t d = (uint32_t)(h[k] - '0');
-                if (value > (0xFFFFFFFFu - d) / 10) return -1;
+                uint64_t d = (uint64_t)(h[k] - '0');
+                if (value > (UINT64_MAX - d) / 10) return -1;
                 value = value * 10 + d;
                 digits = 1;
             }
@@ -225,7 +229,7 @@ int http_feed(const uint8_t *p, uint32_t n) {
         return HTTP_MORE;
     }
     if (mode == BODY_LENGTH) {
-        uint32_t take = n < remaining ? n : remaining;
+        uint32_t take = (uint32_t)(n < remaining ? n : remaining);
         if (host_out(p, take) < 0) return HTTP_ERR;
         remaining -= take;
         return remaining == 0 ? HTTP_DONE : HTTP_MORE;
