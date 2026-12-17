@@ -18,6 +18,8 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `frames.js` | The little of the wire a carrier must read itself: a frame header, and a `HELLO`'s capabilities. |
 | `body.js` | Incremental body decoders: fixed length, chunked, close-delimited. |
 | `jar.js` | Target origins' cookies: `Set-Cookie` is filed here instead of on the `Response`, and matched back onto upstream requests. |
+| `head.js` | What one header field is: a field ends at CRLF **or** a bare LF, and a value carrying a control byte is not a value. The worker's head reader and the jar both ask it, so the same bytes cannot mean two things on either side of the worker. |
+| `bind-gate.js` | Who may mint: only the shell's own document, named by `?shell=` in the worker's script URL. It answers with a phase (`no-shell`, `not-the-shell`), never an origin. |
 | `channel.js` | One shape for both schemes: a plain channel over a WTP stream, and a secure one that runs the TLS 1.3 handshake from `tls.js` and writes plaintext into records. |
 | `tls.js` | The JS face over `wtls.wasm`: one instance, one handle per connection, and exactly two host imports — randomness and the clock. |
 | `rewrite.js` | The mapping itself: `Location` and `Refresh` values in the head, and the `rewriter.wasm` call that maps URLs in a body. A URL that leaves the target origin is left as sent. |
@@ -27,6 +29,7 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `test-webtransport.mjs` | The same, over QUIC: the worker and the carrier against `posthouse --wt-port`, plus a stalled stream under loss and the v1 refusals. |
 | `probe.html`, `probe.js` | The page `test-webtransport.mjs` drives: many streams at once, one of them never read, and raw `HELLO`s for the refusal checks. Not part of the proxy. |
 | `cdp.mjs` | Launch, open a page, evaluate, poll — shared by both browser gates. |
+| `mint-gate.mjs` | The mint gate over the shapes a proxied page can really create: `about:blank`, `/sw`, `/swx`, the worker's own script URL (each carrying the worker's query), and the shell document itself. A refusal is the pass; a mint spends the token against a second origin and fails the run. |
 | `wt.test.mjs` | `node --test`: the frame header and the capability the carrier adds to the core's offer. |
 | `dns.html`, `dns.js` | The DNS-over-UDP demo: one connected association to a resolver, A and AAAA, the boundary sizes, and the over-`max_datagram` refusal. |
 | `dns-wire.js` | The DNS message itself — query with an EDNS(0) OPT record, answers read through their compression pointers. |
@@ -115,10 +118,25 @@ on this host, counts the datagrams the carrier sent and received, shows a
 zero-length and a 1024-byte datagram surviving an echo, and shows a genuine
 1300-byte DNS message refused with a sentence rather than split.
 
+## Two things that bite whoever edits the worker
+
+**A module added to the worker's import graph must be listed in `serve.mjs` and vendored by
+every host that copies this tree.** An unlisted one is a 404 on the import, and the browser says
+`Failed to register a ServiceWorker … ServiceWorker cannot be started` — a launch failure that
+looks like a policy problem. `head.js` and `bind-gate.js` are both listed there for this reason.
+
+**Only the shell may mint, so the shell is the one document a proxied page must not script.** A
+proxied page runs on this origin, so it can `window.open` the shell and reach into it. The shell
+therefore declares itself with `?shell=/` at registration (its own path), and it is served with
+`Cross-Origin-Opener-Policy: same-origin`: the opener is left with a reference it cannot read
+(`SecurityError` on `eval` and on `document`). A host with its own shell page must do both —
+`serve.mjs` shows the header, `index.html` the registration.
+
 ## Test
 
 ```sh
 node browser/test.mjs               # the WebSocket carrier
+node browser/mint-gate.mjs          # who may mint a token; exits 1 if a proxied page can
 node --test browser/wt.test.mjs     # the carrier's own two pieces of wire
 node --test browser/dns-wire.test.mjs
 ```

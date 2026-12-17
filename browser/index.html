@@ -22,6 +22,10 @@
       const value = params.get(name);
       if (value !== null) script.searchParams.set(name, value);
     }
+    // Which document may mint: the worker refuses every client but this one, and
+    // its path is how the worker knows. A proxied page can create `/sw` and
+    // `/swx` clients; it is not this one.
+    script.searchParams.set("shell", location.pathname);
     await navigator.serviceWorker.register(script, { scope: "/", type: "module" });
     await navigator.serviceWorker.ready;
     // The worker will not proxy a URL it did not bind: the token it answers with
