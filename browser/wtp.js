@@ -65,6 +65,14 @@ const FLAG_RESUME = 0x4;
  * capacity (draft 02 §7.1). */
 const ATTACH_RESUME = 0x1;
 
+/** The waf_client_new_flags bit FLAG_PRIMARY_RESUME: the *first* carrier is the
+ * recovery one, so its `RESUME` is the first frame after the relay's `HELLO` on
+ * the connection the client was created with. This is the shape a host that is
+ * picking a session up has — one transport, a token from someone else, and a
+ * stream id it never opened — and §7.1 asks nothing more of a recovery carrier
+ * than that ordering. It implies FLAG_RESUME. */
+const FLAG_PRIMARY_RESUME = 0x8;
+
 /** §3.5.1's capability ids the host reads back out of a `HELLO` response. */
 const CAP_SESSION_RESUME = 0x06;
 const CAP_STREAM_RESUME = 0x07;
@@ -80,15 +88,23 @@ const CAP_STREAM_RESUME = 0x07;
  * translator#40's split: the carrier's bit and the channel's bit are separate
  * claims, and the host sets only the ones its own code honours.
  */
-export function clientFlags(carrier, { datagrams = false, resume = false } = {}) {
+export function clientFlags(carrier, { datagrams = false, resume = false, primaryResume = false } = {}) {
   const bits = carrier === "webtransport" ? (datagrams ? FLAG_DATAGRAMS : FLAG_WEBTRANSPORT) : 0;
-  return resume ? bits | FLAG_RESUME : bits;
+  let flags = resume || primaryResume ? bits | FLAG_RESUME : bits;
+  if (primaryResume) flags |= FLAG_PRIMARY_RESUME;
+  return flags;
 }
 
 export class RelaySession {
   /** `options.carrier` is `"websocket"` (default) or `"webtransport"`;
    * `options.datagrams` says this session will open UDP associations, which is
-   * what offers carrier `4` (see `clientFlags`). */
+   * what offers carrier `4` (see `clientFlags`); `options.token` is a session
+   * token someone else's host handed over, which is how a session is picked up
+   * on another machine; `options.primaryResume` makes this session's first
+   * carrier the recovery one; `options.adopt` is the list of streams
+   * (`{ stream, recv, sent, flags }`) this host takes over from that token, and
+   * it is applied before any byte of the relay's `HELLO` is read — `RESUME` is
+   * composed the moment that `HELLO` arrives (§7.1). */
   constructor(relayUrl, wasmUrl = "/wtp.wasm", options = {}) {
     this.relayUrl = relayUrl;
     this.wasmUrl = wasmUrl;
@@ -152,8 +168,21 @@ export class RelaySession {
     this.mem = () => new Uint8Array(core.memory.buffer);
     this.in = core.waf_alloc(SCRATCH);
     this.out = core.waf_alloc(SCRATCH);
-    this.handle = core.waf_client_new_flags(64, 262_144, 8_388_608, 65_536, 0, 0, clientFlags(this.options.carrier, this.options));
+    // §8.4: a session this host was handed starts by presenting the token it
+    // was handed, so the copy has to be in the module's memory before the client
+    // exists. The token outlives nothing: `attach` builds its own from the chain.
+    const token = this.options.token ? Uint8Array.from(this.options.token) : null;
+    let tokenPtr = 0;
+    if (token?.length) {
+      tokenPtr = core.waf_alloc(token.length);
+      this.mem().set(token, tokenPtr);
+    }
+    this.handle = core.waf_client_new_flags(64, 262_144, 8_388_608, 65_536, tokenPtr, token?.length ?? 0, clientFlags(this.options.carrier, this.options));
+    if (tokenPtr) core.waf_dealloc(tokenPtr, token.length);
     if (!this.handle) throw new Error("waf_client_new_flags returned 0");
+    // §7.6: adopted before the relay's `HELLO` is read, because that is when the
+    // core composes `RESUME`.
+    if (this.options.adopt?.length) this.#adopt(0, this.options.adopt);
 
     const transport = await openTransport({
       relayUrl: this.relayUrl,
@@ -182,7 +211,7 @@ export class RelaySession {
    * recovery, writes are held by the core until `RESUMED` arrives; `read()`
    * resumes at the offset the relay reports.
    */
-  async reattach({ resume = true } = {}) {
+  async reattach({ resume = true, adopt = [] } = {}) {
     if (!this.core) throw new Error("reattach before the first carrier");
     this.#phase("attaching");
     const held = { id: null, early: [] };
@@ -208,6 +237,18 @@ export class RelaySession {
     if (id < 0) {
       transport.close();
       throw new Error(`waf_attach: ${id}`);
+    }
+    // §7.6: the streams this host is taking over are adopted on the carrier that
+    // will name them, before its `HELLO` is fed — `RESUME` is composed the
+    // moment that `HELLO` arrives.
+    if (adopt.length) {
+      try {
+        this.#adopt(id, adopt);
+      } catch (err) {
+        this.core.waf_close_carrier(this.handle, id);
+        transport.close();
+        throw err;
+      }
     }
     held.id = id;
     this.carriers.set(id, transport);
@@ -235,6 +276,63 @@ export class RelaySession {
     const caps = this.relayCaps(carrier);
     if (!caps) return false;
     return caps.includes(CAP_SESSION_RESUME) && caps.includes(CAP_STREAM_RESUME);
+  }
+
+  /**
+   * §7.6: adopts streams this host never held, on `carrier`, so the `RESUME`
+   * that carrier sends names them. Each entry is `{ stream, recv, sent, flags }`
+   * — the departing host's numbers, unverified here because only `RESUMED` can
+   * confirm them (§7.3). A refusal is thrown with its code, not swallowed: an
+   * adopted stream that cannot be named is a handoff that must not look like a
+   * transfer.
+   */
+  #adopt(carrier, list) {
+    if (typeof this.core.waf_resume_adopt !== "function") {
+      throw new Error("this wtp.wasm has no waf_resume_adopt: pin v1.11.0 or newer");
+    }
+    for (const s of list) {
+      const r = this.core.waf_resume_adopt(this.handle, carrier, s.stream, s.recv, s.sent, s.flags ?? 0);
+      if (r !== 0) throw wtpError(`waf_resume_adopt(stream ${s.stream})`, r);
+    }
+  }
+
+  /**
+   * §8.4: the token the next carrier of this session would present, copied and
+   * not spent. This is what a page shows to whoever is picking the session up;
+   * an empty array means the session has no chain yet.
+   */
+  sessionToken() {
+    if (typeof this.core?.waf_session_token !== "function") {
+      throw new Error("this wtp.wasm has no waf_session_token: pin v1.11.0 or newer");
+    }
+    const len = this.core.waf_session_token(this.handle, 0, 0);
+    if (len <= 0) return new Uint8Array(0);
+    const ptr = this.core.waf_alloc(len);
+    const n = this.core.waf_session_token(this.handle, ptr, len);
+    const token = this.mem().slice(ptr, ptr + n);
+    this.core.waf_dealloc(ptr, len);
+    return token;
+  }
+
+  /**
+   * §7.2: `{ sent, recv }` for a stream this session still holds, or `null` for
+   * an id it does not. These are the numbers a handoff carries, and they are the
+   * core's rather than a page's own count.
+   */
+  streamOffsets(stream) {
+    if (typeof this.core?.waf_stream_offsets !== "function") {
+      throw new Error("this wtp.wasm has no waf_stream_offsets: pin v1.11.0 or newer");
+    }
+    const ptr = this.core.waf_alloc(8);
+    const r = this.core.waf_stream_offsets(this.handle, stream, ptr);
+    if (r !== 0) {
+      this.core.waf_dealloc(ptr, 8);
+      return null;
+    }
+    const view = new DataView(this.core.memory.buffer);
+    const out = { sent: view.getUint32(ptr, true), recv: view.getUint32(ptr + 4, true) };
+    this.core.waf_dealloc(ptr, 8);
+    return out;
   }
 
   /**

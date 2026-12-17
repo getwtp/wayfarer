@@ -78,3 +78,13 @@ test("the flags word names the carrier, and the channel only when asked", () => 
   assert.equal(clientFlags("websocket"), 0, "the WebSocket carrier offers nothing (§3.5.1)");
   assert.notEqual(clientFlags("webtransport"), clientFlags("webtransport", { datagrams: true }));
 });
+
+test("the flags word says who the recovery carrier is, and never one without the other", () => {
+  // §7.1: `resume` offers the two capabilities; `primaryResume` says the first
+  // carrier is the one that recovers, which is only legal if it also offers
+  // them — so the bit can never appear alone.
+  assert.equal(clientFlags("websocket", { resume: true }), 0x4);
+  assert.equal(clientFlags("websocket", { primaryResume: true }), 0xc, "0x8 implies 0x4");
+  assert.equal(clientFlags("webtransport", { primaryResume: true }), 0xe, "the carrier, the offer, and the role");
+  assert.equal(clientFlags("websocket", { primaryResume: true }) & 0x4, 0x4, "the offer is never missing");
+});
