@@ -9,7 +9,7 @@
 // `HELLO`'s capability list (`frames.js`), because those are the host's own
 // decisions: which carrier a frame goes on, and whether the session may resume.
 
-import { PREFACE, frameAt, readHello } from "./frames.js";
+import { PREFACE, frameAt, readHello, readResumed } from "./frames.js";
 import { openTransport } from "./transport.js";
 
 const SCRATCH = 1 << 20;
@@ -108,6 +108,23 @@ export class RelaySession {
      * stream, length }`. Headers only, never a body. */
     this.wire = [];
     this.scan = new Map();
+    /** Where the session is, as a name a page can show: `"new"`, `"loading"`,
+     * `"handshake"`, `"ready"`, `"carrier-lost"`, `"attaching"`,
+     * `"resumed"`, `"failed"`, `"closed"`. A failure keeps its phase in
+     * `error.phase`, so a host shows one named step instead of a dead tab. */
+    this.phase = "new";
+    /** What the relay answered on each recovery carrier: `{ streams }` from
+     * §7.3's `RESUMED`, read for display only — the core applied it already. */
+    this.resumed = new Map();
+    /** Called with the carrier id a recovery resumed, and with `(id, error)`
+     * when a phase failed. Optional. */
+    this.onresumed = null;
+    this.onphase = null;
+  }
+
+  #phase(name) {
+    this.phase = name;
+    this.onphase?.(name);
   }
 
   /** Opens the carrier and finishes the handshake. Idempotent; retries after failure. */
@@ -122,6 +139,7 @@ export class RelaySession {
   }
 
   async #connect() {
+    this.#phase("loading");
     const bytes = await (await fetch(this.wasmUrl)).arrayBuffer();
     const { instance } = await WebAssembly.instantiate(bytes, {});
     const core = instance.exports;
@@ -144,7 +162,9 @@ export class RelaySession {
     this.transport = transport;
     this.carriers.set(0, transport);
     this.#pump(0);
+    this.#phase("handshake");
     await this.#waitUntil(() => core.waf_ready(this.handle) === 1, "handshake with the relay");
+    this.#phase("ready");
   }
 
   /**
@@ -159,6 +179,7 @@ export class RelaySession {
    */
   async reattach({ resume = true } = {}) {
     if (!this.core) throw new Error("reattach before the first carrier");
+    this.#phase("attaching");
     const held = { id: null, early: [] };
     const transport = await openTransport({
       relayUrl: this.relayUrl,
@@ -188,6 +209,7 @@ export class RelaySession {
     this.#pump(id);
     for (const bytes of held.early) this.#onMessage(id, bytes);
     await this.#waitUntil(() => this.core.waf_carrier_ready(this.handle, id) === 1, "the attach handshake");
+    if (resume && this.awaitingResumed(id)) this.#phase("awaiting-resumed");
     return id;
   }
 
@@ -226,22 +248,51 @@ export class RelaySession {
     }
   }
 
+  /**
+   * Drains every carrier the session still holds. A stream that was resumed
+   * answers on the carrier it moved to, not the primary, so a read or write
+   * that drained only carrier 0 would leave its `WINDOW` or `DATA` queued and
+   * the transfer stalled at the seam.
+   */
+  #pumpAll() {
+    for (const carrier of this.carriers.keys()) this.#pump(carrier);
+  }
+
   #onMessage(carrier, bytes) {
     this.#scan(carrier, "in", bytes);
     for (let off = 0; off < bytes.length; off += SCRATCH) {
       const piece = bytes.subarray(off, Math.min(off + SCRATCH, bytes.length));
       this.mem().set(piece, this.in);
-      const r =
-        carrier === 0
-          ? this.core.waf_on_bytes(this.handle, this.in, piece.length)
-          : this.core.waf_on_carrier_bytes(this.handle, carrier, this.in, piece.length);
+      let r;
+      try {
+        r =
+          carrier === 0
+            ? this.core.waf_on_bytes(this.handle, this.in, piece.length)
+            : this.core.waf_on_carrier_bytes(this.handle, carrier, this.in, piece.length);
+      } catch (err) {
+        // The core traps on a frame it cannot parse — a hostile relay's, or a
+        // bug's. The tab keeps its life: the session stops, named for the step
+        // it was on, rather than the page dying with the module.
+        this.#fail("wire", err);
+        return;
+      }
       if (r !== 0) {
-        this.error = wtpError("waf_on_bytes", r);
-        this.closed = true;
+        this.#fail("wire", wtpError("waf_on_bytes", r));
+        return;
       }
     }
     this.#pump(carrier);
     this.#dispatch();
+    this.#notifyAll();
+  }
+
+  /** Ends the session at a named phase, once. */
+  #fail(phase, err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+    error.phase = phase;
+    this.error = error;
+    this.closed = true;
+    this.#phase("failed");
     this.#notifyAll();
   }
 
@@ -251,14 +302,17 @@ export class RelaySession {
    * it always was.
    */
   #carrierGone(carrier) {
+    if (this.closed) return;
     if (this.core && this.options.resume && carrier >= 0) {
       this.core.waf_close_carrier(this.handle, carrier);
       this.carriers.delete(carrier);
       if (!this.lost.includes(carrier)) this.lost.push(carrier);
+      if (this.carriers.size === 0) this.#phase("carrier-lost");
       this.#notifyAll();
       return;
     }
     this.closed = true;
+    this.#phase("closed");
     this.#notifyAll();
   }
 
@@ -267,9 +321,7 @@ export class RelaySession {
       this.#carrierGone(carrier);
       return;
     }
-    this.error = err;
-    this.closed = true;
-    this.#notifyAll();
+    this.#fail("carrier", err);
   }
 
   /**
@@ -293,6 +345,20 @@ export class RelaySession {
           this.relayHello.set(carrier, { version: hello.version, caps: hello.entries.map((e) => e.id) });
         } catch {
           // A HELLO this host cannot read is the core's to refuse, not ours.
+        }
+      }
+      if (frame.type === 0x10 && dir === "in") {
+        // §7.3's answer, kept for the page to show. The core applied it before
+        // this line ran: nothing here decides what is resumed.
+        try {
+          const resumed = readResumed(buf.subarray(at, frame.end));
+          if (resumed) {
+            this.resumed.set(carrier, resumed);
+            this.#phase("resumed");
+            this.onresumed?.(carrier, resumed);
+          }
+        } catch {
+          // A malformed RESUMED is the core's to refuse.
         }
       }
       at = frame.end;
@@ -346,12 +412,25 @@ export class RelaySession {
     for (const wake of [...this.anyWaiters]) wake();
   }
 
+  /**
+   * The carrier a new stream goes on: the first one the session holds that is
+   * not still waiting for `RESUMED` (§7.1 lets nothing be opened there).
+   */
+  openCarrier() {
+    for (const id of this.carriers.keys()) if (!this.awaitingResumed(id)) return id;
+    return 0;
+  }
+
   open(host, port) {
     const hostBytes = new TextEncoder().encode(host);
     this.mem().set(hostBytes, this.in);
-    const id = this.core.waf_open(this.handle, this.in, hostBytes.length, port);
+    const carrier = this.openCarrier();
+    const id =
+      carrier !== 0 && this.core.waf_open_on
+        ? this.core.waf_open_on(this.handle, carrier, this.in, hostBytes.length, port)
+        : this.core.waf_open(this.handle, this.in, hostBytes.length, port);
     if (id < 0) throw new Error(`waf_open: ${id}`);
-    this.#pump();
+    this.#pumpAll();
     return id;
   }
 
@@ -364,7 +443,7 @@ export class RelaySession {
     this.mem().set(hostBytes, this.in);
     const id = this.core.waf_open_udp(this.handle, this.in, hostBytes.length, port);
     if (id < 0) throw new Error(`waf_open_udp: ${id}`);
-    this.#pump();
+    this.#pumpAll();
     return id;
   }
 
@@ -385,7 +464,7 @@ export class RelaySession {
     this.mem().set(bytes, this.in);
     const n = this.core.waf_send_datagram(this.handle, stream, this.in, bytes.length);
     if (n < 0) throw new Error(`waf_send_datagram: ${n}`);
-    this.#pump();
+    this.#pumpAll();
     return { sent: n === 1, limit, length: bytes.length };
   }
 
@@ -403,7 +482,7 @@ export class RelaySession {
       const n = this.core.waf_recv_datagram(this.handle, stream, this.out, room);
       if (n >= 0) {
         const bytes = this.mem().slice(this.out, this.out + n);
-        this.#pump();
+        this.#pumpAll();
         return bytes;
       }
       if (n !== WOULD_BLOCK) throw new Error(`waf_recv_datagram: ${n}`);
@@ -424,7 +503,7 @@ export class RelaySession {
         continue;
       }
       off += n;
-      this.#pump();
+      this.#pumpAll();
     }
   }
 
@@ -435,7 +514,7 @@ export class RelaySession {
       const n = this.core.waf_read(this.handle, stream, this.out, Math.min(max, SCRATCH));
       if (n > 0) {
         const bytes = this.mem().slice(this.out, this.out + n);
-        this.#pump();
+        this.#pumpAll();
         return bytes;
       }
       if (n === 0) return new Uint8Array(0);
@@ -465,7 +544,7 @@ export class RelaySession {
   closeStream(stream) {
     try {
       this.core.waf_fin(this.handle, stream);
-      this.#pump();
+      this.#pumpAll();
     } catch {
       // The session is gone; the stream went with it.
     }
