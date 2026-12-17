@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { PREFIX, mapUrl, mapRefresh, mapBody } from "./rewrite.js";
+import { PREFIX, mapUrl, mapRefresh, mapBody, openStream } from "./rewrite.js";
 
 const TARGET = "http://127.0.0.1:8080/dir/page";
 
@@ -171,4 +171,54 @@ test("an empty body is returned without loading the module", async () => {
     },
   };
   assert.equal(await mapBody("css", new Uint8Array(0), TARGET, poison), null);
+});
+
+// The JS and JSON grammars, and the streaming pass, run against the pinned wasm
+// the worker loads. The streaming calls need 0.2.0; a pinned 0.1.1 answers the
+// first case with a sentence naming the pin rather than a stack trace.
+test("a JavaScript string literal that is a URL is mapped", async () => {
+  const wasm = await rewriter();
+  const mapped = await mapBody("js", encoder.encode('fetch("/api"); const u = "rel";'), TARGET, wasm);
+  assert.equal(new TextDecoder().decode(mapped), 'fetch("/sw/http://127.0.0.1:8080/api"); const u = "rel";');
+});
+
+test("a JSON string value that is a URL is mapped and the body stays JSON", async () => {
+  const wasm = await rewriter();
+  const mapped = await mapBody("json", encoder.encode('{"url":"/api","n":1}'), TARGET, wasm);
+  const text = new TextDecoder().decode(mapped);
+  assert.equal(text, '{"url":"/sw/http://127.0.0.1:8080/api","n":1}');
+  assert.deepEqual(JSON.parse(text), { url: "/sw/http://127.0.0.1:8080/api", n: 1 });
+});
+
+test("a body fed in chunks through the streaming pass equals the buffered pass", async () => {
+  const wasm = await rewriter();
+  const body = encoder.encode('<img src="/a.png"><p>text</p><script>fetch("/api")</script>');
+  const buffered = new TextDecoder().decode(await mapBody("html", body, TARGET, wasm));
+  const stream = await openStream("html", TARGET, wasm);
+  const pieces = [];
+  try {
+    for (let at = 0; at < body.length; at += 5) {
+      const out = stream.push(body.subarray(at, at + 5));
+      if (out.length > 0) pieces.push(out);
+    }
+    const tail = stream.end();
+    if (tail.length > 0) pieces.push(tail);
+    assert.equal(stream.skipped(), 0);
+  } finally {
+    stream.close();
+  }
+  const joined = Buffer.concat(pieces.map((piece) => Buffer.from(piece)));
+  assert.equal(joined.toString("utf8"), buffered);
+});
+
+test("a stream reads back what it was given and refuses after it is closed", async () => {
+  const wasm = await rewriter();
+  if (typeof wasm.rwa_stream_open !== "function") {
+    assert.fail("browser/rewriter.wasm predates 0.2.0: pin v0.2.0 and run `node browser/fetch-rewriter.mjs --force`");
+  }
+  const stream = await openStream("css", TARGET, wasm);
+  const out = stream.push(encoder.encode("a{background:url(/bg.png)}"));
+  assert.equal(new TextDecoder().decode(out), "a{background:url(/sw/http://127.0.0.1:8080/bg.png)}");
+  stream.close();
+  assert.throws(() => stream.push(encoder.encode("x")), /the stream is closed/);
 });

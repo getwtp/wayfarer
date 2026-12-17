@@ -32,6 +32,7 @@ import { runLive } from "./live.mjs";
 import { reportLive } from "./live-report.mjs";
 import { loadManifest, chooseOrigins, fill, writeManifest } from "./live/manifest.mjs";
 import { freeSafePort } from "./ports.mjs";
+import { startRssSampler } from "./rss.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(HERE, ".out");
@@ -66,6 +67,9 @@ async function runCase(browser, engine, testCase, context) {
   page.on("console", (m) => consoleLines.push(`${m.type()}: ${m.text()}`));
   page.on("pageerror", (e) => consoleLines.push(`exception: ${e.message}`));
   const timeout = Date.now() + context.timeout;
+  // Cases that ask for a memory figure get the whole process tree sampled for
+  // their duration; the rest pay nothing.
+  const sampler = testCase.memory ? startRssSampler() : null;
 
   try {
     const target = `http://127.0.0.1:${origin.port}/`;
@@ -73,7 +77,8 @@ async function runCase(browser, engine, testCase, context) {
     await page.goto(url, { waitUntil: "domcontentloaded" });
     const frame = await waitForFrame(page, timeout);
     const snapshot = await settleFrame(frame, testCase.settle, timeout);
-    const evidence = { snapshot, origin: origin.log, console: consoleLines };
+    const memory = sampler ? sampler.stop() : null;
+    const evidence = { snapshot, origin: origin.log, console: consoleLines, memory };
     const assertions = testCase.assertions.map((a) => verdict(a, evidence));
     const failed = assertions.some((a) => a.state === "regression" || a.state === "unattributed");
     if (failed) {
@@ -100,6 +105,7 @@ async function runCase(browser, engine, testCase, context) {
       console: consoleLines,
     };
   } finally {
+    if (sampler) sampler.stop();
     await browserContext.close();
     await origin.close();
   }

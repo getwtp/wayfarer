@@ -158,13 +158,32 @@ export function decoderFor(framing) {
   return makeBodyDecoder("close");
 }
 
-// A body worth rewriting is markup or CSS, whole, with no encoding standing
-// between its bytes and the grammar the pass reads.
+// A body worth rewriting is one the pass has a grammar for, whole, with no
+// encoding standing between its bytes and that grammar. `content-range` is a
+// slice, not a document: its bytes are the origin's slice and mapping a
+// fragment would break its range arithmetic.
+const TYPES = [
+  ["text/html", "html"],
+  ["text/css", "css"],
+  ["application/json", "json"],
+  ["text/javascript", "js"],
+  ["application/javascript", "js"],
+  ["application/x-javascript", "js"],
+  ["text/ecmascript", "js"],
+  ["application/ecmascript", "js"],
+  ["text/jscript", "js"],
+  ["text/livescript", "js"],
+];
+
 export function bodyType(headers) {
   if (headers.has("content-range") || headers.has("content-encoding")) return null;
-  const type = (headers.get("content-type") ?? "").toLowerCase();
-  if (type.startsWith("text/html")) return "html";
-  if (type.startsWith("text/css")) return "css";
+  const type = (headers.get("content-type") ?? "").toLowerCase().split(";")[0].trim();
+  for (const [prefix, kind] of TYPES) {
+    if (type === prefix) return kind;
+  }
+  // `application/ld+json`, `application/vnd.api+json`: a structured-data type
+  // whose body is JSON.
+  if (type.startsWith("application/") && type.endsWith("+json")) return "json";
   return null;
 }
 

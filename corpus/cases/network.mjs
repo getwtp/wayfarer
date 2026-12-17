@@ -163,4 +163,46 @@ export default [
       { check: "element-text", key: "rangeStatus", value: "206" },
     ],
   },
+
+  {
+    // A URL-bearing field in a JSON body. The body is rewritten by the JSON pass
+    // and has to stay valid JSON: the page parses it, takes the URL out, and
+    // fetches it. A body that stopped being JSON would fail at the parse; one
+    // whose URL field was not mapped would leave the prefix.
+    id: "json-string-url",
+    channels: ["fetch", "routing"],
+    settle: { fact: "body" },
+    page: () => ({
+      "/": page(
+        "corpus json url",
+        `<p data-wf="url">pending</p><p data-wf="body">pending</p><p data-wf="parsed">pending</p>
+         <script>
+           (async () => {
+             const raw = await (await fetch("data.json")).text();
+             let parsed;
+             try {
+               parsed = JSON.parse(raw);
+               window.__wf = { parsed: "valid", url: parsed.url };
+             } catch (err) {
+               window.__wf = { parsed: "invalid: " + err.message };
+               return;
+             }
+             const body = (await (await fetch(parsed.url)).text()).trim();
+             document.querySelector('[data-wf="url"]').textContent = parsed.url;
+             document.querySelector('[data-wf="body"]').textContent = body;
+             document.querySelector('[data-wf="parsed"]').textContent = "valid";
+             window.__wf = { parsed: "valid", url: parsed.url, body };
+           })();
+         </script>`,
+      ),
+      "/data.json": json({ url: "/api/from-json", note: "the URL is a value" }),
+      "/api/from-json": text("text/plain", "json-string-ok"),
+    }),
+    assertions: [
+      { check: "element-text", key: "parsed", value: "valid" },
+      { check: "element-matches", key: "url", pattern: "^/sw/http://127[.]0[.]0[.]1:" },
+      { check: "element-text", key: "body", value: "json-string-ok" },
+      { check: "origin-saw", path: "/api/from-json", via: "worker" },
+    ],
+  },
 ];
