@@ -107,7 +107,8 @@ Binding rules:
 The core gains a session/carrier split rather than a second protocol. Keep modules small
 per `AGENTS.md`: session state, stream table and replay buffers separate from carrier
 state, framing and messages. The host owns carrier I/O; the core tells the host which
-carrier each outbound frame belongs to.
+carrier each outbound frame belongs to. The `waf_*` calls the host drives that through
+are [the translator API](design/002-translator-api.md).
 
 ### A3. UDP and datagrams
 
@@ -181,7 +182,10 @@ Session resumption and stream resumption ship separately behind their own capabi
 
 This is deliberately harder than reconnecting. The gate is a mid-transfer carrier drop
 with a byte-identical result, plus replay, expiry and memory-bound tests; if the memory
-gate fails, ship session resumption and keep stream resumption off.
+gate fails, ship session resumption and keep stream resumption off. Ordering is
+load-bearing for the reason [phase guards](design/007-phase-guards.md) sets out: `RESUME`,
+`RESUMED` and a new `CONNECT` are each well formed whenever they arrive, and legal only
+after the message before them.
 
 ### A6. Rust production relay
 
