@@ -74,6 +74,38 @@ const origin = http.createServer((req, res) => {
 await new Promise((r) => origin.listen(0, "127.0.0.1", r));
 const originPort = origin.address().port;
 
+// --- the second origin: the one a proxied page must never reach -------------
+//
+// A different *name* on purpose. The jar is keyed by hostname, so 127.0.0.1 and
+// localhost are two credentials' worth of separation even though one machine
+// answers both; a test that used two ports would be testing the jar's key, not
+// the worker's boundary.
+const VICTIM_PAGE = `<!doctype html>
+<html><head><meta charset="utf-8"><title>victim page</title></head>
+<body><h1 id="title">victim page</h1><p id="secret">nothing</p></body></html>`;
+
+const victimLog = [];
+const victim = http.createServer((req, res) => {
+  victimLog.push({ url: req.url, cookie: req.headers.cookie ?? null });
+  if (req.url === "/") {
+    // The cookie is planted here, through the worker, so the jar holds it under
+    // `localhost` before anything tries to reach it.
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "set-cookie": "session=the-victim-cookie; Path=/",
+    });
+    res.end(VICTIM_PAGE);
+  } else if (req.url === "/secret") {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(`victim sees ${req.headers.cookie ?? "nothing"}`);
+  } else {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("no\n");
+  }
+});
+await new Promise((r) => victim.listen(0, "127.0.0.1", r));
+const victimPort = victim.address().port;
+
 // --- relay + harness --------------------------------------------------------
 
 const relay = createRelay({ allowPorts: null, allowPrivate: true });
@@ -163,11 +195,60 @@ try {
       page.close();
     }
   });
+
+  // The worker's boundary, not the jar's key. A page it proxied from one origin
+  // runs on the harness origin, so `/sw/<target>` is a request it is allowed to
+  // write; today the worker maps it and attaches that target's stored cookie
+  // without ever asking who is asking. Two names on one machine, because the
+  // jar is keyed by hostname and a test over two ports would prove the wrong
+  // thing.
+  await test("a page proxied from one origin cannot reach another origin's cookie", async () => {
+    const relayParam = encodeURIComponent("ws://127.0.0.1:" + relayPort);
+    const victimBase = `http://localhost:${victimPort}`;
+    const open = async (target) => {
+      const page = await openPage(
+        browser,
+        `${harnessBase}/?relay=${relayParam}&target=${encodeURIComponent(target)}`,
+      );
+      await poll(page, SNAPSHOT, (s) => s && s.title === "victim page");
+      page.close();
+    };
+    // The positive control: the jar carries the victim's cookie on a second
+    // visit, so a refusal below is the worker's boundary and not an empty jar.
+    await open(victimBase + "/");
+    await open(victimBase + "/");
+    const planted = victimLog.filter((r) => r.cookie && r.cookie.includes("the-victim-cookie"));
+    if (planted.length === 0) throw new Error("the jar never carried the victim's cookie, so nothing is being tested");
+
+    const page = await openPage(
+      browser,
+      `${harnessBase}/?relay=${relayParam}&target=${encodeURIComponent("http://127.0.0.1:" + originPort + "/")}`,
+    );
+    try {
+      await poll(page, SNAPSHOT, (s) => s && s.title === "wayfarer origin");
+      // Sent from the proxied page's own window: exactly what one of its scripts
+      // would send, and the harness may evaluate it because the page is served
+      // on the harness origin.
+      const reach = await page.evaluate(`(async () => {
+        const frame = document.getElementById("page");
+        const url = ${JSON.stringify("/sw/" + encodeURIComponent(victimBase + "/secret"))};
+        const response = await frame.contentWindow.fetch(url);
+        return { status: response.status, body: (await response.text()).slice(0, 160) };
+      })()`);
+      if (reach.status === 200) {
+        throw new Error(`a proxied page reached another origin through the worker: ${reach.body}`);
+      }
+      return `refused with ${reach.status}`;
+    } finally {
+      page.close();
+    }
+  });
 } finally {
   await browser.close();
   harness.server.close();
   relayServer.close();
   origin.close();
+  victim.close();
 }
 
 console.log(`\n${passed}/${passed + failed} passed`);
