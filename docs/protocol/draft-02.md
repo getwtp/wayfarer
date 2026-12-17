@@ -311,7 +311,7 @@ The stream-reattach handshake. Available only when both sides advertised `sessio
 
 ### 7.1 When it runs
 
-A client that attaches a carrier to an existing session with a `session` token, on a version-2 carrier, **MUST** send `RESUME` as the first frame after the relay's `HELLO` when both sides advertised `stream-resume`. That is the only implementable order: the client's `HELLO` is answered by the relay's `HELLO`, and only that frame tells the client that `stream-resume` was negotiated. The client **MUST** send nothing else on the carrier before `RESUMED`. Both halves exchange their per-stream state *before* any retransmission, so that neither side guesses what the other already has.
+A client that attaches a carrier to an existing session with a `session` token, on a version-2 carrier, **MUST** send `RESUME` as the first frame after the relay's `HELLO` when both sides advertised `stream-resume` and the attach is a recovery — one made because the carrier its streams were on is gone, whether or not it retains any of them. An attach that only adds capacity, made while the session's other carriers are alive, sends no `RESUME` (§7.5). That is the only implementable order: the client's `HELLO` is answered by the relay's `HELLO`, and only that frame tells the client that `stream-resume` was negotiated. The client **MUST** send nothing else on the carrier before `RESUMED`. Both halves exchange their per-stream state *before* any retransmission, so that neither side guesses what the other already has.
 
 ```mermaid
 sequenceDiagram
@@ -325,7 +325,7 @@ sequenceDiagram
   C->>R: DATA from the offset the relay reported
 ```
 
-A client with nothing to resume still sends `RESUME` with `count = 0`, meaning "I retain no streams". A client that omits `RESUME` on a session where it promised `stream-resume` does not wedge the session: the relay treats every retained stream as not resumed, drops them, and the carrier proceeds normally.
+A recovery with nothing to resume still sends `RESUME` with `count = 0`, meaning "I retain no streams". A client that omits `RESUME` on a session where it promised `stream-resume` does not wedge the session: the relay treats every retained stream as not resumed, drops them, and the carrier proceeds normally. A client whose new carrier's `HELLO` did not negotiate `stream-resume` sends no `RESUME`, and that is a downgrade its retained streams cannot survive: it resets every one of them `INVALID_STREAM`, as if each were absent from `RESUMED` (§7.4), and the carrier then carries new streams normally.
 
 ### 7.2 `RESUME` payload
 
@@ -350,7 +350,7 @@ Identical layout, same field meanings, from the relay's side. One layout for bot
 ### 7.4 Rules
 
 - **Surviving streams are listed.** A stream the relay still retains **MUST** appear with its own `recv_offset` (what it received from the client) and `sent_offset` (what it sent to the client); those two numbers are exactly what the client needs to resume both directions without overlap.
-- **Absent means dead.** A stream in `RESUME` that is absent from `RESUMED` is reset locally by the client with `INVALID_STREAM` (0x0006) and **MAY** be retried with a new `CONNECT` and a new id. The relay **MUST** omit a stream it dropped for its retention budget, and it tells the client nothing beyond the omission, so a budget eviction and an unknown id look the same on the wire on purpose.
+- **Absent means dead.** A stream in `RESUME` that is absent from `RESUMED` is reset locally by the client with `INVALID_STREAM` (0x0006) and **MAY** be retried with a new `CONNECT` and a new id. The relay **MUST** omit a stream it dropped for its retention budget, and it tells the client nothing beyond the omission, so a budget eviction and an unknown id look the same on the wire on purpose. The client **MUST NOT** re-open it under the same id, silently or otherwise (§8.5): the retry above is a new `CONNECT` with a new id, so a consumer observes a stream that ended and never one that restarted itself. An empty `RESUMED` is that same answer once for every stream the client listed.
 - **A stream that ended during the gap is present, with its end state.** The relay **MUST** include an entry with `flags` bit0, bit1 or bit2 set and the offsets frozen, rather than omitting it, so the client learns the stream ended rather than losing it. `code` carries the reset code when the origin reset it during the gap.
 - **A stream the client already finished is omitted.** A stream whose terminal state the client has already observed — its `RESET` was delivered — is omitted from `RESUMED`, because telling a client to resume a stream it has finished is a second answer to a question it already has.
 - **Impossible offsets are a stream fault.** `recv_offset` greater than the peer's own `sent_offset`, an offset below bytes the receiver has already consumed and discarded, or a repeated `stream` id in one frame, is a protocol error **on that stream**: `RESET` it with `PROTOCOL_VIOLATION` and do not resume it. It is never a silent overlap and never a connection fault.
@@ -360,17 +360,30 @@ Identical layout, same field meanings, from the relay's side. One layout for bot
 - **The buffer holds what a carrier took, and only that.** Its range ends at the last byte this side has *handed to a carrier*: bytes read from an origin and still waiting for a carrier are not in it. They are in the hand that read them and will follow on the new carrier. A buffer that counted them would have the resume replay bytes the reader still owes, and the peer would receive them twice; one that forgot them would lose them. The two ranges must be disjoint by construction, not by luck. A replay buffer **MAY** also hold origin bytes a carrier has not yet taken; the offset a client reports is what that carrier took, and replay starts there, never at `read`.
 - **New streams wait.** A `CONNECT` that arrives before `RESUMED` is `RESET` with `PROTOCOL_VIOLATION` and its id is consumed. The client **MUST NOT** send one.
 - **Once per carrier.** A second `RESUME` on one carrier is `ERROR`/`PROTOCOL_VIOLATION`.
+- **`RESUMED` is the answer as sent.** The relay **MUST** list what it still retains when it writes the frame, so a stream its grace window or its budget drops while the handshake is in flight is absent from the answer rather than listed with offsets it will not honour. The client takes the answer as final and applies the absent case above, never a protocol fault.
 - **Only the client sends `RESUME`.** `RESUME` is the client's half of the handshake and the relay answers it with `RESUMED`; the relay **MUST NOT** send `RESUME` or initiate the exchange. A client that receives `RESUME` answers `ERROR`/`PROTOCOL_VIOLATION`, because a peer that sends it has the two roles backwards.
 - **Only when negotiated.** A `RESUME` on a connection that did not negotiate `stream-resume` is `ERROR`/`PROTOCOL_VIOLATION` (draft 01 §5: a frame type that must be understood is declared in caps).
 - **Ids are the session's.** A resumed stream keeps its id. Nothing in the handshake renumbers anything (§8.5).
 
 ### 7.5 Fencing
 
-If the carrier the session was on is still alive when its token is presented on a new carrier, the relay **MUST** fence the old one: every stream moves to the new carrier atomically, and the old carrier is closed rather than drained.
+If a carrier the session's streams were on is still alive when `RESUME` names those streams on a new carrier, the relay **MUST** fence it: every stream the `RESUME` moves arrives on the new carrier atomically, and the carrier it came off is closed rather than drained. Fencing is scoped to the carrier a `RESUME` moves streams off, never to every carrier sharing the token. A carrier that attaches with the session's token and sends no `RESUME` is not fenced: it joins the session, the streams on other carriers stay where they are, and that is how capacity is added (§8.4, §16.1).
 
 Closing, not `GOAWAY`, and that is deliberate. Draft 01 §4.7 makes `GOAWAY`'s `last_stream` implicitly reset every id above it — which would reset precisely the streams that have just moved. A fenced carrier therefore ends with a transport close, and the client learns the outcome from `RESUMED` on the new carrier. `GOAWAY` remains the right frame for a carrier that is draining without resumption (§8.6).
 
+A client **MUST NOT** send `RESUME` while the carrier it would move streams off is alive and it only wants capacity: that fences its own live carrier, and the attach it wanted is the same attach with the frame omitted (§7.1).
+
 A close is abrupt, so it may reach the client as a close or as a transport reset, and bytes the fenced carrier had already written may still arrive on it. Neither is an error: a client that has resumed a stream **MUST** close the fenced carrier once `RESUMED` has given the stream a home, discards whatever that carrier carried, and takes the stream's state from `RESUMED` (§7.3). Closing it is not optional: a client that keeps writing to a fenced carrier after the stream has moved is the split-brain write fencing exists to prevent. A client **MUST NOT** treat a reset on a fenced carrier as a session failure, and a relay **MUST NOT** wait for the fenced carrier to drain before it answers.
+
+### 7.6 What the client keeps
+
+A client resumes from its own memory, not from the carrier it lost: the session token from the last `HELLO` response, the id of every stream it still knows, and, per stream, the two offsets it counted itself (§7.2). Those three things are the whole of a resume — there is no fourth — and a client that keeps them anywhere a carrier's death discards has nothing to send.
+
+The token exists only in the relay's `HELLO` response, so a client **MUST** store it as that frame is read. A dying carrier's `HELLO` cannot be consulted afterwards: by the time the client knows the carrier is gone, the frame went with it.
+
+A client **MUST NOT** keep the token it presented. The response that answered it invalidated it (§8.4), so a second presentation is replay and yields a fresh session with no old state; what the client stores is always the token from the most recent `HELLO` response, whichever carrier produced it.
+
+Retained bytes have one lifetime: from the moment a carrier takes them to the moment they cannot be asked for again. A client **MAY** drop everything below an offset a `RESUMED` reports as received, because those bytes are behind the peer, and it **MUST** hold the rest until the stream ends, because nothing else tells it what the relay still needs. Its own retention therefore has no window to tune; dropping early is `RESET` with `INTERNAL` (§7.4), not a smaller buffer. A stream whose terminal `RESET` the client has observed is not listed in `RESUME` at all (§7.4).
 
 ## 8. Session and carriers
 
@@ -410,10 +423,11 @@ The values, their transports and their frame mapping are in §3.5.1. Two propert
 ### 8.4 Session tokens
 
 - The token is the `session` field of `HELLO`: opaque, at most 16 bytes (§4.1), issued by the relay.
-- **Rotation.** Every `HELLO` response issues a fresh token and invalidates the one presented. A token is therefore single-use.
+- **Rotation.** Every `HELLO` response issues a fresh token and invalidates the one presented. A token is therefore single-use. That is an obligation on the client as much as a promise by the relay: it **MUST** replace the token it holds with the one in the response, and it **MUST NOT** present the same token twice. A carrier that dies before its `HELLO` is read leaves the client holding the token it presented, which is already dead, and its next attach is a fresh session.
 - **Chain.** A client attaches the next carrier with the token from the previous `HELLO`, which is what makes one session span several carriers without a second authentication.
-- **Fail closed.** An invalid, expired or replayed token grants no old state. The relay **MUST** start a fresh session and give the client no oracle about which of the three it was: the `HELLO` is well-formed and the absence of resumed streams is the only signal. The client falls back to opening new streams.
+- **Fail closed.** An invalid, expired or replayed token grants no old state. The relay **MUST** start a fresh session and give the client no oracle about which of the three it was: the `HELLO` is well-formed and the absence of resumed streams is the only signal. The client falls back to opening new streams. The shape it sees is not a timeout or a close: the attach succeeds, the `HELLO` is well-formed, the `RESUMED` answering its `RESUME` carries `count = 0`, and every stream it listed is absent and so reset `INVALID_STREAM` (§7.4). Nothing here is carrier- or connection-scoped, and a client that treats the empty `RESUMED` as a fault turns an expiry into an outage.
 - **Consumption is atomic.** Two carriers presenting the same token must not both join; the second is a fresh session.
+- **A token names a session, never a carrier.** Several carriers may be attached to one session, each joining with the chain's current token. What separates joining a session from recovering streams in it is `RESUME`, not the token (§7.5): a carrier that sends none is adding capacity, and one that sends it is moving streams.
 - **Retention is bounded.** The relay keeps retained streams for a configurable grace window with a maximum retained count and byte cap. When a budget is hit the oldest are dropped and, being absent from `RESUMED`, they are reset at the client (§7.4).
 
 ### 8.5 Stream ids
@@ -612,7 +626,7 @@ to argue about, so a point figure here would be false precision.
 - **A stream stays pinned to the carrier that carried its `CONNECT` for life**
   (§8.3). A relay **MUST NOT** move a live stream between carriers outside
   `RESUME`/`RESUMED`; a client that wants more capacity attaches a second carrier
-  with the token and opens new streams on it.
+  with the token, sending no `RESUME` (§7.5), and opens new streams on it.
 - **Why.** One stalled stream costs the other 63 nothing measurable on either
   relay: the stalled and unstalled ranges overlap completely on both —
   `22.65–26.40` against `24.02–27.07` s on the Node reference, `22.94–24.53`
