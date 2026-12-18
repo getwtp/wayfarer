@@ -30,6 +30,11 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `probe.html`, `probe.js` | The page `test-webtransport.mjs` drives: many streams at once, one of them never read, and raw `HELLO`s for the refusal checks. Not part of the proxy. |
 | `cdp.mjs` | Launch, open a page, evaluate, poll — shared by both browser gates. |
 | `mint-gate.mjs` | The mint gate over the shapes a proxied page can really create: `about:blank`, `/sw`, `/swx`, the worker's own script URL (each carrying the worker's query), and the shell document itself. A refusal is the pass; a mint spends the token against a second origin and fails the run. |
+| `sandbox/boot.js` | The origin sandbox's page half: a classic script the worker puts first in every proxied document, which makes the document's own URL, base and referrer, resolved relative URLs, CSSOM, stacks, resources, `Response.url` and `MessageEvent.origin` agree with the URL the document believes it is on. Derived from `location`, never told: it is handed no prefix and no origin. |
+| `sandbox/attach.js` | The origin sandbox's worker half: the tag `sandbox/boot.js` is loaded from (with the document's cookie snapshot as base64url bytes), and the channel `document.cookie` talks over. It answers only for the origin a client's own URL and token bind. |
+| `sandbox/origin.mjs` | The two real origins the isolation suite runs against, each recording the `Cookie:` line it received. |
+| `sandbox/test.mjs` | Cookies reach the site that set them and no other; storage is per tab and per site; a page's patch and a revert leave the sandbox working. |
+| `sandbox/attach.test.mjs` | `node --test`: where the injected tag goes, and what it carries. |
 | `leak/corpus.js` | The origin-leak corpus: 33 ways a page can learn where it is, read from inside the page — location and its ancestor forms, the document's URL, referrer and base, relative URLs resolved through an anchor, a form and a submit button, CSSOM, both stack flavours, `import.meta.url`, a worker global, fetch's resolved and rejected URLs, performance entries, and `postMessage`'s origin as both ends see it. Served by the origin, so its own relative URLs travel the prefix. |
 | `leak/oracle.js` | The verdict, and the only place that decides: which harvester strings a value carries, and whether it agrees with a direct load of the same page. Names the surface, the value and the case in every failure. |
 | `leak/run.mjs` | Three passes over one corpus in one browser: the page under the prefix, the same page straight from its origin, and that baseline with one surface patched by the runner to expose the prefix — which the harness has to catch. |
@@ -79,6 +84,21 @@ they have to be mapped: a `Location` or `Refresh` in the head by `rewrite.js`, a
 the URL-bearing attributes and CSS `url()` values in a body by
 [getwtp/rewriter](https://github.com/getwtp/rewriter), whose release asset
 (`rewriter.wasm`, pinned by `browser/fetch-rewriter.mjs`) the worker calls.
+
+## The origin sandbox
+
+The worker puts one script first in every proxied document. It closes 19 of the 33
+surfaces the origin-leak corpus reads, and the 14 that remain are one architecture
+problem and one rewriter problem, named in
+[design/008](../docs/design/008-origin-sandbox.md): `location`, `document.location`
+and a worker global's `location` are `[LegacyUnforgeable]`, so a document on the
+proxy origin cannot deny what origin it has, and `import.meta.url` is syntax bound
+to the module record.
+
+Cookies live in `jar.js` and nowhere else: `document.cookie` is a view of it,
+refreshed by the jar's own answer, and a channel answers only for the origin the
+client's URL and token bind. `localStorage` and `sessionStorage` are per document,
+which is per tab and per site.
 
 What is still out of reach, and named rather than hidden:
 
@@ -143,7 +163,11 @@ node browser/mint-gate.mjs          # who may mint a token; exits 1 if a proxied
 node browser/leak/run.mjs           # can a proxied page see the proxy? 33 surfaces, and
                                     # a planted leak it has to catch
 node browser/leak/run.mjs --expect=clean   # the sandbox's gate: no surface may name the
-                                           # proxy. Red until there is a sandbox to judge.
+                                           # proxy, and every surface must agree with a
+                                           # direct load. 19 of 33 pass; the other 14 are
+                                           # named in design/008.
+node browser/sandbox/test.mjs              # cookies and storage per tab and per site,
+                                           # and patching that survives a page's patch
 node --test browser/wt.test.mjs     # the carrier's own two pieces of wire
 node --test browser/dns-wire.test.mjs
 ```

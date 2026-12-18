@@ -264,9 +264,16 @@ Built: the harness is `browser/leak/` — 33 surfaces read from inside a page un
 and three passes in one browser: the page through the prefix, the same page straight from its
 origin, and that baseline with one surface patched by the runner to expose the prefix, which
 the harness has to catch and name. The `origin-leak` CI job runs it on every push. It judges
-the proxied pass `exposed` today because there is no sandbox yet: every surface must show the
-proxy origin, so a surface that comes back clean is a case that never looked. The claim itself
-is `--expect=clean`, and its current output is the list of what the sandbox has to hide.
+the proxied pass `exposed`: every surface must show the proxy origin, so a surface that comes
+back clean is a case that never looked. The claim itself is `--expect=clean`.
+
+Built since: the origin sandbox — one injected classic script that closes 19 of the 33
+surfaces, cookie and storage isolation per tab and per site, and a suite for patching that
+survives a page's own patch and a revert. The 14 that remain are named with owners in
+[design/008](design/008-origin-sandbox.md); 12 of them are one architecture problem (a
+document on the proxy origin cannot deny what origin it has), one is `import.meta.url`, and
+one is what our own shell sees as the page's origin. The `exposed` pass stands the sandbox
+down so every surface is still measured on every push.
 
 - **Router**: service-worker request classification, URL mapping with history/reload,
   routing to the engine and per-tab cache key (session, profile, rewrite version).
