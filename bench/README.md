@@ -106,39 +106,40 @@ through `POSTHOUSE_DIR`, `POSTHOUSE_BIN`, or the `posthouse/` checkout CI makes;
 the benches that measure the relay alone (its soak, its carrier gates,
 WebTransport coupling) live in that repository and are invoked by path.
 
-CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node 22.23.5), 2026-12-16, the range
-of 3 trials; every run byte-identical:
+Run 50353251425 (`posthouse` v0.1.6, ubuntu-26.04, AMD EPYC 7763 64-Core, Node
+22.24.0, 2026-12-18), the range of 3 trials; every run byte-identical:
 
 | 64 × 256 KiB, 1% loss, 40 ms RTT | Node reference | Rust relay (`posthouse`) |
 |---|---|---|
-| one carrier, no stalled stream | 24.02–27.07 s | 24.95–25.33 s |
-| one carrier, one stalled stream | 22.65–26.40 s | 22.94–24.53 s |
-| two carriers, one stalled stream | 12.29–14.10 s (1.94×) | 11.77–12.57 s (2.00×) |
-| stalled stream alone on its own carrier | 23.45–26.46 s | 23.07–25.30 s |
-| peak sampled relay RSS | 128–157 MiB (in-process, counts the client too) | 20.9–24.5 MiB |
+| one carrier, no stalled stream | 21.96–23.95 s | 20.76–23.60 s |
+| one carrier, one stalled stream | 23.95–24.90 s | 23.42–25.87 s |
+| two carriers, one stalled stream | 12.03–12.85 s (1.99×) | 11.30–13.55 s (2.02×) |
+| stalled stream alone on its own carrier | 23.43–24.53 s | 21.28–25.23 s |
+| peak sampled relay RSS | 139–161 MiB (in-process, counts the client too) | 18.3–19.6 MiB, over a 4.0 MiB idle relay |
 
 The rows are ranges and not medians on purpose: the spread here is wider than the
 differences between the rows the measurement is used to argue about, so a point
-figure would be false precision.
+figure would be false precision. The carrier ratio in brackets is the bench's
+own: the stalled one-carrier median over the two-carrier median. `coupling.mjs`
+starts a `posthouse` per trial and hedges each row's peak against that relay's
+idle baseline (`wayfarer#87`), which is why the Rust column is no longer a
+lifetime peak.
 
-The `posthouse` peak in that last row is one relay read across all four
-configurations, so like the WebTransport column above it is a lifetime peak and
-each row inherits the ones before it (`wayfarer#87`). `coupling.mjs` now starts a
-`posthouse` per trial and reports each row's peak against that relay's idle
-baseline; the ranges above are from before that change and are kept only as the
-CI host's order of magnitude.
+**A stalled stream costs its neighbours nothing measurable on the Node
+reference; on the Rust relay this run is the widest reading yet, and it is
+published as it came out.** The Node reference moves +3.3% behind the stall
+(23564 → 24332 ms) with the two rows sharing their range. `posthouse` moves
++16.1% (21658 → 25140 ms), its stalled median above the unstalled row's whole
+range, with the two ranges still overlapping by 0.2 s. Earlier runs of the same
+bench on the previous host gave −1.7%, −3.6%, +9.8% and −1.9%, so the sign has
+never been stable and three trials cannot separate a real cost from a bad
+window. It is flagged, not explained. Per-stream flow control is what bounds the
+effect in the design — an unread stream can hold one 256 KiB stream window, 3% of
+the 8 MiB session window, and nothing else — and that argument is about the
+wire, not about this measurement.
 
-**A stalled stream costs its neighbours nothing measurable.** The stalled and
-unstalled ranges overlap completely on both relays, and the sign of the
-difference is not stable: the same bench on the same host has given −1.7%, −3.6%,
-+9.8% and −1.9% across runs. No percentage is quoted, because a number smaller
-than its own error bar is not a measurement. Per-stream flow control is what
-bounds the effect: an unread stream can hold one 256 KiB stream window, 3% of the
-8 MiB session window, and nothing else. Both relays agree, so this is a property
-of the wire design, not of an implementation.
-
-**What a second carrier recovers is capacity, not stall immunity.** 1.94× on
-Node and 2.00× on Rust: the other 63 finish in about half the time because two
+**What a second carrier recovers is capacity, not stall immunity.** 1.99× on
+Node and 2.02× on Rust: the other 63 finish in about half the time because two
 carriers have two congestion windows, not because the stall moved. The isolated
 variant — the stalled stream alone on one carrier, all 63 on the other — lands at
 the one-carrier time, which is the control that says the stall was never the
@@ -191,17 +192,22 @@ total in-flight data through the 8 MiB session window, so the gate crosses the
 window instead of sitting on it.
 
 getwtp/posthouse's `bench/coupling-wt.mjs` runs the same shape at 32 streams × 256 KiB, 5%
-datagram loss and no added propagation delay. Completion, CI bench host
-2026-12-16, median of 3 trials, every moving stream checked byte for byte:
+datagram loss and no added propagation delay. Completion, run 50353251425
+(`posthouse` v0.1.6, ubuntu-26.04, AMD EPYC 7763 64-Core, Node 22.24.0,
+2026-12-18), median of 3 trials, every moving stream checked byte for byte:
 
-| | completion |
-|---|---|
-| no stalled stream | 2.19 s `[2.03..2.41]` (3.54 MiB/s) |
-| one stalled stream | 2.15 s `[2.05..2.33]` (3.61 MiB/s) |
+| | completion | datagrams dropped |
+|---|---|---|
+| no stalled stream | 2.51 s `[2.26..2.78]` (3.18 MiB/s) | 810 |
+| one stalled stream | 2.67 s `[2.56..2.82]` (2.90 MiB/s) | 789 |
 
-One stalled stream costs its 31 neighbours −2.0%, which is inside the trial range
-and in the wrong direction: the per-stream layout has no measurable stall cost at
-this concurrency.
+Both rows finished with every byte identical. One stalled stream costs its 31
+neighbours +6.4% (2514 → 2674 ms), the other direction from the −2.0% this bench
+gave on the 2026-12-16 host; the trial ranges overlap, so three trials do not
+resolve it and the per-stream layout's stall cost at this concurrency stays
+unmeasured rather than zero. The absolute rates are not comparable across the
+two hosts either: 3.54 MiB/s there against 3.18 MiB/s here, same 32 streams at
+5% datagram loss with no added delay.
 
 **Memory: a stalled stream costs nothing measurable, and the RSS that was
 published here was the bench.** A process's `PeakWorkingSet64` is a *lifetime*
@@ -242,9 +248,9 @@ carried is withdrawn above.
 
 **Do not compare this row with the WebSocket carrier's.** The two use different
 parameters — 32 streams at 5% loss with no added delay here, 64 streams at 1%
-loss with 40 ms RTT there — so the 3.54 MiB/s above and the 0.62–0.71 MiB/s in
-the §16 table are not a comparison of carriers. A like-for-like run is a separate
-piece of work.
+loss with 40 ms RTT there — so the 3.18 MiB/s above and the 0.6–0.7 MiB/s of the
+one-carrier rows in the §16 table are not a comparison of carriers. A
+like-for-like run is a separate piece of work.
 
 One limit found while building that bench, now fixed:
 
@@ -301,34 +307,43 @@ bytes precede a live parent's.
 ## Published throughput and memory — the CI bench host
 
 The numbers below are a run of [`.github/workflows/bench.yml`](../.github/workflows/bench.yml)
-on GitHub's `ubuntu-latest` image (`ubuntu-26.04`, AMD EPYC 9V74, Node 22.23.5)
-on **2026-12-16**, not a local build. Reproduce with:
+on the `posthouse` `v0.1.6` pin — [run 50353251425](https://github.com/getwtp/wayfarer/actions/runs/50353251425) —
+on GitHub's `ubuntu-latest` image (`ubuntu-26.04`, AMD EPYC 7763 64-Core, Node 22.24.0)
+on **2026-12-18**, not a local build. Reproduce with:
 
 ```sh
 gh workflow run bench.yml      # or push a tag matching bench-*
 ```
 
 Wall-clock rates on a shared runner are a distribution: the Rust relay's own
-range is 370–1414 MiB/s across seven interleaved trials. The per-core claim is
+range is 823–1128 MiB/s across seven interleaved trials. The per-core claim is
 therefore **MiB per relay-CPU-second**, the relay process's own `utime + stime`,
 which the client and the kernel copy cannot flatter. Trials are interleaved by
 trial, not by relay, so a drift hits both equally.
+
+Every absolute figure in this section is a property of that host. The set this
+one replaces was measured on an EPYC 9V74 against the in-tree `relayd/` at
+`7a016898`, before the relay moved to `getwtp/posthouse`, so it is a different
+machine and a different tree; no row below is a comparison with it.
 
 ### Throughput, one stream
 
 | 256 MiB, Rust `wtp` client, 7 trials | Node reference | Rust relay, 1 thread | Ratio |
 |---|---|---|---|
-| wall median | 656.4 MiB/s (459–744) | 885.8 MiB/s (370–1414) | 1.35× |
-| per relay-CPU-second | 557 MiB/s | 1422 MiB/s | **2.55×** |
+| wall median | 507.9 MiB/s (325–586) | 977.1 MiB/s (823–1128) | 1.92× |
+| per relay-CPU-second | 474 MiB/s | 1067 MiB/s | **2.25×** |
 
 | 128 MiB, Node WTP client, 5 trials | Node reference | Rust relay, 1 thread | Ratio |
 |---|---|---|---|
-| wall median | 633.7 MiB/s (321–667) | 653.1 MiB/s (607–723) | 1.03× |
-| per relay-CPU-second | 582 MiB/s | 1422 MiB/s | **2.44×** |
+| wall median | 507.9 MiB/s (236–566) | 592.6 MiB/s (464–627) | 1.17× |
+| per relay-CPU-second | 441 MiB/s | 1164 MiB/s | **2.64×** |
 
-The Node client flattens both relays near 650 MiB/s, so its wall column says
-more about the client than the relays; the Rust client's wall column is the one
-that sees the relay, and its per-CPU column is the one the plan's gate is about.
+The Node client brings both relays within 17% of each other, so its wall column
+says more about the client than the relays; the Rust client's wall column is the
+one that sees the relay, and its per-CPU column is the one the plan's gate is
+about. The JS client's Rust figure reads 592.6 here against 653.1 there: the
+reference fell from 633.7 to 507.9 in the same step, so that is the runner and
+not the relay, and it is why only the ratio is quoted.
 
 ### Soak, 1 GiB and 100 streams
 
@@ -338,15 +353,24 @@ hashed and compared byte for byte.
 
 | | Node reference | Rust relay (`posthouse`) |
 |---|---|---|
-| 1 GiB byte-identical | 3.24 s (316.2 MiB/s) | 4.63 s (221.2 MiB/s) |
-| 100 × 256 KiB, concurrent | 0.36 s | 0.24 s |
+| 1 GiB byte-identical | 3.19 s (320.7 MiB/s) | 3.15 s (325.0 MiB/s) |
+| 100 × 256 KiB, concurrent | 0.28 s | 0.23 s |
 | 30 s of stream churn | alive | alive |
-| **peak relay RSS** | **114.0 MiB** | **13.6 MiB** |
+| **peak relay RSS** | **117.4 MiB** | **12.7 MiB** |
 
-The Rust relay is slower on one large stream through this JS client but uses
-8.4× less memory and 2.4–2.6× less CPU per byte. The ten-minute soak stays
-manual; on this device the Node reference passed it and the Rust relay could not
-run 100 streams on Windows (see the device note above).
+The Rust relay uses 9.2× less memory under the soak and 2.25–2.64× less CPU per
+byte, and the one large stream through this JS client is now at parity (325.0
+against 320.7 MiB/s) rather than behind it. The ten-minute soak stays manual; on
+this device the Node reference passed it and the Rust relay could not run 100
+streams on Windows (see the device note above).
+
+One row moved between the two sets for a reason the runner does not explain, so
+it is stated rather than attributed: the Rust relay's 1 GiB transfer went from
+221.2 to 325.0 MiB/s while the reference moved 316.2 to 320.7. The reference is
+the control for the host and it barely moved, so the change is in the relay's own
+path between the in-tree `relayd` and `posthouse` v0.1.6, not in the machine. The
+soak prints one run per relay and no trial range, so nothing here says how much
+of it is noise.
 
 ## Caveats
 
