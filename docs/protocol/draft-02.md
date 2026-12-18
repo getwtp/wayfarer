@@ -669,9 +669,12 @@ and that is the only thing this section rests on.
   inside both nine-trial ranges, so it was a window and not a measurement of
   coupling. What the rows do support, far outside any of that spread, is what a
   second carrier buys: it cuts the other 63 streams' completion time to about
-  half on both relays (2.03× and 1.83×), and the isolated control — the stalled
-  stream alone on one carrier — finishes at the one-carrier time, which is what
-  says the gain is a second congestion window and not stall immunity. What
+  half on both relays — 24417 → 12599 ms on `posthouse` (**1.94×**) and
+  24730 → 12384 ms on the Node reference (**2.00×**), both against the unstalled
+  one-carrier row, where the ratio in the table's brackets divides by the
+  *stalled* row instead (1.83× and 2.03×) — and the isolated control — the
+  stalled stream alone on one carrier — finishes at the one-carrier time, which
+  is what says the gain is a second congestion window and not stall immunity. What
   bounds a stall on the wire is per-stream flow control: an unread stream can
   hold one 256 KiB stream window, 3% of the 8 MiB session window, and nothing
   else (§11). Capacity comes from attaching, not from moving a stream, and that
