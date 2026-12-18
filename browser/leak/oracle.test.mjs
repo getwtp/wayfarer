@@ -74,8 +74,14 @@ test("a value that disagrees with a direct load but names nothing is still a fai
 test("exposed: a surface that shows nothing is a case that never looked", () => {
   const judged = judge({ readings: quiet(), secrets, expectation: "exposed" });
   // Every case, including the parent's, which a framed page must report a value
-  // for even though it has nothing to compare against.
-  assert.equal(judged.failures.length, REQUIRED.length);
+  // for even though it has nothing to compare against — except the one surface
+  // that is the same string on both ends by construction (`location.protocol`,
+  // http: either way), which can never be evidence.
+  const expected = REQUIRED.filter((required) => !required.sameBothSides).map((required) => required.id);
+  assert.deepEqual(
+    judged.failures.map((failure) => failure.row.id).sort(),
+    expected.sort(),
+  );
   const ids = judged.failures.map((failure) => failure.row.id);
   assert.ok(ids.includes("document.URL"));
   assert.ok(ids.includes("location.origin"));
