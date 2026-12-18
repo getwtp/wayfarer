@@ -96,10 +96,20 @@ same per-origin document model the location family needs.
 
 ## What this does not do
 
-- **Bodies past 2 MiB stream unrewritten**, and the tag is added to the mapped body,
-  so those documents are not sandboxed. The head has already been read at that
-  point, so the fix is a splice into the first chunk — the next small change to
-  `sw.js`, not a redesign.
+- **A streamed document is parsed in quirks mode.** *(This is what is left of a
+  limit that used to be larger: only the held body was spliced — held means 2 MiB
+  at most, the cap is inclusive — so every document larger than that streamed
+  and ran unsandboxed. The one document that most needed the tag was the one
+  that did not get it. `#162` closed that: `sandbox.stream` puts the same tag in front of a
+  body too big to splice, and the leak gate measures it one size over the cap and
+  one size well over it — at 2 MiB + 64 KiB and at
+  8 MiB, where a dormant streamed path reports 64 of 66 cases leaking and the
+  fixed one reports the same 28 as a small document.)* What is left is that the
+  tag now precedes `<!doctype html>`, so the parser sets quirks mode: measured with
+  `document.compatMode`, `CSS1Compat` under the buffer and `BackCompat` at every
+  size past it (wayfarer#163). It costs layout, not the origin, and the fix is the
+  doctype scan `attach.js` already does for a body it holds, carried over the
+  stream.
 - **A `Content-Security-Policy` without `self` for scripts blocks the tag**, and the
   document is then unsandboxed. Serving it with a hash or a nonce needs the policy
   read in the same pass; the live corpus is where that will show up.
@@ -121,6 +131,23 @@ the 14 rows above and passes the other 19 against a direct load — and it fails
 *honestly*: nothing is exempted, no case is skipped, and breaking one patch puts its
 surface back in the list (verified by commenting out the anchor mapping and watching
 `anchor.href: leak` appear).
+
+The corpus reads every surface twice in one document, `early` in the first chunks
+and `late` behind padding that carries the document past `BODY_CAP`, and runs at
+four sizes: 0, 2 MiB − 64 KiB, 2 MiB + 64 KiB and 8 MiB. Each size is a document
+of exactly that many bytes, so the sizes straddle the boundary by construction, and
+the run reads which path the worker took (`content-length` present when the body
+was held, absent when it was streamed) and fails if a size no longer straddles it.
+66 cases, 28 failing: the same 14 surfaces at both positions and at every size,
+measured 2026-12-17. The set is what matters, and it does not change with size —
+which is the answer to "were these numbers taken on small documents only", and it is
+worth only what the broken control says it is worth: with `sandbox.stream` stood
+down as the pre-#162 tree had it, the held sizes stay at 28 and both streamed sizes
+jump to 64, so the harness can report a size difference when there is one.
+
+`browser/sandbox/test.mjs` does the same for isolation, at 0 and 2 MiB + 64 KiB,
+every cookie and storage assertion at both. The same broken control fails nine of
+its checks at the large size only, including one site reading another site's cookie.
 
 `node browser/leak/run.mjs` — what CI runs — is the instrument check, and it stays
 green through all of this. Every surface must still show the harvester, so no

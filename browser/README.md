@@ -87,9 +87,10 @@ the URL-bearing attributes and CSS `url()` values in a body by
 
 ## The origin sandbox
 
-The worker puts one script first in every proxied document. It closes 19 of the 33
-surfaces the origin-leak corpus reads, and the 14 that remain are one architecture
-problem and one rewriter problem, named in
+The worker puts one script first in every proxied document, held whole or
+streamed. It closes 19 of the 33 surfaces the origin-leak corpus reads, at both
+positions in the document and at every size from nothing to 8 MiB — the same 14
+remain, and they are one architecture problem and one rewriter problem, named in
 [design/008](../docs/design/008-origin-sandbox.md): `location`, `document.location`
 and a worker global's `location` are `[LegacyUnforgeable]`, so a document on the
 proxy origin cannot deny what origin it has, and `import.meta.url` is syntax bound
@@ -104,7 +105,9 @@ What is still out of reach, and named rather than hidden:
 
 - A URL inside a **JavaScript string** (`fetch("/api")`) — the JS pass does not
   exist yet, and guessing at JavaScript from outside is how programs get broken.
-- A body **past 2 MiB**, which streams unrewritten instead of being buffered.
+- A body **larger than the 2 MiB cap**, which is rewritten as it streams rather
+  than held whole; a pass that refuses mid-body leaves the rest exactly as the
+  origin sent it.
 - A **cross-origin** URL, left exactly as the origin sent it, so traffic that was
   going direct keeps going direct. Mapping it is a product decision, not a bug.
 
@@ -114,8 +117,10 @@ What is still out of reach, and named rather than hidden:
   inside the worker, so the relay carries ciphertext and never plaintext; any
   other scheme is refused with a 400.
 - `GET` only; one stream per request, closed when the response completes.
-- HTML and CSS bodies are rewritten up to 2 MiB; larger ones stream through
-  unrewritten, because memory is bounded before anything else.
+- HTML, CSS, JavaScript and JSON bodies are rewritten: held whole while they fit
+  in 2 MiB — the cap is inclusive, so exactly 2 MiB is still held — and through
+  the same grammar over the stream once they are larger. Memory is bounded
+  before anything else.
 - The session lives in the worker; if the browser kills an idle worker the next
   request reconnects and redoes the handshake.
 

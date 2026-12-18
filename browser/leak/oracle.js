@@ -1,8 +1,9 @@
 // The verdict over what a page read about itself.
 //
-// `leak/corpus.js` reads surfaces from inside a document; this file decides what
-// those readings mean, and it is the only place that decides. Two questions per
-// case:
+// `leak/corpus.js` reads surfaces from inside a document, twice — once in the
+// first chunks of the response and once behind the padding that carries a
+// document past the worker's 2 MiB buffer — and this file decides what those
+// readings mean, and it is the only place that decides. Two questions per case:
 //
 //   secrets   — does the value carry a string only the harvester has: the proxy
 //               origin, the shell's URL, the `/sw/<token>/` prefix, or the token?
@@ -26,11 +27,19 @@
 
 const SECRETS = ["proxyOrigin", "shellUrl", "prefix", "token"];
 
+// The two places in one document the corpus is loaded, and the reason a surface
+// is owed a reading at each: `early` is in the first chunks of the response,
+// `late` is behind the padding that carries a document past the worker's
+// BODY_CAP, where it is streamed rather than held whole. A large document is the
+// shape a real site has, and a surface that only answers in the first chunk has
+// not been tested on one.
+export const PHASES = ["early", "late"];
+
 // The contract between the two sides, and the reason a case cannot be quietly
 // dropped: a corpus that stops reading a surface leaves a required id missing,
 // which is a failure rather than one fewer row. `leak/corpus.js` builds the case
 // with the same id and surface, so the two lists must stay in step.
-export const REQUIRED = [
+const SURFACES = [
   { id: "location.href", surface: "Location.href" },
   { id: "location.origin", surface: "Location.origin" },
   // Both ends are http:, so this field is the same string on either side and
@@ -70,6 +79,11 @@ export const REQUIRED = [
   // compare against in a direct load and only the secret scan applies.
   { id: "postMessage.parent.origin", surface: "MessageEvent.origin, seen by the parent", noBaseline: true },
 ];
+
+/** Every surface, at every position: the phase is part of the case's identity. */
+export const REQUIRED = PHASES.flatMap((phase) =>
+  SURFACES.map((surface) => ({ ...surface, phase, base: surface.id, id: `${phase}:${surface.id}` })),
+);
 
 /** Which harvester strings a value carries, by name. */
 export function secretsIn(value, secrets) {
@@ -138,7 +152,7 @@ function clip(value, max = 240) {
 /** The failure block: the surface, the value observed, and the case that read it. */
 export function describe(failure) {
   const { row } = failure;
-  const head = `  ${row.surface}  — case "${row.id}"`;
+  const head = `  ${row.surface}  — case "${row.base ?? row.id}"${row.phase ? `, ${row.phase}` : ""}`;
   if (failure.kind === "unread") return `NOT READ\n${head}\n  the corpus never reported this case, so nothing looked at this surface`;
   if (failure.kind === "blind")
     return `NOT LOOKED AT\n${head}\n  observed: ${clip(row.value)}\n  no harvester string and no disagreement with a direct load: this case is not reading its surface`;

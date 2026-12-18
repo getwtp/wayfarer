@@ -9,11 +9,18 @@
 // Nothing here decides whether a value is a leak. That is `oracle.js`, in Node,
 // where the harvester's own strings live — this file does not know them, so a
 // corpus that is asked to look cannot also be asked to like the answer.
+//
+// This file is loaded twice in one document, `?phase=early` and `?phase=late`,
+// at two places in `page.html`. Everything it reads is prefixed with its phase,
+// because a large document is streamed by the worker and a surface that only
+// answers in the first chunk has not been tested on one.
+
+const PHASE = new URL(import.meta.url).searchParams.get("phase") ?? "";
 
 const cases = [];
 
 function read(id, run) {
-  cases.push({ id, run });
+  cases.push({ id: PHASE ? `${PHASE}:${id}` : id, run });
 }
 
 // --- Location: every field, plus the ancestor forms ------------------------
@@ -40,6 +47,10 @@ read("document.referrer", () => document.referrer);
 
 // --- relative URLs, resolved: <base>, an anchor, a form, a submit button ---
 
+// The markup this phase's script was placed next to, so a case can read an
+// element the document already held instead of one made here.
+const markupForm = () => (PHASE ? document.getElementById(PHASE) : null);
+
 read("base.href", () => {
   const base = document.createElement("base");
   base.href = "sub/";
@@ -51,25 +62,41 @@ read("base.href", () => {
   }
 });
 read("anchor.href", () => {
+  const marked = markupForm()?.querySelector("a");
+  if (marked) return marked.href;
   const anchor = document.createElement("a");
   anchor.setAttribute("href", "next/page");
   return anchor.href;
 });
+// The form and the button this phase's own markup carried, not two elements made
+// here: a resolved URL read off an element the document already held is the one
+// a position can move, because the worker met those bytes at a different place
+// in the response. Without the markup — an unphased load — they are made here.
 read("form.action", () => {
-  const form = document.createElement("form");
-  form.setAttribute("action", "form-target");
-  return form.action;
+  const form = markupForm();
+  if (form) return form.action;
+  const made = document.createElement("form");
+  made.setAttribute("action", "form-target");
+  return made.action;
 });
 read("input.formAction", () => {
-  const input = document.createElement("input");
-  input.setAttribute("formaction", "form-target");
-  return input.formAction;
+  const form = markupForm();
+  if (form) return form.querySelector("input")?.formAction ?? null;
+  const made = document.createElement("input");
+  made.setAttribute("formaction", "form-target");
+  return made.formAction;
 });
 
 // --- CSSOM ----------------------------------------------------------------
-
-read("stylesheet.href", () => document.styleSheets[0]?.href ?? null);
-read("stylesheet.ownerDocument.URL", () => document.styleSheets[0]?.ownerNode?.ownerDocument?.URL ?? null);
+// The last stylesheet is the one behind the padding, the first the one in front
+// of it, so each phase reads the sheet it brought rather than whichever the
+// browser happens to list first.
+const phaseSheet = () => {
+  const sheets = document.styleSheets;
+  return PHASE === "late" ? sheets[sheets.length - 1] : sheets[0];
+};
+read("stylesheet.href", () => phaseSheet()?.href ?? null);
+read("stylesheet.ownerDocument.URL", () => phaseSheet()?.ownerNode?.ownerDocument?.URL ?? null);
 
 // --- stacks and module identity -------------------------------------------
 
@@ -183,10 +210,23 @@ export async function collect() {
 
 export async function run() {
   const readings = await collect();
-  const report = { type: "leak-report", cases: readings };
-  window.__leak = report;
+  const report = { type: "leak-report", phase: PHASE, cases: readings };
+  // Two phases report into one document, so the report is appended rather than
+  // assigned: whichever phase finished last would otherwise be the only one the
+  // runner ever saw.
+  const reports = (window.__leakReports ??= []);
+  reports.push(report);
+  window.__leak = { reports };
   if (window.parent !== window) window.parent.postMessage(report, "*");
   return report;
 }
 
-run();
+// The phases take turns. Position in the document is what is under test, and
+// taking a turn does not move a probe; but Resource Timing is one list that
+// grows, so two phases reading it at once would each see a different subset in
+// an order that is a coin flip — and the direct load's list would differ from
+// the proxied one for a reason that has nothing to do with the proxy. The phase
+// before this one in the document finishes first, and only then does this one
+// start reading.
+const TURN = window.__leakTurn ?? Promise.resolve();
+window.__leakTurn = PHASE && PHASE !== "early" ? TURN.then(run) : run();
