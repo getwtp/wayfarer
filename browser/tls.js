@@ -103,10 +103,27 @@ export class Tls {
   }
 
   close() {
+    if (this.released) return;
     core.wts_close(this.handle);
   }
 
+  /**
+   * Releases the handle and the output buffer, once.
+   *
+   * Freeing twice is not a no-op: `wts_dealloc` hands the same pointer back to
+   * the module's allocator a second time, and the allocator's own check is
+   * `unreachable` — a Rust panic in a module built with `panic = "abort"`, which
+   * arrives at a caller as `RuntimeError: unreachable` with no message and, when
+   * it reads the freed chunk's header instead, as `memory access out of bounds`.
+   *
+   * A channel is closed from the response's `pull` catch, from its `finish`, and
+   * from the fetch handler's own catch, so a failure that reaches two of them is
+   * the ordinary case rather than a strange one. Every caller can double-close,
+   * so the guard is here where the pointers are.
+   */
   free() {
+    if (this.released) return;
+    this.released = true;
     core.wts_dealloc(this.out, SCRATCH);
     core.wts_free(this.handle);
   }
