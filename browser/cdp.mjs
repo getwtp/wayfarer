@@ -289,9 +289,18 @@ export async function launchBrowser() {
   );
 }
 
-export async function openPage(browser, url) {
+/**
+ * Opens a page, and optionally plants a script in every document it creates.
+ *
+ * `inject` is the origin-leak harness's negative control: a script the *runner*
+ * adds before the page's own code runs, so the corpus cannot know it is being
+ * tested. The target starts at `about:blank` so the plant is in place before the
+ * first navigation — a getter added after the document exists is too late for a
+ * read at load time.
+ */
+export async function openPage(browser, url, { inject = null } = {}) {
   const created = await fetch(
-    `http://127.0.0.1:${browser.port}/json/new?${encodeURIComponent(url)}`,
+    `http://127.0.0.1:${browser.port}/json/new?${encodeURIComponent(inject ? "about:blank" : url)}`,
     { method: "PUT" },
   );
   if (!created.ok) throw new Error(`/json/new returned ${created.status}`);
@@ -335,6 +344,11 @@ export async function openPage(browser, url) {
     return r.result.value;
   };
   await send("Runtime.enable");
+  if (inject) {
+    await send("Page.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: inject });
+    await send("Page.navigate", { url });
+  }
   return { send, evaluate, consoleLines, close: () => ws.close() };
 }
 
