@@ -84,10 +84,7 @@ export function attachSandbox({ scope, jar, tokens }) {
    * bytes are spliced, not decoded and re-encoded: this is the origin's document.
    */
   function enter(bytes, target) {
-    const cookie = jar.headerFor(target.origin, target.pathname || "/") ?? "";
-    const tag = encoder.encode(
-      `<script src="${SCRIPT}" data-cookies="${base64(encoder.encode(cookie))}"></script>`,
-    );
+    const tag = lead(target);
     const at = afterDoctype(bytes);
     const out = new Uint8Array(bytes.length + tag.length);
     out.set(bytes.subarray(0, at), 0);
@@ -96,7 +93,42 @@ export function attachSandbox({ scope, jar, tokens }) {
     return out;
   }
 
-  return { enter };
+  /** The tag on its own, which is what a body too big to hold is opened with. */
+  function lead(target) {
+    const cookie = jar.headerFor(target.origin, target.pathname || "/") ?? "";
+    return encoder.encode(
+      `<script src="${SCRIPT}" data-cookies="${base64(encoder.encode(cookie))}"></script>`,
+    );
+  }
+
+  /**
+   * The same tag, in front of a body that is being streamed: a document past
+   * BODY_CAP is never held whole, so it cannot be spliced — its first bytes are
+   * the page's own, and the tag is the first thing the parser sees or the page
+   * runs before it. One tag, once, whatever the body's size.
+   */
+  function stream(bytes, target) {
+    const tag = lead(target);
+    const reader = bytes.getReader();
+    let sent = false;
+    return new ReadableStream({
+      async pull(controller) {
+        if (!sent) {
+          sent = true;
+          controller.enqueue(tag);
+          return;
+        }
+        const { value, done } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      cancel(reason) {
+        return reader.cancel(reason);
+      },
+    });
+  }
+
+  return { enter, lead, stream };
 }
 
 const SPACE = new Set([0x09, 0x0a, 0x0c, 0x0d, 0x20]);

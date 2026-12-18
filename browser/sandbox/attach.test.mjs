@@ -61,3 +61,67 @@ test("no cookie is an empty attribute, not a missing one", () => {
   const out = text(sandbox().enter(bytes("<!doctype html>"), target));
   assert.ok(out.includes('data-cookies=""'));
 });
+
+// A page past the buffer is streamed, so it is never spliced — the same tag has
+// to reach it as the first thing the parser sees. Both paths carry one tag, once,
+// in the same form; the boundary is where a body stops being held.
+const CAP = 2 * 1024 * 1024;
+
+const bodyOf = (length) => {
+  const head = "<!doctype html><html><head><title>t</title></head><body>";
+  const tail = "</body></html>";
+  const pad = "x".repeat(Math.max(0, length - head.length - tail.length));
+  return bytes(head + pad + tail);
+};
+
+const tagOf = (out) => /<script src="\/sandbox\/boot\.js"[^>]*><\/script>/g.exec(out)?.[0] ?? null;
+
+test("a body under the buffer, at it, and past it all carry the same tag exactly once", () => {
+  const small = text(sandbox("sid=abc").enter(bodyOf(1024), target));
+  const atCap = text(sandbox("sid=abc").enter(bodyOf(CAP), target));
+  const past = text(sandbox("sid=abc").enter(bodyOf(CAP + 1), target));
+  const tag = tagOf(small);
+  assert.ok(tag, "a small document carries the tag");
+  for (const [name, out] of [["at the cap", atCap], ["past the cap", past]]) {
+    assert.equal(tagOf(out), tag, `${name}: the tag is the same bytes as a small document's`);
+    assert.equal(out.split(tag).length - 1, 1, `${name}: exactly one tag`);
+  }
+  assert.equal(atCap.length, bodyOf(CAP).length + tag.length);
+  assert.equal(past.length, bodyOf(CAP + 1).length + tag.length);
+});
+
+test("a streamed document is opened with the tag, once, and then its own bytes in order", async () => {
+  const source = bodyOf(CAP + 1);
+  const inner = new ReadableStream({
+    start(controller) {
+      for (let at = 0; at < source.length; at += 64 * 1024) {
+        controller.enqueue(source.subarray(at, Math.min(at + 64 * 1024, source.length)));
+      }
+      controller.close();
+    },
+  });
+  const streamed = sandbox("sid=abc").stream(inner, target);
+  const reader = streamed.getReader();
+  const pieces = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    pieces.push(value);
+  }
+  const out = text(concatAll(pieces));
+  assert.ok(out.startsWith('<script src="/sandbox/boot.js"'), "the tag is the first bytes the parser sees");
+  assert.equal(tagOf(out), tagOf(text(sandbox("sid=abc").enter(bodyOf(1024), target))), "and it is the same tag");
+  assert.equal(out.split(tagOf(out)).length - 1, 1, "exactly once, however many pieces the body arrives in");
+  assert.equal(out.slice(tagOf(out).length), text(source), "the document's own bytes are untouched behind it");
+});
+
+function concatAll(pieces) {
+  const total = pieces.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const piece of pieces) {
+    out.set(piece, at);
+    at += piece.length;
+  }
+  return out;
+}
