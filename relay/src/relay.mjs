@@ -12,10 +12,16 @@ import { DEFAULTS, VERSION_V2 } from "./protocol.mjs";
 import { Sessions } from "./session.mjs";
 import { Carrier } from "./carrier.mjs";
 import { guardedLookup } from "./streams.mjs";
+import { HostPolicy } from "./hosts.mjs";
 
 export function createRelay({
   allowPorts = [443, 80],
   allowPrivate = false,
+  // Draft 02 §6.3, §13: the destination names this relay serves. Both empty is
+  // today's relay — any public host on an allowed port — and the startup line
+  // says so, because that is an open proxy.
+  allowHosts = [],
+  denyHosts = [],
   maxStreams = DEFAULTS.maxStreams,
   initStreamWindow = DEFAULTS.initStreamWindow,
   initSessionWindow = DEFAULTS.initSessionWindow,
@@ -53,6 +59,7 @@ export function createRelay({
   const config = {
     allowPorts,
     allowPrivate,
+    hosts: new HostPolicy({ allow: allowHosts, deny: denyHosts }),
     maxStreams,
     initStreamWindow,
     initSessionWindow,
@@ -186,7 +193,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       ? null
       : portsFlag.slice("--ports=".length).split(",").map(Number)
     : [443, 80];
-  const relay = createRelay({ allowPrivate, allowPorts, log: (k, v) => console.log(k, v) });
+  // §6.3, §13. `any` is the explicit spelling of no allowlist, the way
+  // `--ports=any` is; absent is the same relay, and the line below says which.
+  const list = (name) => {
+    const found = argv.find((a) => a.startsWith(`--${name}=`));
+    if (!found) return [];
+    const value = found.slice(name.length + 3);
+    if (value.trim().toLowerCase() === "any") return [];
+    return value.split(",").map((entry) => entry.trim()).filter(Boolean);
+  };
+  const allowHosts = list("allow-hosts");
+  const denyHosts = list("deny-hosts");
+  const relay = createRelay({
+    allowPrivate,
+    allowPorts,
+    allowHosts,
+    denyHosts,
+    log: (k, v) => console.log(k, v),
+  });
   const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/plain" });
     res.end("wayfarer relay\n");
@@ -194,7 +218,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.on("upgrade", relay.handleUpgrade);
   server.listen(port, () =>
     console.log(
-      `relay listening on :${port} ports=${allowPorts ? allowPorts.join(",") : "any"} private=${allowPrivate}`,
+      `relay listening on :${port} ports=${allowPorts ? allowPorts.join(",") : "any"} private=${allowPrivate} allow_hosts=${allowHosts.length ? allowHosts.join(",") : "any"} deny_hosts=${denyHosts.length}${allowHosts.length ? "" : " (an open proxy: any public host on an allowed port)"}`,
     ),
   );
 }
