@@ -191,7 +191,10 @@ Four things to configure, and one to know:
 
 1. **An allowlist** (`--allow-hosts=`). Leave it empty and the startup line says the
    relay is an open proxy; that is a demo, not a deployment
-   ([relay/README.md](../../relay/README.md)).
+   ([relay/README.md](../../relay/README.md)). The flag needs relay **v1.3.0** or
+   later: on an older pin (`v1.2.0` included) it is silently ignored, and what a
+   reader who pins that relay and copies this page gets is silence, not an error —
+   a clean startup, and an open proxy.
 2. **Caps**: `maxConnectionsPerIp`, `maxStreams`, and `sessionByteLimit` if you want
    a per-session ingest quota — knowing it counts uploads only, so put your egress
    cap in front of the relay.

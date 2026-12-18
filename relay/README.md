@@ -40,6 +40,12 @@ naming the list, and the session survives (draft 02 §6.4, §13). `posthouse` is
 the same policy, in Rust; `posthouse/test/interop.mjs` asserts both relays give
 the same answer to the same `CONNECT`.
 
+**`--allow-hosts`, `--deny-hosts` and the `--policy-*` flags need relay v1.3.0 or
+later.** On an older pin — `v1.2.0` included — they are parsed by nobody, and a
+reader who pins an older relay and copies these docs gets silence, not an error:
+the relay starts, serves anything the port policy allows, and prints a clean
+startup line that never mentions hosts.
+
 ### The policy card
 
 A deployment that serves strangers can publish the policy it enforces at a URL

@@ -108,3 +108,5 @@ node src/relay.mjs 8081 --allow-hosts=a.example,b.example --deny-hosts=evil.a.ex
 ```
 
 `allowHosts`/`denyHosts` (or `--allow-hosts`/`--deny-hosts`) take names matched as a suffix on a label boundary, case-insensitively, with one trailing dot tolerated and `*.example.com` for subdomains only; the denylist wins. With no allowlist the relay is an open proxy on that port, which is what a demo runs.
+
+These flags need relay **v1.3.0** or later: on an older pin (`v1.2.0`, the newest before it) they are parsed by nobody, and a reader who pins an older relay and copies this page gets silence, not an error — the relay starts as an open proxy on its ports and prints a startup line that never mentions hosts.
