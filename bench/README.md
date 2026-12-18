@@ -219,6 +219,14 @@ unmeasured rather than zero. The absolute rates are not comparable across the
 two hosts either: 3.54 MiB/s there against 3.18 MiB/s here, same 32 streams at
 5% datagram loss with no added delay.
 
+**A second three-trial reading, published beside the first and not behind it,**
+comes from the nine-trial dispatch in run 50357475813, which re-ran this bench
+unchanged at 3 trials: 1.923 s / 2.026 s (+5.4%) beside the 2.51 s / 2.67 s
+(+6.4%) from run 50353251425 above, which stays the primary figure, the two
+agreeing on sign and on "no measurable stall cost" but 24% apart in absolute time
+at the same three trials, which is a difference this workload cannot resolve at
+three trials.
+
 **Memory: a stalled stream costs nothing measurable, and the RSS that was
 published here was the bench.** A process's `PeakWorkingSet64` is a *lifetime*
 peak, and this bench used to start one relay before every row and read that one
