@@ -95,6 +95,77 @@ export function clientFlags(carrier, { datagrams = false, resume = false, primar
   return flags;
 }
 
+// --- breadcrumbs -------------------------------------------------------------
+//
+// A worker whose thread has stopped cannot be paused and cannot be evaluated, so
+// the only way to name the call that never returned is to have written it down
+// before it was entered. With `crumbs` on, every wasm ABI call records its entry
+// and its exit in a small ring; a blocked thread stops recording, and the last
+// entry with no exit beside it is the call under suspicion.
+//
+// Off by default and off with no cost: without the option the ABI is bound
+// directly and no ring, timer or wrapper exists. The switch is read from the
+// worker's own script URL by `sw.js` — the same trust boundary as the sandbox
+// stand-down — so a page cannot turn it on and cannot see it either.
+
+export const crumbs = { ring: new Array(64).fill(null), at: 0, seq: 0, inside: null, since: 0 };
+
+function note(entry) {
+  crumbs.seq += 1;
+  crumbs.ring[crumbs.at] = { seq: crumbs.seq, ...entry, at: Date.now() };
+  crumbs.at = (crumbs.at + 1) % crumbs.ring.length;
+}
+
+/**
+ * The ABI with a breadcrumb before and after each call.
+ *
+ * A plain object rather than a `Proxy`: a wasm module's exports are read-only,
+ * non-configurable data properties, and a proxy that answers a `get` with
+ * anything but the property's own value throws. Everything that is not an ABI
+ * call — `memory` above all — is carried over by reference.
+ */
+function crumbed(core) {
+  const wrapped = {};
+  for (const key of Object.keys(core)) {
+    const value = core[key];
+    if (typeof value !== "function" || !/^(waf|rwa|wts)_/.test(key)) {
+      wrapped[key] = value;
+      continue;
+    }
+    wrapped[key] = (...args) => {
+      crumbs.inside = key;
+      crumbs.since = Date.now();
+      note({ enter: key });
+      try {
+        return value.apply(core, args);
+      } finally {
+        crumbs.inside = null;
+        note({ exit: key, ms: Date.now() - crumbs.since });
+      }
+    };
+  }
+  return wrapped;
+}
+
+/** Posts the ring to every window this worker can see, once a second. */
+function startCrumbs(scope) {
+  if (!scope?.clients || globalThis.__crumbsPosted) return;
+  globalThis.__crumbsPosted = true;
+  setInterval(() => {
+    scope.clients.matchAll({ includeUncontrolled: true, type: "window" }).then((clients) => {
+      for (const client of clients) {
+        client.postMessage({
+          type: "crumbs",
+          inside: crumbs.inside,
+          sinceMs: crumbs.inside ? Date.now() - crumbs.since : 0,
+          seq: crumbs.seq,
+          ring: crumbs.ring.filter(Boolean).slice(-64),
+        });
+      }
+    }).catch(() => {});
+  }, 1000);
+}
+
 export class RelaySession {
   /** `options.carrier` is `"websocket"` (default) or `"webtransport"`;
    * `options.datagrams` says this session will open UDP associations, which is
@@ -166,7 +237,12 @@ export class RelaySession {
     const bytes = await (await fetch(this.wasmUrl)).arrayBuffer();
     const { instance } = await WebAssembly.instantiate(bytes, {});
     const core = instance.exports;
-    this.core = core;
+    // Zero cost when the option is off: the exports are bound directly.
+    this.core = this.options.crumbs ? crumbed(core) : core;
+    if (this.options.crumbs) {
+      this.crumbRing = crumbs;
+      startCrumbs(globalThis.self);
+    }
     this.mem = () => new Uint8Array(core.memory.buffer);
     this.in = core.waf_alloc(SCRATCH);
     this.out = core.waf_alloc(SCRATCH);

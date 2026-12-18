@@ -30,7 +30,7 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `probe.html`, `probe.js` | The page `test-webtransport.mjs` drives: many streams at once, one of them never read, and raw `HELLO`s for the refusal checks. Not part of the proxy. |
 | `cdp.mjs` | Launch, open a page, evaluate, poll — shared by both browser gates. |
 | `mint-gate.mjs` | The mint gate over the shapes a proxied page can really create: `about:blank`, `/sw`, `/swx`, the worker's own script URL (each carrying the worker's query), and the shell document itself. A refusal is the pass; a mint spends the token against a second origin and fails the run. |
-| `sandbox/boot.js` | The origin sandbox's page half: a classic script the worker puts first in every proxied document, which makes the document's own URL, base and referrer, resolved relative URLs, CSSOM, stacks, resources, `Response.url` and `MessageEvent.origin` agree with the URL the document believes it is on. Derived from `location`, never told: it is handed no prefix and no origin. |
+| `sandbox/boot.js` | The origin sandbox's page half: a classic script the worker puts into every proxied document ahead of anything the page wrote, which makes the document's own URL, base and referrer, resolved relative URLs, CSSOM, stacks, resources, `Response.url` and `MessageEvent.origin` agree with the URL the document believes it is on. Derived from `location`, never told: it is handed no prefix and no origin. |
 | `sandbox/attach.js` | The origin sandbox's worker half: the tag `sandbox/boot.js` is loaded from (with the document's cookie snapshot as base64url bytes), and the channel `document.cookie` talks over. It answers only for the origin a client's own URL and token bind. |
 | `sandbox/origin.mjs` | The two real origins the isolation suite runs against, each recording the `Cookie:` line it received. |
 | `sandbox/test.mjs` | Cookies reach the site that set them and no other; storage is per tab and per site; a page's patch and a revert leave the sandbox working. |
@@ -88,9 +88,11 @@ the URL-bearing attributes and CSS `url()` values in a body by
 
 ## The origin sandbox
 
-The worker puts one script first in every proxied document. It closes 19 of the 33
-surfaces the origin-leak corpus reads, and the 14 that remain are one architecture
-problem and one rewriter problem, named in
+The worker puts one script into every proxied document — after the doctype, so the
+parser's mode is the origin's — whether the body is held whole or streamed. It
+closes 19 of the 33 surfaces the origin-leak corpus reads, at both positions in the
+document and at every size from nothing to 8 MiB — the same 14 remain, and they are
+one architecture problem and one rewriter problem, named in
 [design/008](../docs/design/008-origin-sandbox.md): `location`, `document.location`
 and a worker global's `location` are `[LegacyUnforgeable]`, so a document on the
 proxy origin cannot deny what origin it has, and `import.meta.url` is syntax bound
@@ -105,7 +107,9 @@ What is still out of reach, and named rather than hidden:
 
 - A URL inside a **JavaScript string** (`fetch("/api")`) — the JS pass does not
   exist yet, and guessing at JavaScript from outside is how programs get broken.
-- A body **past 2 MiB**, which streams unrewritten instead of being buffered.
+- A body **larger than the 2 MiB cap**, which is rewritten as it streams rather
+  than held whole; a pass that refuses mid-body leaves the rest exactly as the
+  origin sent it.
 - A **cross-origin** URL, left exactly as the origin sent it, so traffic that was
   going direct keeps going direct. Mapping it is a product decision, not a bug.
 
@@ -115,8 +119,10 @@ What is still out of reach, and named rather than hidden:
   inside the worker, so the relay carries ciphertext and never plaintext; any
   other scheme is refused with a 400.
 - `GET` only; one stream per request, closed when the response completes.
-- HTML and CSS bodies are rewritten up to 2 MiB; larger ones stream through
-  unrewritten, because memory is bounded before anything else.
+- HTML, CSS, JavaScript and JSON bodies are rewritten: held whole while they fit
+  in 2 MiB — the cap is inclusive, so exactly 2 MiB is still held — and through
+  the same grammar over the stream once they are larger. Memory is bounded
+  before anything else.
 - The session lives in the worker; if the browser kills an idle worker the next
   request reconnects and redoes the handshake.
 

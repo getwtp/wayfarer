@@ -7,14 +7,19 @@
 // received, not on what the page believes.
 //
 // The page served here is the probe `sandbox/test.mjs` drives: it reads and writes
-// the surfaces the sandbox owns, and nothing else.
+// the surfaces the sandbox owns, and nothing else. `?size=N` answers it as a
+// document of exactly N bytes, with the probe's own markup behind the padding —
+// past the worker's 2 MiB buffer a document is streamed rather than held whole,
+// and a cookie or storage assertion that has only ever run in a small document
+// has not been asked about the shape a real site has.
 
 import http from "node:http";
 
-const PAGE = (name) => `<!doctype html>
+const TEMPLATE = (name) => `<!doctype html>
 <meta charset="utf-8" />
 <title>sandbox probe — ${name}</title>
 <link rel="icon" href="data:," />
+<!--pad-->
 <script type="module">
   const read = () => ({
     url: document.URL,
@@ -66,14 +71,41 @@ const PAGE = (name) => `<!doctype html>
 <p>${name}</p>
 `;
 
+const MARKER = "<!--pad-->";
+const OPEN = "<!--";
+const CLOSE = "-->";
+
+const pages = new Map();
+
+/** The probe as a document of exactly `size` bytes, or the template if it is shorter. */
+export function pageFor(name, size = 0) {
+  const wanted = Number.isFinite(size) && size > 0 ? Math.floor(size) : 0;
+  const key = `${name}/${wanted}`;
+  const held = pages.get(key);
+  if (held) return held;
+  const template = TEMPLATE(name);
+  const at = template.indexOf(MARKER);
+  if (at < 0) throw new Error("the probe template has no padding marker");
+  const room = wanted - (template.length - MARKER.length) - OPEN.length - CLOSE.length;
+  const out = template.slice(0, at) + OPEN + (room > 0 ? "x".repeat(room) : "") + CLOSE + template.slice(at + MARKER.length);
+  const bytes = Buffer.from(out, "utf8");
+  pages.set(key, bytes);
+  return bytes;
+}
+
 export async function startOrigin(name) {
   const log = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
     log.push({ path: url.pathname, cookie: req.headers.cookie ?? null });
     if (url.pathname === "/probe.html" || url.pathname === "/") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(PAGE(name));
+      const bytes = pageFor(name, Number(url.searchParams.get("size") ?? 0) || 0);
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-length": String(bytes.length),
+      });
+      res.end(bytes);
       return;
     }
     if (url.pathname === "/mark") {
