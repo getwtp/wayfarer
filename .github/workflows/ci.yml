@@ -131,15 +131,18 @@ jobs:
       # and a case the corpus never reported.
       - run: node --test browser/leak/oracle.test.mjs
       # The subject is judged `exposed`, with the origin sandbox stood down by the
-      # runner: each of the 33 surfaces must still show the proxy origin, the shell
-      # URL, the prefix or the token — a surface that comes back clean is a case
-      # that never looked — and the leak the runner plants in one surface must be
-      # caught and named. This is the instrument check, and it is what keeps a
-      # surface from being skipped once the sandbox closes it.
-      # `node browser/leak/run.mjs --expect=clean` is the claim: 19 of 33 pass and
-      # the other 14 are named in docs/design/008-origin-sandbox.md. It is not in
-      # CI on purpose, because a gate that is red for reasons it cannot fix is a
-      # gate people learn to ignore.
+      # runner: each of the 33 surfaces, read twice in one document — in the first
+      # chunks and behind padding past the worker's 2 MiB buffer — must still show
+      # the proxy origin, the shell URL, the prefix or the token. A surface that
+      # comes back clean is a case that never looked, and the leak the runner plants
+      # in one surface must be caught and named. This is the instrument check, and it
+      # is what keeps a surface from being skipped once the sandbox closes it.
+      # Four sizes by default (0, 2 MiB -/+, 8 MiB), each proving from the worker's
+      # own behaviour that it took the path its size demands: about five seconds.
+      # `node browser/leak/run.mjs --expect=clean` is the claim: 38 of 66 pass and
+      # the other 28 are the same 14 surfaces at both positions, named in
+      # docs/design/008-origin-sandbox.md. It is not in CI on purpose, because a
+      # gate that is red for reasons it cannot fix is a gate people learn to ignore.
       - run: node browser/leak/run.mjs
 
   corpus:

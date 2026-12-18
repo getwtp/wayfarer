@@ -1,12 +1,32 @@
 <!doctype html>
+<html>
+<head>
 <meta charset="utf-8" />
 <title>leak corpus</title>
 <!-- Every URL here is relative on purpose: a relative URL is how a page's own
-     requests stay inside the prefix the document is under, and how a leak of the
-     prefix would travel. -->
+     requests stay inside the prefix the document is under, and how a leak of
+     the prefix would travel. -->
 <!-- An empty icon, so the browser never adds a /favicon.ico timing entry that
      depends on when the page was read rather than on what it can see. -->
 <link rel="icon" href="data:," />
-<link rel="stylesheet" href="style.css" />
-<form action="form-target"><input name="x" formaction="form-target" /></form>
-<script type="module" src="corpus.js"></script>
+</head>
+<body>
+<!-- The corpus runs twice in one document: `early` here, `late` behind the
+     padding origin.mjs splices in at the marker below. The padding is what puts
+     a probe past the worker's BODY_CAP, where a document stops being held whole
+     and is streamed instead; a surface that only fails in the first chunk says
+     nothing about a large document. Both phases read the same 33 surfaces, and
+     the ones a position can move — the stylesheet, the form, the submit button,
+     the anchor — read the markup at their own position. The two form actions are
+     relative and resolve inside the prefix whether or not the rewriter mapped
+     them; the anchor is root-absolute, so the late one is only faithful if the
+     pass mapped bytes past the cap that streams the document. -->
+<link rel="stylesheet" href="style.css?phase=early" />
+<form id="early" action="form-target?phase=early"><a href="/leak/next/page">next</a><input name="x" formaction="form-target?phase=early" /></form>
+<script type="module" src="corpus.js?phase=early"></script>
+<!--pad-->
+<link rel="stylesheet" href="style.css?phase=late" />
+<form id="late" action="form-target?phase=late"><a href="/leak/next/page">next</a><input name="x" formaction="form-target?phase=late" /></form>
+<script type="module" src="corpus.js?phase=late"></script>
+</body>
+</html>

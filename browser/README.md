@@ -87,9 +87,10 @@ the URL-bearing attributes and CSS `url()` values in a body by
 
 ## The origin sandbox
 
-The worker puts one script first in every proxied document. It closes 19 of the 33
-surfaces the origin-leak corpus reads, and the 14 that remain are one architecture
-problem and one rewriter problem, named in
+The worker puts one script first in every proxied document, held whole or
+streamed. It closes 19 of the 33 surfaces the origin-leak corpus reads, at both
+positions in the document and at every size from nothing to 8 MiB — the same 14
+remain, and they are one architecture problem and one rewriter problem, named in
 [design/008](../docs/design/008-origin-sandbox.md): `location`, `document.location`
 and a worker global's `location` are `[LegacyUnforgeable]`, so a document on the
 proxy origin cannot deny what origin it has, and `import.meta.url` is syntax bound

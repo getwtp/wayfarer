@@ -22,8 +22,12 @@
     }
     if (data.type === "leak-report") {
       // What the parent's side of the conversation sees. The page cannot report
-      // this one itself: the observer is the other end.
-      window.__leak = { cases: data.cases ?? [], parentSaw: event.origin };
+      // this one itself: the observer is the other end. The corpus reports once
+      // per phase, so the reports are appended — one per phase, never the last
+      // one standing for both.
+      const reports = (window.__leakReports ??= []);
+      reports.push({ phase: data.phase ?? "", parentSaw: event.origin, cases: data.cases ?? [] });
+      window.__leak = { reports };
     }
   });
 
