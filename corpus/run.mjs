@@ -33,6 +33,7 @@ import { reportLive } from "./live-report.mjs";
 import { loadManifest, chooseOrigins, fill, writeManifest } from "./live/manifest.mjs";
 import { freeSafePort } from "./ports.mjs";
 import { startRssSampler } from "./rss.mjs";
+import { report } from "./report.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(HERE, ".out");
@@ -111,38 +112,6 @@ async function runCase(browser, engine, testCase, context) {
   }
 }
 
-function line(result, assertion) {
-  const label = assertion.state.toUpperCase().padEnd(11);
-  const who = assertion.owner ? `  (${assertion.owner.owner}: ${assertion.owner.why})` : "";
-  const got = assertion.state === "pass" || assertion.state === "gap" ? "" : `  got ${JSON.stringify(assertion.got)}`;
-  return `  ${label}${result.id}  ${assertion.check}${who}${got}`;
-}
-
-function report(results) {
-  const counts = { pass: 0, gap: 0, fixed: 0, regression: 0, unattributed: 0, error: 0, skipped: 0 };
-  for (const result of results) {
-    console.log(`\n${result.engine}  ${result.tier}  ${result.id}`);
-    if (result.skipped) {
-      counts.skipped++;
-      console.log(`  SKIP       ${result.id}  (${result.skipped})`);
-      continue;
-    }
-    for (const assertion of result.assertions) {
-      counts[assertion.state]++;
-      if (assertion.state !== "pass") console.log(line(result, assertion));
-    }
-    if (result.assertions.every((a) => a.state === "pass")) console.log("  PASS       all checks");
-  }
-  fs.mkdirSync(OUT, { recursive: true });
-  fs.writeFileSync(path.join(OUT, "report.json"), JSON.stringify(results, null, 2));
-  console.log(
-    `\n${counts.pass} passed, ${counts.gap} known gaps, ${counts.fixed} fixed, ` +
-      `${counts.regression + counts.unattributed + counts.error} failing`,
-  );
-  console.log(`report: ${path.relative(process.cwd(), path.join(OUT, "report.json"))}`);
-  return counts.regression + counts.unattributed + counts.error === 0;
-}
-
 async function runSynthetic(engines, selected, context) {
   const results = [];
   for (const name of engines) {
@@ -170,7 +139,7 @@ async function runSynthetic(engines, selected, context) {
       await browser.close();
     }
   }
-  return report(results);
+  return report(results, { out: OUT });
 }
 
 async function runLiveTier(engines, only, write, context) {

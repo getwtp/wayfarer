@@ -49,6 +49,20 @@ rewriter.wasm from getwtp/rewriter v0.2.1, the pinned release asset (sha256 1f06
 260 passed, 0 known gaps, 0 fixed, 0 failing, 2 skipped   77.8 s
 ```
 
+A red run closes with the counts and then the cases, named:
+
+```
+0 passed, 0 known gaps, 0 fixed, 1 failing
+  failing: firefox  synthetic  fetch-abort  origin-closed
+report: .out/report.json
+```
+
+That line exists because a summary reading `1 failing` and nothing else made a red job unattributable:
+the per-case row was printed two hundred lines earlier, in a burst that had already scrolled past
+(OLI-124, where a `fetch-abort` regression stayed anonymous). The name is printed from the same
+results the rows are, so the two cannot disagree, and the counts line is unchanged for anything that
+quotes it.
+
 The three cases this milestone added were also run against the **previous pin, v0.1.1**, and all three
 fail there — `js-string-url` 2 checks, `json-string-url` 3, `body-over-cap` 3 (the image left
 `/pixel.png`, broken, the origin never saw it) — so the cases bite rather than merely pass.
