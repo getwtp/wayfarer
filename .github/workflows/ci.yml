@@ -113,6 +113,12 @@ jobs:
       # worker proxied can really create and exits 1 if any of them gets a token.
       # The predicate is unit-tested in bind-gate.test.mjs; this is the browser.
       - run: node browser/mint-gate.mjs
+      # A proxied document's parsing mode, from the browser's own answer: the tag
+      # must land after the doctype on both paths the worker takes, so every size
+      # is read at 1 KiB, at the 2 MiB cap, one byte past it and at 8 MiB, plus a
+      # doctype split across the first read and documents with no doctype, which
+      # must stay in quirks mode. About three seconds.
+      - run: node browser/sandbox/compat.mjs
 
   origin-leak:
     name: origin-leak — no surface names the proxy

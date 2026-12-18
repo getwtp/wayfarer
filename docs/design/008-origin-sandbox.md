@@ -96,10 +96,11 @@ same per-origin document model the location family needs.
 
 ## What this does not do
 
-- **Bodies past 2 MiB stream unrewritten**, and the tag is added to the mapped body,
-  so those documents are not sandboxed. The head has already been read at that
-  point, so the fix is a splice into the first chunk — the next small change to
-  `sw.js`, not a redesign.
+- **A body past 2 MiB is streamed and sandboxed.** The tag is spliced into the
+  stream at the doctype's end, not in front of it, and the bytes a doctype straddles
+  are carried until it is whole — so a proxied document parses in standards mode at
+  every size. Before wayfarer#163 it did not: the tag was written before the first
+  byte of the stream, which put every page larger than the buffer in quirks mode.
 - **A `Content-Security-Policy` without `self` for scripts blocks the tag**, and the
   document is then unsandboxed. Serving it with a hash or a nonce needs the policy
   read in the same pass; the live corpus is where that will show up.

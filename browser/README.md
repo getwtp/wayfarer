@@ -34,6 +34,7 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `sandbox/attach.js` | The origin sandbox's worker half: the tag `sandbox/boot.js` is loaded from (with the document's cookie snapshot as base64url bytes), and the channel `document.cookie` talks over. It answers only for the origin a client's own URL and token bind. |
 | `sandbox/origin.mjs` | The two real origins the isolation suite runs against, each recording the `Cookie:` line it received. |
 | `sandbox/test.mjs` | Cookies reach the site that set them and no other; storage is per tab and per site; a page's patch and a revert leave the sandbox working. |
+| `sandbox/compat.mjs` | The parsing mode, read from the framed document's own `document.compatMode`: standards mode at 1 KiB, at the 2 MiB cap, one byte past it and at 8 MiB, with a doctype split across the first read, and quirks mode kept for documents whose origin sent no doctype. |
 | `sandbox/attach.test.mjs` | `node --test`: where the injected tag goes, and what it carries. |
 | `leak/corpus.js` | The origin-leak corpus: 33 ways a page can learn where it is, read from inside the page — location and its ancestor forms, the document's URL, referrer and base, relative URLs resolved through an anchor, a form and a submit button, CSSOM, both stack flavours, `import.meta.url`, a worker global, fetch's resolved and rejected URLs, performance entries, and `postMessage`'s origin as both ends see it. Served by the origin, so its own relative URLs travel the prefix. |
 | `leak/oracle.js` | The verdict, and the only place that decides: which harvester strings a value carries, and whether it agrees with a direct load of the same page. Names the surface, the value and the case in every failure. |
@@ -168,6 +169,9 @@ node browser/leak/run.mjs --expect=clean   # the sandbox's gate: no surface may 
                                            # named in design/008.
 node browser/sandbox/test.mjs              # cookies and storage per tab and per site,
                                            # and patching that survives a page's patch
+node browser/sandbox/compat.mjs            # a proxied document's parsing mode at every
+                                           # size the worker treats differently: the tag
+                                           # must not precede the doctype
 node --test browser/wt.test.mjs     # the carrier's own two pieces of wire
 node --test browser/dns-wire.test.mjs
 ```

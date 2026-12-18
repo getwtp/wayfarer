@@ -85,7 +85,7 @@ export function attachSandbox({ scope, jar, tokens }) {
    */
   function enter(bytes, target) {
     const tag = lead(target);
-    const at = afterDoctype(bytes);
+    const at = insertAt(bytes, false);
     const out = new Uint8Array(bytes.length + tag.length);
     out.set(bytes.subarray(0, at), 0);
     out.set(tag, at);
@@ -103,20 +103,37 @@ export function attachSandbox({ scope, jar, tokens }) {
 
   /**
    * The same tag, in front of a body that is being streamed: a document past
-   * BODY_CAP is never held whole, so it cannot be spliced — its first bytes are
-   * the page's own, and the tag is the first thing the parser sees or the page
-   * runs before it. One tag, once, whatever the body's size.
+   * BODY_CAP is never held whole, so its leading bytes are held instead, until
+   * the doctype's end is known (often a chunk later), and the tag goes exactly
+   * where `enter` puts it. A start tag before the doctype is what puts the
+   * parser in quirks mode, and a streamed document is no exception.
    */
   function stream(bytes, target) {
     const tag = lead(target);
     const reader = bytes.getReader();
-    let sent = false;
+    let head = new Uint8Array(0);
+    let ended = false;
+    let placed = false;
+
+    const place = (controller, at) => {
+      placed = true;
+      if (at > 0) controller.enqueue(head.subarray(0, at));
+      controller.enqueue(tag);
+      if (at < head.length) controller.enqueue(head.subarray(at));
+      head = null;
+    };
+
     return new ReadableStream({
       async pull(controller) {
-        if (!sent) {
-          sent = true;
-          controller.enqueue(tag);
-          return;
+        while (!placed) {
+          const at = insertAt(head, !ended);
+          if (at >= 0) {
+            place(controller, at);
+            return;
+          }
+          const { value, done } = await reader.read();
+          if (done) ended = true;
+          else head = concat(head, value);
         }
         const { value, done } = await reader.read();
         if (done) controller.close();
@@ -132,24 +149,40 @@ export function attachSandbox({ scope, jar, tokens }) {
 }
 
 const SPACE = new Set([0x09, 0x0a, 0x0c, 0x0d, 0x20]);
+// How far a streamed document's leading bytes are held while the doctype is
+// still arriving, so the carry is bounded: every doctype and every run of
+// leading whitespace a parser would honour is far inside this, and a body that
+// has not named a doctype by here has none.
+const HEAD_CAP = 4096;
 
-/** Where the document's own content starts: after a doctype, or after a BOM. */
-function afterDoctype(bytes) {
+/**
+ * Where the document's own content starts: after a doctype, or after a BOM.
+ * `-1` means these bytes do not decide it yet: more may still arrive, which is
+ * what a stream says and a held body does not.
+ */
+function insertAt(bytes, more) {
   let at = 0;
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) at = 3;
+  else if (more && bytes.length < 3 && bytes[0] === 0xef) return -1;
   let probe = at;
   while (probe < bytes.length && SPACE.has(bytes[probe])) probe++;
-  if (!startsWith(bytes, probe)) return at;
-  while (probe < bytes.length && bytes[probe] !== 0x3e) probe++;
-  return probe < bytes.length ? probe + 1 : at;
+  if (probe === bytes.length) return more && bytes.length < HEAD_CAP ? -1 : at;
+  for (let i = 0; i < DOCTYPE.length; i++) {
+    if (probe + i === bytes.length) return more && bytes.length < HEAD_CAP ? -1 : at;
+    if ((bytes[probe + i] | 0x20) !== DOCTYPE[i]) return at;
+  }
+  // Past `<!doctype`: the insertion is after its closing `>`.
+  let scan = probe + DOCTYPE.length;
+  while (scan < bytes.length && bytes[scan] !== 0x3e) scan++;
+  if (scan < bytes.length) return scan + 1;
+  return more && bytes.length < HEAD_CAP ? -1 : at;
 }
 
 const DOCTYPE = [..."<!doctype"].map((character) => character.charCodeAt(0));
 
-function startsWith(bytes, at) {
-  if (at + DOCTYPE.length > bytes.length) return false;
-  for (let i = 0; i < DOCTYPE.length; i++) {
-    if ((bytes[at + i] | 0x20) !== DOCTYPE[i]) return false;
-  }
-  return true;
+function concat(a, b) {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
 }

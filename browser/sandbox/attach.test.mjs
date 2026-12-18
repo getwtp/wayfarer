@@ -62,9 +62,11 @@ test("no cookie is an empty attribute, not a missing one", () => {
   assert.ok(out.includes('data-cookies=""'));
 });
 
-// A page past the buffer is streamed, so it is never spliced — the same tag has
-// to reach it as the first thing the parser sees. Both paths carry one tag, once,
-// in the same form; the boundary is where a body stops being held.
+// A page past the buffer is streamed, so its first bytes arrive in pieces and the
+// splice has to happen across them: the tag goes where a held body puts it, after
+// the doctype, even when the doctype itself straddles a chunk boundary. Both paths
+// carry one tag, once, in the same form; the boundary is where a body stops being
+// held.
 const CAP = 2 * 1024 * 1024;
 
 const bodyOf = (length) => {
@@ -90,30 +92,101 @@ test("a body under the buffer, at it, and past it all carry the same tag exactly
   assert.equal(past.length, bodyOf(CAP + 1).length + tag.length);
 });
 
-test("a streamed document is opened with the tag, once, and then its own bytes in order", async () => {
+test("a streamed document's tag goes after its doctype, exactly where a held body puts it", async () => {
   const source = bodyOf(CAP + 1);
-  const inner = new ReadableStream({
+  const out = text(await streamAll(sandbox("sid=abc").stream(chunksOf(source, 64 * 1024), target)));
+  const tag = tagOf(out);
+  assert.ok(tag, "the document carries the tag");
+  assert.equal(tag, tagOf(text(sandbox("sid=abc").enter(source, target))), "and it is the same tag as a held body's");
+  assert.equal(out.split(tag).length - 1, 1, "exactly once, however many pieces the body arrives in");
+  assert.equal(out.slice(0, out.indexOf(tag)), "<!doctype html>", "the doctype is still the first thing the parser sees");
+  assert.equal(
+    out.slice(out.indexOf(tag) + tag.length),
+    text(source).slice("<!doctype html>".length),
+    "the document's own bytes are untouched behind it",
+  );
+});
+
+test("a doctype split across the chunk boundary lands where a whole one does", async () => {
+  const source = "<!doctype html><html><body>x</body></html>";
+  const doctype = "<!doctype html>";
+  const whole = text(sandbox("sid=abc").enter(bytes(source), target));
+  for (let at = 1; at <= doctype.length; at++) {
+    const inner = pieces([bytes(source.slice(0, at)), bytes(source.slice(at))]);
+    assert.equal(text(await streamAll(sandbox("sid=abc").stream(inner, target))), whole, `split at ${at} of ${doctype.length}`);
+  }
+  const dribbled = [...bytes(source)].map((byte) => Uint8Array.of(byte));
+  assert.equal(text(await streamAll(sandbox("sid=abc").stream(pieces(dribbled), target))), whole, "one byte per chunk");
+});
+
+test("a BOM and the whitespace after it survive a doctype that arrives in pieces", async () => {
+  const source = [
+    String.fromCharCode(0xfeff) +
+      "  " +
+      "<!DOCTYPE html PUBLIC " +
+      "'-//W3C//DTD XHTML 1.0 Strict//EN'" +
+      " 'http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd'",
+    "<html></html>",
+  ].join(String.fromCharCode(10));
+  const raw = bytes(source);
+  const whole = text(sandbox("sid=abc").enter(raw, target));
+  for (const cut of [1, 2, 3, 4, 5, 6, 20, 60, raw.length - 1]) {
+    const out = text(await streamAll(sandbox("sid=abc").stream(pieces([raw.subarray(0, cut), raw.subarray(cut)]), target)));
+    assert.equal(out, whole, `split at ${cut}`);
+  }
+});
+
+test("a streamed document with no doctype keeps the tag first and gains no doctype", async () => {
+  const source = "<p>hello</p>";
+  const out = text(await streamAll(sandbox().stream(pieces([bytes("<p>he"), bytes("llo</p>")]), target)));
+  assert.equal(out, '<script src="/sandbox/boot.js" data-cookies=""></script>' + source);
+  assert.ok(!/doctype/i.test(out), "nothing here invented one");
+});
+
+test("a stream that ends inside a doctype is placed the way a held body places it", async () => {
+  for (const source of ["<!doc", "<!doctype html", "   ", ""]) {
+    const held = text(sandbox().enter(bytes(source), target));
+    const streamed = text(await streamAll(sandbox().stream(pieces([bytes(source.slice(0, 2)), bytes(source.slice(2))]), target)));
+    assert.equal(streamed, held, JSON.stringify(source));
+  }
+});
+
+test("the leading bytes a stream holds stay bounded, and the document is still whole", async () => {
+  const open = "<!doctype" + " ".repeat(8192);
+  const noClose = bytes(open + "<p>x</p>");
+  const out = text(await streamAll(sandbox().stream(chunksOf(noClose, 512), target)));
+  assert.equal(out, '<script src="/sandbox/boot.js" data-cookies=""></script>' + text(noClose), "a doctype with no `>` is not one");
+
+  const spaces = bytes(" ".repeat(8192) + "<p>x</p>");
+  const placed = text(await streamAll(sandbox().stream(chunksOf(spaces, 512), target)));
+  assert.equal(placed, text(sandbox().enter(spaces, target)), "and neither is a run of whitespace with nothing after it");
+});
+
+function pieces(list) {
+  return new ReadableStream({
     start(controller) {
-      for (let at = 0; at < source.length; at += 64 * 1024) {
-        controller.enqueue(source.subarray(at, Math.min(at + 64 * 1024, source.length)));
-      }
+      for (const piece of list) if (piece.length > 0) controller.enqueue(piece);
       controller.close();
     },
   });
-  const streamed = sandbox("sid=abc").stream(inner, target);
-  const reader = streamed.getReader();
-  const pieces = [];
+}
+
+function chunksOf(source, size) {
+  const list = [];
+  for (let at = 0; at < source.length; at += size) list.push(source.subarray(at, Math.min(at + size, source.length)));
+  return pieces(list);
+}
+
+async function streamAll(stream) {
+  const reader = stream.getReader();
+  const read = [];
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
-    pieces.push(value);
+    read.push(value);
   }
-  const out = text(concatAll(pieces));
-  assert.ok(out.startsWith('<script src="/sandbox/boot.js"'), "the tag is the first bytes the parser sees");
-  assert.equal(tagOf(out), tagOf(text(sandbox("sid=abc").enter(bodyOf(1024), target))), "and it is the same tag");
-  assert.equal(out.split(tagOf(out)).length - 1, 1, "exactly once, however many pieces the body arrives in");
-  assert.equal(out.slice(tagOf(out).length), text(source), "the document's own bytes are untouched behind it");
-});
+  return concatAll(read);
+}
 
 function concatAll(pieces) {
   const total = pieces.reduce((n, p) => n + p.length, 0);
