@@ -54,6 +54,10 @@ export async function secureChannel(session, stream, host) {
     throw err;
   }
 
+  // Two closers reach one channel — the body reader's own and the fetch
+  // handler's — and the TLS handle behind it frees once.
+  let closed = false;
+
   return {
     secure: true,
     async write(bytes) {
@@ -70,6 +74,8 @@ export async function secureChannel(session, stream, host) {
       }
     },
     close() {
+      if (closed) return;
+      closed = true;
       tls.close();
       send().catch(() => {});
       tls.free();
