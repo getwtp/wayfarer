@@ -314,9 +314,10 @@ work. When that pass lands the 14 fall to 13.
   API patching.
 - **Sandbox**: patched browser APIs with a behaviour-assertion suite, cookies and storage
   isolated per tab/site, all values passed between contexts as raw bytes, patching survives
-  patching twice and restoring, and an origin-leak fuzz corpus (`location`, `document.URL`,
-  `referrer`, `postMessage` targets, stack traces, `import.meta.url`, error URLs) that
-  comes back clean.
+  patching twice and restoring, and an origin-leak fuzz corpus over every surface a sandbox
+  can reach (`location`, `document.URL`, `referrer`, `postMessage` targets, stack traces,
+  error URLs) that comes back clean. The unforgeable set is not part of that claim — it stays
+  enumerated in the limit above and measured by the harness on every push.
 
 ### B3. Channel sweep
 
