@@ -20,6 +20,8 @@ The transport protocol is called **WTP** (Wayfarer Transport Protocol). It carri
 4. [docs/guide/README.md](docs/guide/README.md) — how to use and extend it.
 5. [docs/v2-plan.md](docs/v2-plan.md) — the proposed v2 plan: transport (track A), proxy
    product (track B), and the gate each track has to pass. Proposed, not yet a contract.
+6. [docs/design/009-policy-card.md](docs/design/009-policy-card.md) — the policy card a
+   deployment publishes: its surface, its schema, and what a reader may conclude from it.
 
 ## Layout
 

@@ -6,7 +6,10 @@ whether to send traffic through a Wayfarer relay.
 This page describes what the software in this repository does and what an operator
 can configure. It is not legal advice and it makes no promise about any particular
 deployment: a deployment's obligations are its operator's, and the only way to
-know what a given relay does is what its operator tells you.
+know what a given relay does is what its operator tells you — or, on a deployment
+that publishes one, its [policy card](../design/009-policy-card.md), a
+machine-readable answer generated from the configuration the relay actually
+enforces rather than from prose.
 
 ## Who runs the relay, and what they can see
 
@@ -195,7 +198,9 @@ Four things to configure, and one to know:
 3. **Logging retention.** Decide whether the CLI's stdout is kept at all; if it is,
    it is your record of refused destinations, and you should be able to say how long
    you keep it. The software keeps nothing.
-4. **An abuse contact**, monitored, published next to the service you describe.
+4. **An abuse contact**, monitored, published next to the service you describe —
+   and in the policy card's `operator.abuse` if you publish one
+   ([design/009-policy-card.md](../design/009-policy-card.md)).
 5. **Know that your resolver sees the names**, because the private-address gate
    requires resolving before dialling.
 

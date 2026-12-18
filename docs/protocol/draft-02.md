@@ -557,6 +557,7 @@ Draft 01 §14 applies. The v2 additions:
   - **The denylist wins.** A destination on both lists is refused, so a name an operator blocked cannot be reached by also being allowed.
   - **Judged on the name as asked**, before it is resolved and before any socket exists, and whether or not the `CONNECT` carries an `ip` option: the option chooses the address for a name this policy admitted, and is never a destination of its own. An allowlist admits only the names it matches, so a `CONNECT` that names an address literal is refused while one is configured.
   - **No allowlist is an open proxy.** Without one the relay carries any public host on an allowed port, which is what a demo runs and what an operator who forgot the flag has. A relay deployed to serve the public **SHOULD** run with an allowlist, and **SHOULD** say at startup which posture it took.
+  - **Publication.** A relay deployed to serve strangers **SHOULD** publish the policy it enforces — the ports, the destination names, the caps, the retention and whether it logs refused destinations — where anyone can fetch it without an account, at `GET /policy` on a listener of its own. The surface and the schema are specified in [design/009-policy-card.md](../design/009-policy-card.md). It is not a wire surface: no frame, capability, error code or vector is involved, and a client never depends on it.
 
 ## 14. Vectors to add
 
