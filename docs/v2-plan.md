@@ -269,22 +269,55 @@ back clean is a case that never looked. The claim itself is `--expect=clean`.
 
 Built since: the origin sandbox — one injected classic script that closes 19 of the 33
 surfaces, cookie and storage isolation per tab and per site, and a suite for patching that
-survives a page's own patch and a revert. The 14 that remain are named with owners in
-[design/008](design/008-origin-sandbox.md); 12 of them are one architecture problem (a
-document on the proxy origin cannot deny what origin it has), one is `import.meta.url`, and
-one is what our own shell sees as the page's origin. The `exposed` pass stands the sandbox
-down so every surface is still measured on every push.
+survives a page's own patch and a revert. The `exposed` pass stands the sandbox down so
+every surface is still measured on every push.
+
+**The limit, measured.** 32 of the 33 surfaces leaked before the sandbox and 14 leak after
+it. Every surface a patch can reach now agrees with a direct load: `error.stack` is
+byte-identical, every resource and navigation timing entry names the believed origin, and a
+getter saved from a descriptor and called again returns the mapped value. The 14 that remain
+are named with owners in [design/008](design/008-origin-sandbox.md), and they are two
+different problems that this plan keeps apart.
+
+*Twelve are `location`, and `location` is unforgeable.* Its attributes are
+`[LegacyUnforgeable]` — own, non-configurable accessors on the instance — so
+`Object.defineProperty(location, "href", …)` throws `Cannot redefine property: href`, and
+nothing a page can execute replaces them. The twelve, exactly: `location.href`, `.origin`,
+`.host`, `.hostname`, `.port`, `.pathname`, `.search`, `.hash`, `.ancestorOrigins`,
+`document.location.href`, and inside a worker `location.href` and `location.origin`. A
+worker global's `location` is unforgeable in the same way, and a blob worker only trades the
+prefix for a `blob:` URL that still names the proxy origin.
+
+This is one fact about browsers rather than twelve defects: a document served on the proxy
+origin cannot deny what origin it has, and a site that inspects `location` can tell it is
+proxied. The consequence is a fingerprinting limit, not a silent-failure one — sites that
+are origin-bound are already refused by policy rather than served broken, so no page reaches
+a state where a check on `location` quietly fails it. Closing the twelve means serving the
+document *at* the believed origin, which is a browser-level network layer (an extension, a
+CDP-level fetch override, an embedded engine) or per-origin host mapping with local TLS. It
+is not reachable by patching from inside the page.
+
+*Two sit outside the page's realm and are not counted with the twelve.* `postMessage` origin
+as the parent sees it: the observer is the other realm, our shell is on the proxy origin, so
+the page cannot patch its parent's view of itself. And `import.meta.url`: it is bound to the
+module record, with no accessor to patch and no object to shadow, so the only way in is
+rewriting the module's own bytes — the rewriter's source pass (below), which is scheduled
+work. When that pass lands the 14 fall to 13.
 
 - **Router**: service-worker request classification, URL mapping with history/reload,
   routing to the engine and per-tab cache key (session, profile, rewrite version).
 - **Rewriter** (`Rust → WASM`): grammar-level HTML, CSS, JS and JSON rewrites; a grammar
   test corpus in CI before any page sees a change; never parse network responses in the
-  sandbox.
+  sandbox. The JS pass owns `import.meta.url`: it is syntax bound to the module record, so
+  a source-level rewrite of the module's own bytes is the only surface the rewriter closes
+  for the sandbox (see the limit above), and it is scheduled here rather than left to the
+  API patching.
 - **Sandbox**: patched browser APIs with a behaviour-assertion suite, cookies and storage
   isolated per tab/site, all values passed between contexts as raw bytes, patching survives
-  patching twice and restoring, and an origin-leak fuzz corpus (`location`, `document.URL`,
-  `referrer`, `postMessage` targets, stack traces, `import.meta.url`, error URLs) that
-  comes back clean.
+  patching twice and restoring, and an origin-leak fuzz corpus over every surface a sandbox
+  can reach (`location`, `document.URL`, `referrer`, `postMessage` targets, stack traces,
+  error URLs) that comes back clean. The unforgeable set is not part of that claim — it stays
+  enumerated in the limit above and measured by the harness on every push.
 
 ### B3. Channel sweep
 
@@ -321,7 +354,7 @@ Move the proxy engine off HTTP/1.1-only and finish the seam already present in `
 | Gate | Pass condition |
 |---|---|
 | Corpus pages | The v2 page corpus loads through the service worker on all available browsers with every tracked channel asserted. |
-| No origin leaks | The origin-leak fuzz corpus reports zero leaks. |
+| No origin leaks a sandbox can close | Zero leaks through every surface a sandbox can reach, with the unforgeable set enumerated and the harness asserting each of them stays measured. |
 | Byte-exact and streaming | Media/ranged pieces hash identically; first byte arrives without waiting for the last on slow origins. |
 | Bounded memory | A multi-gigabyte download and a long-lived page stay under the per-session ceiling. |
 | Errors stay errors | Origin status codes, network failures and policy blocks are distinguishable in the sandbox with tests. |
