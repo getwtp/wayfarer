@@ -8,6 +8,20 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ### Fixed
 
+- **A proxied document past 2 MiB no longer parses in quirks mode.** The worker
+  streams a body bigger than its 2 MiB buffer, and the sandbox tag was written in
+  front of the stream — so the parser met a start tag before `<!doctype html>` and
+  every page past the buffer laid out with the quirks-mode box model, table layout
+  and line-height, with nothing in the page to say why (wayfarer#163, measured as
+  `document.compatMode` from the framed document). The streamed path now holds its
+  leading bytes until the doctype's end is known, carried across a chunk boundary
+  when the doctype straddles one, and splices the tag where the held path already
+  put it. The carry is bounded at 4 KiB, so a body with no doctype still gets the
+  tag first and stays in quirks mode when that is what its origin sent.
+  `browser/sandbox/compat.mjs` reads `compatMode` at 1 KiB, at the cap, one byte
+  past it and at 8 MiB, with a doctype split across the first read and documents
+  with no doctype, and runs in CI on every push.
+
 - **The reference relay enforces §7's window ceiling, and the interop
   matrix proves it against `posthouse`.** §7: "if the sum of a window and
   its increments would exceed 2^31−1, the receiver MUST `RESET` the stream

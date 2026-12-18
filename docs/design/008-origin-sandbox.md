@@ -16,10 +16,13 @@ worker  ──injects──▶  <script src="/sandbox/boot.js" data-cookies="…
 ```
 
 `browser/sandbox/attach.js` is the worker's half: it splices the tag into every
-mapped HTML navigation (`sw.js` calls `sandbox.enter(bytes, target)` on the body it
-already holds), and it answers the channel the page's `document.cookie` uses. It
-registers its own `message` listener and touches nothing in `sw.js`'s navigation,
-session or bind paths.
+mapped HTML navigation, after the doctype — `sandbox.enter(bytes, target)` for a
+body the worker holds, `sandbox.stream` for one past `BODY_CAP` that it streams, which
+carries the doctype's bytes across a chunk boundary so the tag cannot land in front
+of it (wayfarer#163: it did, and every document larger than 2 MiB parsed in quirks
+mode). It also answers the channel the page's `document.cookie` uses. It registers
+its own `message` listener and touches nothing in `sw.js`'s navigation, session or
+bind paths.
 
 `browser/sandbox/boot.js` is the page's half: one classic script, so it runs before
 any page script, that reads the one thing a page cannot patch — its own `location`
@@ -96,20 +99,6 @@ same per-origin document model the location family needs.
 
 ## What this does not do
 
-- **A streamed document is parsed in quirks mode.** *(This is what is left of a
-  limit that used to be larger: only the held body was spliced — held means 2 MiB
-  at most, the cap is inclusive — so every document larger than that streamed
-  and ran unsandboxed. The one document that most needed the tag was the one
-  that did not get it. `#162` closed that: `sandbox.stream` puts the same tag in front of a
-  body too big to splice, and the leak gate measures it one size over the cap and
-  one size well over it — at 2 MiB + 64 KiB and at
-  8 MiB, where a dormant streamed path reports 64 of 66 cases leaking and the
-  fixed one reports the same 28 as a small document.)* What is left is that the
-  tag now precedes `<!doctype html>`, so the parser sets quirks mode: measured with
-  `document.compatMode`, `CSS1Compat` under the buffer and `BackCompat` at every
-  size past it (wayfarer#163). It costs layout, not the origin, and the fix is the
-  doctype scan `attach.js` already does for a body it holds, carried over the
-  stream.
 - **A `Content-Security-Policy` without `self` for scripts blocks the tag**, and the
   document is then unsandboxed. Serving it with a hash or a nonce needs the policy
   read in the same pass; the live corpus is where that will show up.
@@ -148,6 +137,23 @@ jump to 64, so the harness can report a size difference when there is one.
 `browser/sandbox/test.mjs` does the same for isolation, at 0 and 2 MiB + 64 KiB,
 every cookie and storage assertion at both. The same broken control fails nine of
 its checks at the large size only, including one site reading another site's cookie.
+
+The boundary is not a byte. `readBody` buffers until a read takes the total past
+`BODY_CAP` with the body still unfinished, so a body that completes in that read is
+held whole: 2 097 152 and 2 097 153 bytes are both held here, and the smallest body
+that streamed was 2 109 441 bytes (2 113 372 on a second run of the same sweep),
+while 2 MiB + 64 KiB streamed every time. Size and delivery decide together, so a
+size above the cap proves nothing about the streamed path by itself — which is why
+every suite here reads the path each case took from the worker's own behaviour
+instead of inferring it from the size.
+
+`browser/sandbox/compat.mjs` is the parsing-mode gate, and it reads the browser's
+own answer — the framed document's `document.compatMode` — rather than the tag's
+byte order: 1 KiB, the 2 MiB cap, one byte past it and 8 MiB, plus a doctype split
+across the worker's first read and two documents with no doctype that must stay in
+quirks mode. It reads which path each size took from the worker's own behaviour for
+the same reason the leak corpus does. Without the doctype carrying, the streamed
+sizes report `BackCompat`; with it, every document parses the way its origin asked.
 
 `node browser/leak/run.mjs` — what CI runs — is the instrument check, and it stays
 green through all of this. Every surface must still show the harvester, so no

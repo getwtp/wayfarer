@@ -65,9 +65,12 @@ if (EXPECT !== "exposed" && EXPECT !== "clean") {
 }
 // The worker's own limit, restated here only to label a size in the log: the
 // measurement is the document's byte count against the behaviour, not this
-// constant against a guess about it. The cap is inclusive — `readBody` holds a
-// body of exactly BODY_CAP whole and streams one byte more — so the split is at
-// 2 MiB, not above it, and the sizes below straddle it rather than sit on it.
+// constant against a guess about it. The cap is inclusive, so exactly BODY_CAP is
+// held whole — and the byte past it is held whole too, because `readBody` stops
+// buffering only when the body is still unfinished in the read that crosses the
+// cap. Measured here: 2 097 153 bytes held, 2 162 688 streamed. The sizes below
+// straddle the boundary with room rather than sit on it, because a size does not
+// by itself say which path it took.
 const BODY_CAP = 2 * 1024 * 1024;
 // 2 MiB − 64 KiB, 2 MiB + 64 KiB, and 8 MiB: one document held whole, one
 // streamed by a hair, and one streamed with room to spare. 0 is the small
