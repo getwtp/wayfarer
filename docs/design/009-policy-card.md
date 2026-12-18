@@ -19,6 +19,11 @@ One listener of its own, off unless asked for:
 relay --policy-port=8788 --policy-host=127.0.0.1 --policy-file=/etc/relay/policy.json
 ```
 
+**The `--policy-*` flags need relay v1.3.0 or later.** On an older pin — `v1.2.0`
+included — they are parsed by nobody: the relay starts and publishes no card, so
+a deployment that believes it has one has none, and a reader who pins an older
+relay and copies this page gets silence, not an error.
+
 - **`GET /policy`** returns the card. **`HEAD`** returns its headers. Every other
   method is `405` with `allow: GET, HEAD`; every other path is `404`. There is no
   query parameter, no form, no writable path and no authentication: the card is
