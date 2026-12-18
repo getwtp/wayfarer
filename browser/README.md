@@ -120,9 +120,12 @@ What is still out of reach, and named rather than hidden:
   other scheme is refused with a 400.
 - `GET` only; one stream per request, closed when the response completes.
 - HTML, CSS, JavaScript and JSON bodies are rewritten: held whole while they fit
-  in 2 MiB — the cap is inclusive, so exactly 2 MiB is still held — and through
-  the same grammar over the stream once they are larger. Memory is bounded
-  before anything else.
+  in 2 MiB — the cap is inclusive, so a body of exactly 2 MiB is still held — and
+  through the same grammar over the stream once a body is still unfinished when a
+  read takes it past the cap. That second condition is the one that decides: 2 MiB
+  + 1 byte is still held whole, and the smallest body that streamed here was
+  2 109 441 bytes (2 113 372 on another run). Memory is bounded before anything
+  else.
 - The session lives in the worker; if the browser kills an idle worker the next
   request reconnects and redoes the handshake.
 

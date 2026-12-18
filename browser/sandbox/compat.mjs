@@ -11,12 +11,12 @@
 // of the tag.
 //
 // The sizes are on the byte, because the cap is inclusive: exactly 2 MiB is still
-// held whole. Whether one byte more streams is not a fact about the size — a body
-// that completes in the read that crosses the cap is held whole too — so the
-// streamed proof is a size (8 MiB) that cannot finish in that read, and every case
-// reads which path the worker took from its own behaviour: the held path restates
-// `content-length` and the streamed one drops it. A size that was quietly held
-// cannot then pass for proof about a streamed one.
+// held whole. A byte past it is held whole too — a body that completes in the read
+// that crosses the cap never streams, and 2 097 153 bytes measured held here — so
+// the streamed proof is a size (8 MiB) that cannot finish in that read, and every
+// case reads which path the worker took from its own behaviour: the held path
+// restates `content-length` and the streamed one drops it. A size that was quietly
+// held cannot then pass for proof about a streamed one.
 //
 // Two documents a size does not cover: one whose doctype is split across the
 // worker's first read (the origin writes `<!doc`, lets it land, then the rest) and
@@ -34,7 +34,10 @@ import { startServer } from "../serve.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // The worker's own limit (browser/body.js), inclusive: a body of exactly this many
-// bytes is held whole.
+// bytes is held whole. Past it, a body streams only if it is still unfinished in the
+// read that crosses the cap — 2 097 153 bytes is still held whole, and the smallest
+// body that streamed in a sweep here was 2 109 441 — so each case says which path it
+// exists to prove, and the run measures it.
 const BODY_CAP = 2 * 1024 * 1024;
 
 const CASES = [

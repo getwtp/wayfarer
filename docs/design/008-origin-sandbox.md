@@ -138,6 +138,15 @@ jump to 64, so the harness can report a size difference when there is one.
 every cookie and storage assertion at both. The same broken control fails nine of
 its checks at the large size only, including one site reading another site's cookie.
 
+The boundary is not a byte. `readBody` buffers until a read takes the total past
+`BODY_CAP` with the body still unfinished, so a body that completes in that read is
+held whole: 2 097 152 and 2 097 153 bytes are both held here, and the smallest body
+that streamed was 2 109 441 bytes (2 113 372 on a second run of the same sweep),
+while 2 MiB + 64 KiB streamed every time. Size and delivery decide together, so a
+size above the cap proves nothing about the streamed path by itself — which is why
+every suite here reads the path each case took from the worker's own behaviour
+instead of inferring it from the size.
+
 `browser/sandbox/compat.mjs` is the parsing-mode gate, and it reads the browser's
 own answer — the framed document's `document.compatMode` — rather than the tag's
 byte order: 1 KiB, the 2 MiB cap, one byte past it and 8 MiB, plus a doctype split
