@@ -191,26 +191,33 @@ async function proxy(request) {
           headers.delete("etag");
           headers.delete("content-md5");
           headers.delete("content-length");
-          return new Response(rewrittenBody(channel, framing, first, body, pass, target), {
+          return new Response(sandboxed(rewrittenBody(channel, framing, first, body, pass, target), request, type, target), {
             status,
             statusText,
             headers,
           });
         }
       }
-      return new Response(streamBody(channel, framing, first, body), {
+      return new Response(sandboxed(streamBody(channel, framing, first, body), request, type, target), {
         status,
         statusText,
         headers,
       });
     }
-    return new Response(streamBody(channel, framing, first), { status, statusText, headers });
+    return new Response(sandboxed(streamBody(channel, framing, first), request, type, target), { status, statusText, headers });
   } catch (err) {
     channel.close();
     return new Response(`wayfarer: ${err.message}\n`, { status: 502 });
   }
 }
 
+
+// A body too big to hold is streamed, so it cannot be spliced; the tag is put in
+// front of the stream instead. The rule is the same one the buffered path
+// follows — a proxied document is sandboxed, a stylesheet or a JSON body is not.
+function sandboxed(bytes, request, type, target) {
+  return request.mode === "navigate" && type === "html" ? sandbox.stream(bytes, target) : bytes;
+}
 
 function concat(a, b) {
   const out = new Uint8Array(a.length + b.length);
