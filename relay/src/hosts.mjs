@@ -64,6 +64,16 @@ export class HostPolicy {
     return this.allow === null;
   }
 
+  // The rules as the operator wrote them, for the policy card: names in order,
+  // with a leading `*.` kept. `allow` is null when there is no allowlist.
+  entries() {
+    const text = (rule) => `${rule.wildcard ? "*." : ""}${rule.name}`;
+    return {
+      allow: this.allow === null ? null : this.allow.map(text),
+      deny: this.deny.map(text),
+    };
+  }
+
   // `null` when the host may be dialled, otherwise the list that refused it and
   // the reason the stream's `RESET` carries.
   judge(host) {

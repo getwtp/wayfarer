@@ -40,6 +40,37 @@ naming the list, and the session survives (draft 02 §6.4, §13). `posthouse` is
 the same policy, in Rust; `posthouse/test/interop.mjs` asserts both relays give
 the same answer to the same `CONNECT`.
 
+### The policy card
+
+A deployment that serves strangers can publish the policy it enforces at a URL
+nobody needs an account for: a read-only `GET /policy` on its own listener,
+generated from the configuration above. It reports the ports, the destination
+names, the caps, the retention, whether refused destinations are logged, and —
+from a file, so no rebuild is needed — the operator's name and abuse address.
+The surface and the schema are
+[docs/design/009-policy-card.md](../docs/design/009-policy-card.md).
+
+```sh
+node src/relay.mjs 8081 --allow-hosts=a.example \
+  --policy-port=8788 --policy-file=/etc/wayfarer/policy.json
+curl -sS http://127.0.0.1:8788/policy | jq .
+```
+
+`--policy-file` is a declaration, not a second configuration:
+
+```json
+{
+  "operator": { "name": "Example", "abuse": "abuse@example.com" },
+  "logging": { "retention": "30 days" }
+}
+```
+
+`--log-destinations=off` turns the refusal log off, and the flag wins over the
+file whichever order they appear in. The listener is off unless
+`--policy-port` is given; it binds before the relay starts serving, and a bind
+failure exits non-zero. The card holds no connection, no destination and no
+token, and it is immutable for the process's life.
+
 ## Carrier defaults
 
 A stream is **pinned** to the carrier that carried its `CONNECT`, for life; the
