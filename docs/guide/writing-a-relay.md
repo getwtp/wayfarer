@@ -36,7 +36,7 @@ WebSocket connects
 5. **Honour backpressure.** If `socket.write` returns false, stop granting credit until `drain`. This is the difference between a relay that survives a slow consumer and one that eats memory.
 6. **Never resolve what the client already resolved.** If `CONNECT` carries an `ip` option, dial that address.
 7. **Check the address you are about to dial.** After resolution, reject private, loopback, link-local and metadata ranges, and re-check after redirects happen above you. This is the SSRF defence and it is not optional.
-8. **Allowlist ports** (443 and 80 by default). An open relay that dials port 25 is a spam cannon with your name on it.
+8. **Allowlist ports** (443 and 80 by default). An open relay that dials port 25 is a spam cannon with your name on it. A relay that serves a named set of origins should also **allowlist hosts** (draft 02 §13): judge the name the `CONNECT` asked for, before it is resolved, and refuse it with `RESET`/`BLOCKED_BY_POLICY` and a reason naming the list. A port allowlist alone still lets a stranger reach every origin on that port, which is what an abuse complaint names first.
 9. **Report failures as `RESET` on the stream**, with a code from the spec, not as a connection `ERROR`. One bad destination must not kill the session.
 10. **Bound everything**: stream count, frame size, window size, idle time. A peer that violates a limit gets `RESET` or `GOAWAY`, never unbounded memory.
 
@@ -101,3 +101,10 @@ node src/relay.mjs 8081
 ```
 
 It allowlists ports 443 and 80 and refuses private addresses by default. Both are configurable in `createRelay(...)`, and both should stay on in production.
+
+```sh
+# Serve only two named origins: everything else is refused at CONNECT.
+node src/relay.mjs 8081 --allow-hosts=a.example,b.example --deny-hosts=evil.a.example
+```
+
+`allowHosts`/`denyHosts` (or `--allow-hosts`/`--deny-hosts`) take names matched as a suffix on a label boundary, case-insensitively, with one trailing dot tolerated and `*.example.com` for subdomains only; the denylist wins. With no allowlist the relay is an open proxy on that port, which is what a demo runs.

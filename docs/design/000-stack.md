@@ -150,7 +150,7 @@ The engine presents a profile rather than doing whatever its library defaults to
 | One page attacks another's session | per-session origin, per-tab storage, nothing shared across sessions |
 | Cookie theft | cookies stay in the browser; the engine does not keep a second jar |
 | SSRF (#168) | resolve, check against an egress allowlist, dial by IP, block private and metadata ranges, re-check after redirects |
-| Relay used as an open proxy | per-session quotas, per-IP limits, port allowlist, abuse signals in the protocol |
+| Relay used as an open proxy | per-session quotas, per-IP limits, port allowlist, a destination-host allowlist (draft 02 §13) — a deployment that serves the public runs one, and an empty allowlist is an open proxy that only a demo uses — and abuse signals in the protocol |
 | Relay is compromised | TLS is terminated in the browser, so the relay can only drop traffic, not read or alter it |
 | Cache poisoning | cache key includes session, profile and rewriting version |
 
