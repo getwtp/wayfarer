@@ -6,7 +6,7 @@
 //
 //   node browser/fetch-wtp.mjs                  // downloads browser/wtp.wasm if absent
 //   node browser/fetch-wtp.mjs --force          // after a version bump
-//   WTP_VERSION=v1.11.3 node browser/fetch-wtp.mjs --force
+//   WTP_VERSION=v1.11.4 node browser/fetch-wtp.mjs --force
 //
 // A pin from before releases published maps has no wtp.names.json: the wasm is
 // fetched alone and that is reported, not failed.
@@ -20,7 +20,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 await fetchPinned({
   repo: "translator",
-  version: process.env.WTP_VERSION ?? "v1.11.3",
+  version: process.env.WTP_VERSION ?? "v1.11.4",
   asset: "wtp.wasm",
   dir: HERE,
   force: process.argv.includes("--force"),
