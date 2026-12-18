@@ -103,8 +103,12 @@ jobs:
       # tests that reached CI only after a second pull request each were written
       # and then never run here. A test file in `browser/` now runs in CI the
       # commit it lands.
-      - run: node --test browser/*.test.mjs
+      - run: node --test browser/*.test.mjs browser/*/*.test.mjs
       - run: node browser/test.mjs
+      # The origin sandbox: a cookie reaches the site that set it and no other,
+      # two tabs on one site see none of each other's storage, and a page that
+      # patches over the sandbox and reverts leaves it working.
+      - run: node browser/sandbox/test.mjs
       # The mint gate, measured rather than argued: it opens the shapes a page the
       # worker proxied can really create and exits 1 if any of them gets a token.
       # The predicate is unit-tested in bind-gate.test.mjs; this is the browser.
@@ -126,12 +130,16 @@ jobs:
       # carrying a harvester string, a value that disagrees with a direct load,
       # and a case the corpus never reported.
       - run: node --test browser/leak/oracle.test.mjs
-      # The shell has no sandbox yet, so the subject is judged `exposed`: each of
-      # the 33 surfaces must show the proxy origin, the shell URL, the prefix or
-      # the token — a surface that comes back clean is a case that never looked —
-      # and the leak the runner plants in one surface must be caught and named.
-      # `node browser/leak/run.mjs --expect=clean` is the sandbox's own gate and
-      # is red until there is a sandbox to judge; it is not in CI on purpose.
+      # The subject is judged `exposed`, with the origin sandbox stood down by the
+      # runner: each of the 33 surfaces must still show the proxy origin, the shell
+      # URL, the prefix or the token — a surface that comes back clean is a case
+      # that never looked — and the leak the runner plants in one surface must be
+      # caught and named. This is the instrument check, and it is what keeps a
+      # surface from being skipped once the sandbox closes it.
+      # `node browser/leak/run.mjs --expect=clean` is the claim: 19 of 33 pass and
+      # the other 14 are named in docs/design/008-origin-sandbox.md. It is not in
+      # CI on purpose, because a gate that is red for reasons it cannot fix is a
+      # gate people learn to ignore.
       - run: node browser/leak/run.mjs
 
   corpus:
