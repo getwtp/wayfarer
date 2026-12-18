@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-only",
   "description": "Compatibility corpus: channel fixtures, assertions and failure attribution",
   "scripts": {
-    "test": "node --test live.test.mjs",
+    "test": "node --test live.test.mjs report.test.mjs",
     "corpus": "node run.mjs",
     "corpus:chromium": "node run.mjs --engines=chromium",
     "corpus:all": "node run.mjs --engines=chromium,firefox,webkit",
