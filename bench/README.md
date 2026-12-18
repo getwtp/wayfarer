@@ -127,27 +127,34 @@ one-carrier median over the two-carrier median. `coupling.mjs` starts a
 baseline (`wayfarer#87`), which is why the Rust column is no longer a lifetime
 peak.
 
-**One stalled stream's cost to its 63 neighbours is unmeasured on either relay,
-not zero.** Nine trials still overlap: `posthouse` reads −5.6% (24417 → 23061 ms)
-with the unstalled row spanning 23484–27897 ms and the stalled row 21316–26067 ms,
-and the Node reference reads +1.5% (24730 → 25102 ms) with 22056–26219 and
-22142–27869 ms. The unstalled range alone is 4.4 s wide against a 1.4 s gap
-between the two medians, so the sign this bench prints is the window it ran in.
-The +16.1% published here from run 50353251425 did not reproduce, and neither did
-−2.0%, −1.7%, −3.6% or +9.8% before it; this table is the median of 9 trials
-rather than 3 for that reason, and even 9 does not separate a cost from a bad
-window. Do not cite a percentage from this row.
-Per-stream flow control is what bounds the effect in the design — an unread
-stream can hold one 256 KiB stream window, 3% of the 8 MiB session window, and
-nothing else — and that argument is about the wire, not about this measurement.
+**At nine trials there is no measurable coupling between streams on one carrier
+— within these ranges, and not "no coupling".** `posthouse` reads −5.6% (24417 →
+23061 ms) with the unstalled row spanning 23484–27897 ms and the stalled row
+21316–26067 ms; the Node reference reads +1.5% (24730 → 25102 ms) with
+22056–26219 and 22142–27869 ms. The signs now agree across the two relays, and
+both rows still overlap across most of their range: the unstalled range alone is
+4.4 s wide against a 1.4 s gap between the two medians, so nothing smaller than
+about a second and a half survives nine trials, and a cost smaller than that is
+not excluded by this run. **The +16.1% published here from run 50353251425 is
+retracted** — it sat inside this same spread — and so did −2.0%, −1.7%, −3.6%
+and +9.8% before it, which is why this table is the median of 9 trials rather
+than 3. Do not cite a percentage from this row. Per-stream flow control is what
+bounds the effect in the design — an unread stream can hold one 256 KiB stream
+window, 3% of the 8 MiB session window, and nothing else — and that argument is
+about the wire, not about this measurement.
 
-**What a second carrier recovers is capacity, not stall immunity.** 2.03× on
-Node and 1.83× on Rust: the other 63 finish in about half the time because two
-carriers have two congestion windows, not because the stall moved. The isolated
-variant — the stalled stream alone on one carrier, all 63 on the other — lands at
-the one-carrier time, which is the control that says the stall was never the
-cost. That is A5's question, not A4's, and it is why carrier binding defaults to
-pinned, per stream, with the client free to attach a second carrier.
+**What a second carrier recovers is capacity, not stall immunity.** The other 63
+finish in about half the time on both relays: 24417 → 12599 ms on `posthouse`
+(1.94×) and 24730 → 12384 ms on the Node reference (2.00×), both measured against
+the unstalled one-carrier row. The ratio in the table's brackets is the bench's
+own and divides by the *stalled* one-carrier row instead (1.83× and 2.03×). That
+halving is far outside every range above and reads the same in every run recorded
+here, so it is the number §16.1 can stand on: two carriers have two congestion
+windows, not a cure for a stall. The isolated variant — the stalled stream alone
+on one carrier, all 63 on the other — lands at the one-carrier time, which is the
+control that says the stall was never the cost. That is A5's question, not A4's,
+and it is why carrier binding defaults to pinned, per stream, with the client free
+to attach a second carrier.
 
 **Device run (DESKTOP-OKF8SI2, Windows 11, Node 24, Ryzen 5 5500GT; 2 trials
 each).** The device reproduces the CI result within its own link penalty:
