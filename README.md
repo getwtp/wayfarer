@@ -109,26 +109,51 @@ under loss the carrier's own TCP sets the ceiling. Details and caveats in
 
 ### Performance: the Rust relay against the Node reference
 
-Measured on the CI bench host (GitHub Actions `ubuntu-latest`: ubuntu-26.04, AMD EPYC
-9V74, Node 22.23.5) on **2026-12-16** by [`.github/workflows/bench.yml`](.github/workflows/bench.yml).
-Wall rates on a shared runner are noisy; the per-core figure is the relay process's own
-CPU time, and the memory figures are each relay process sampled by the same soak.
+Measured by [`.github/workflows/bench.yml`](.github/workflows/bench.yml) on the `posthouse`
+`v0.1.6` pin in [run 50353251425](https://github.com/getwtp/wayfarer/actions/runs/50353251425)
+on **2026-12-18**: GitHub's `ubuntu-latest` image (ubuntu-26.04), an AMD EPYC 7763 64-Core,
+Node 22.24.0. Seven interleaved trials of 256 MiB through the Rust `wtp` client and five of
+128 MiB through the Node client, the two relays alternating trial by trial in one window.
 
-| Metric | Rust relay (`posthouse`, 1 thread) | Node reference (`relay/src`) |
-|---|---|---|
-| Throughput, Rust `wtp` client, 256 MiB | 885.8 MiB/s (370–1414) | 656.4 MiB/s (459–744) |
-| Throughput per relay-CPU-second | **1422 MiB/s** | **557 MiB/s** (2.55× less) |
-| Throughput, Node WTP client, 128 MiB | 653.1 MiB/s | 633.7 MiB/s |
-| Per relay-CPU-second, Node client | **1422 MiB/s** | **582 MiB/s** (2.44× less) |
-| 1 GiB byte-identical transfer | 4.63 s (221.2 MiB/s) | 3.24 s (316.2 MiB/s) |
-| 100 concurrent streams × 256 KiB | 0.24 s | 0.36 s |
-| **Peak relay RSS under the soak** | **13.6 MiB** | **114.0 MiB** |
+**Every absolute rate below is a property of that box.** A different runner moves them by
+tens of percent, and this table's predecessor was measured on an EPYC 9V74 two days earlier
+against the in-tree `relayd/` at `7a016898` rather than `getwtp/posthouse`, so not one of its
+cells is comparable with one here. What survives a runner change is the ratio, because both
+relays ran interleaved on one machine in one window — that is the claim.
 
-The Rust relay delivers 2.4–2.6× the throughput per core and uses 8.4× less memory under
-the soak. It is slower on one large stream through the JS client (221 vs 316 MiB/s), which
-is the number to keep honest: the per-core gate is what the design claims. Method,
-conditions and the carrier-coupling measurement are in [`bench/README.md`](bench/README.md);
-the Rust relay's own defaults and bounded-memory arithmetic are in
+| Metric | Rust relay (`posthouse` v0.1.6, 1 thread) | Node reference (`relay/src`) | Ratio |
+|---|---|---|---|
+| Rust `wtp` client, 256 MiB, 7 trials | **977.1 MiB/s (823–1128)** | 507.9 MiB/s (325–586) | **1.92×** |
+| Rust client, per relay-CPU-second | **1067 MiB/s** | 474 MiB/s | **2.25×** |
+| Node WTP client, 128 MiB, 5 trials | 592.6 MiB/s (464–627) | 507.9 MiB/s (236–566) | 1.17× |
+| Node client, per relay-CPU-second | **1164 MiB/s** | 441 MiB/s | **2.64×** |
+| Soak, 1 GiB byte-identical | 325.0 MiB/s (3.15 s) | 320.7 MiB/s (3.19 s) | 1.01× |
+| Soak, 100 concurrent streams × 256 KiB | 0.23 s | 0.28 s | 1.2× |
+| **Peak relay RSS under the soak** | **12.7 MiB** | **117.4 MiB** | **9.2× less** |
+| Coupling, WebTransport, 32 × 256 KiB, 5% datagram loss | **0 stalled of 32, 3.18 MiB/s, 810 datagrams dropped, every byte identical** | — | — |
+
+Through the Rust client the relay moves 1.92× the bytes and 2.25× the bytes per
+relay-CPU-second; through the JS client, where the client is the ceiling for both relays, the
+same comparison reads 1.17× and 2.64×. The per-core figure is the relay process's own
+`utime + stime`, so neither the client nor the kernel copy can flatter it, and the two memory
+figures are each relay process sampled by the same soak.
+
+**No cell here is a comparison with the table this replaces, and one would mislead if it were
+read as one.** The last published set put the Rust relay at 653.1 MiB/s through the JS client
+and the reference at 633.7; this run reads 592.6 and 507.9. That change moved with the
+runner, not with the relay — the reference itself fell from 633.7 to 507.9 in the same step —
+and the only claim being made is the same-run one, 1.17× and 2.64×. Every figure in this
+table is a property of this host on this run.
+
+**The soak and the coupling line are the correctness claims, and both pass on the shipped
+relay.** One gibibyte arrives byte-identical at 325.0 MiB/s against the reference's 320.7,
+and the WebTransport carrier finishes all 32 streams at 3.18 MiB/s with none stalled, 810
+datagrams dropped and every byte still identical. A relay that corrupts or shortens anything
+under load or loss fails those two lines, and the release these numbers come from —
+`posthouse` v0.1.6 — is the one that fixes a resumed stream reading bytes it never received,
+so the measurement and the fixed code are the same tree. Method, conditions and the
+carrier-coupling runs are in [`bench/README.md`](bench/README.md); the Rust relay's own
+defaults and bounded-memory arithmetic are in
 [`getwtp/posthouse`'s README](https://github.com/getwtp/posthouse#readme).
 
 ## Tests
