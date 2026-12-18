@@ -7,6 +7,16 @@
 const WASM = "/wtls.wasm";
 const SCRATCH = 16384;
 
+/**
+ * The module's own answer for a handle it does not hold. `wts_take`, `wts_read`,
+ * `wts_feed`, `wts_write` and `wts_error` all return it; the wrapper answers
+ * with it for a released handle too, because `wts_state` cannot: it reports
+ * `FAILED` for a handle that is not in its table, which is the same code a
+ * handshake that really failed reports. A released handle must not be
+ * indistinguishable from a failed one.
+ */
+export const NO_HANDLE = -2;
+
 let core = null;
 let loading = null;
 
@@ -51,6 +61,7 @@ export class Tls {
   constructor(handle) {
     this.handle = handle;
     this.out = core.wts_alloc(SCRATCH);
+    this.released = false;
   }
 
   static async open(host) {
@@ -65,10 +76,11 @@ export class Tls {
   }
 
   get state() {
-    return core.wts_state(this.handle);
+    return this.handle ? core.wts_state(this.handle) : NO_HANDLE;
   }
 
   error() {
+    if (!this.handle) return "the TLS handle is released";
     const ptr = core.wts_alloc(256);
     const n = core.wts_error(this.handle, ptr, 256);
     const message = n > 0 ? new TextDecoder().decode(memory().slice(ptr, ptr + n)) : "";
@@ -108,23 +120,32 @@ export class Tls {
   }
 
   /**
-   * Releases the handle and the output buffer, once.
+   * Releases the handle and the output buffer, once; a second call is a no-op.
    *
-   * Freeing twice is not a no-op: `wts_dealloc` hands the same pointer back to
-   * the module's allocator a second time, and the allocator's own check is
-   * `unreachable` — a Rust panic in a module built with `panic = "abort"`, which
-   * arrives at a caller as `RuntimeError: unreachable` with no message and, when
-   * it reads the freed chunk's header instead, as `memory access out of bounds`.
+   * Freeing twice is not one for the module: `wts_free` is a silent no-op on a
+   * handle it does not hold, but `wts_dealloc` hands the same pointer back to
+   * the allocator a second time, and the allocator's own check is `unreachable`
+   * — a Rust panic in a module built with `panic = "abort"`, which arrives at a
+   * caller as `RuntimeError: unreachable` with no message and, when it reads the
+   * freed chunk's header instead, as `memory access out of bounds`.
    *
    * A channel is closed from the response's `pull` catch, from its `finish`, and
    * from the fetch handler's own catch, so a failure that reaches two of them is
    * the ordinary case rather than a strange one. Every caller can double-close,
-   * so the guard is here where the pointers are.
+   * so the guard is here where the pointers are — and the pointers are cleared
+   * before they are released, so that no later call through this object, and no
+   * caller holding a reference to it, can hand the allocator a pointer it owns.
+   * `take()` and `read()` after a release reach the module's null buffer and get
+   * `NO_HANDLE` back, which they read as no bytes rather than as free memory.
    */
   free() {
     if (this.released) return;
     this.released = true;
-    core.wts_dealloc(this.out, SCRATCH);
-    core.wts_free(this.handle);
+    const out = this.out;
+    const handle = this.handle;
+    this.out = 0;
+    this.handle = 0;
+    core.wts_dealloc(out, SCRATCH);
+    core.wts_free(handle);
   }
 }
