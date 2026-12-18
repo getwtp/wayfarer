@@ -623,22 +623,32 @@ WebTransport carrier's stream shape — are set in §16.
 A6 measured the two things this draft left to numbers rather than to taste:
 what one stalled stream costs its neighbours on a shared carrier, and what a
 second carrier recovers. Method and raw output live in
-[`bench/README.md`](../../bench/README.md) and `.github/workflows/bench.yml`;
-the runs below are the CI bench host (ubuntu-26.04, AMD EPYC 9V74, Node
-22.23.5) on 2026-12-16, 64 streams × 256 KiB, 1% loss, 40 ms RTT, one stream
-reading 8 KiB and then stopping, the range of 3 trials, every response checked
-byte for byte.
+[`bench/README.md`](../../bench/README.md) and `.github/workflows/bench.yml`.
+The table below is CI run
+[50357475813](https://github.com/getwtp/wayfarer/actions/runs/50357475813) on
+2026-12-18, `.github/workflows/bench.yml` on the `posthouse` `v0.1.6` pin,
+GitHub's `ubuntu-26.04` image, an AMD EPYC 7763 64-Core, Node 22.24.0: 64
+streams × 256 KiB, 1% loss, 40 ms RTT, one stream reading 8 KiB and then
+stopping, **9 trials per configuration**, every response checked byte for byte.
 
-| | Node reference | Rust relay |
+| 64 × 256 KiB, 1% loss, 40 ms RTT | Node reference | Rust relay (`posthouse` `v0.1.6`) |
 |---|---|---|
-| one carrier, no stall | 24.02–27.07 s | 24.95–25.33 s |
-| one carrier, one stalled stream | 22.65–26.40 s | 22.94–24.53 s |
-| two carriers, one stalled stream | 12.29–14.10 s (**1.94×**) | 11.77–12.57 s (**2.00×**) |
-| stalled stream alone on its own carrier | 23.45–26.46 s | 23.07–25.30 s |
+| one carrier, no stalled stream | 24.73 s [22.06..26.22] | 24.42 s [23.48..27.90] |
+| one carrier, one stalled stream | 25.10 s [22.14..27.87] | 23.06 s [21.32..26.07] |
+| two carriers, one stalled stream | 12.38 s [11.86..13.33] (**2.03×**) | 12.60 s [11.29..15.12] (**1.83×**) |
+| stalled stream alone on its own carrier | 23.95 s [23.15..26.67] | 23.77 s [20.33..25.12] |
 
-The rows are ranges and not medians on purpose: the trial-to-trial spread on
+The rows are medians with their whole trial range beside them, and the spread on
 this host is wider than the differences between the rows the measurement is used
-to argue about, so a point figure here would be false precision.
+to argue about: an unstalled row's own range is 4.4 s wide against a 1.4 s gap
+between the two medians the stall is read as. A point figure here would be false
+precision. The carrier ratio in brackets is the bench's own, the stalled
+one-carrier median over the two-carrier median. Every second in this table, and
+every MiB/s in the project [`README.md`](../../README.md), is a property of that
+host: a different runner moves it by tens of percent, and no cell here is
+comparable with a cell from an earlier run on a different one. What carries
+across a runner is the ratio between rows measured on one machine in one window,
+and that is the only thing this section rests on.
 
 ### 16.1 Binding: a stream is pinned, and capacity comes from attaching carriers
 
@@ -646,18 +656,26 @@ to argue about, so a point figure here would be false precision.
   (§8.3). A relay **MUST NOT** move a live stream between carriers outside
   `RESUME`/`RESUMED`; a client that wants more capacity attaches a second carrier
   with the token, sending no `RESUME` (§7.5), and opens new streams on it.
-- **Why.** One stalled stream costs the other 63 nothing measurable on either
-  relay: the stalled and unstalled ranges overlap completely on both —
-  `22.65–26.40` against `24.02–27.07` s on the Node reference, `22.94–24.53`
-  against `24.95–25.33` s on the Rust relay — and the sign of the difference is
-  not stable. The same bench on the same host has given −1.7%, −3.6%, +9.8% and
-  −1.9% across runs, so no percentage is quoted: a number smaller than its own
-  error bar is not a measurement. What the ranges do support is that there is no
-  coupling for a rebalancer to fix. A second carrier halves the completion time
-  on both (1.94× and 2.00×), which is far outside that spread, and the isolated
-  control — the stalled stream alone on one carrier — finishes at the
-  one-carrier time, which is what proves the gain is a second congestion window
-  and not stall immunity.
+- **Why.** **No coupling between streams on one carrier is measurable at this
+  trial count**, and this section asserts no mechanism for the difference it
+  does see. At 9 trials per configuration the Node reference moves **+1.5%**
+  behind the stall (24730 → 25102 ms) and `posthouse` moves **−5.6%**
+  (24417 → 23061 ms): the two relays disagree on the sign, and every pair of
+  ranges overlaps — an unstalled row's own range is 4.4 s wide against the 1.4 s
+  gap between the medians. That is what 3 trials could not show. **The 3-trial
+  run before this one published +16.1% for `posthouse`, and this section carried
+  it as unmeasured rather than as a cost; the retraction stands in the record
+  here because the figure was published.** Its stalled median, 25140 ms, sits
+  inside both nine-trial ranges, so it was a window and not a measurement of
+  coupling. What the rows do support, far outside any of that spread, is what a
+  second carrier buys: it cuts the other 63 streams' completion time to about
+  half on both relays (2.03× and 1.83×), and the isolated control — the stalled
+  stream alone on one carrier — finishes at the one-carrier time, which is what
+  says the gain is a second congestion window and not stall immunity. What
+  bounds a stall on the wire is per-stream flow control: an unread stream can
+  hold one 256 KiB stream window, 3% of the 8 MiB session window, and nothing
+  else (§11). Capacity comes from attaching, not from moving a stream, and that
+  is what this binding rests on.
 - **What this is not.** It is not a promise that every client uses two carriers.
   The default is one carrier; a second is the client's choice, and the relay only
   has to police the carrier cap (§8.1).
@@ -669,11 +687,16 @@ to argue about, so a point figure here would be false precision.
   streams is not a v2 mode.
 - **Why.** A2's gate moves 15 × 1 MiB beside a stalled stream through 5% datagram
   loss: every neighbour completes and the stalled stream moves none of its last
-  MiB. On the CI bench host, 32 streams × 256 KiB through 5% datagram loss
-  completes in 2.19 s with no stall and 2.15 s with one stream stalled (−2.0%,
-  inside the trial range), every moving stream byte-exact. A shared QUIC stream
-  would put every neighbour behind one stalled stream's data in the transport,
-  which is the head-of-line blocking §3.5.1 exists to remove.
+  MiB. On the CI bench host, in a run of its own — 50353251425, median of 3
+  trials, not re-measured at nine, so this row's trial count is not the table's
+  above — 32 streams × 256 KiB through 5% datagram loss completes in 2.51 s
+  `[2.26..2.78]` with no stall and 2.67 s `[2.56..2.82]` with one stream
+  stalled, every moving stream byte-exact: +6.4%, the other direction from the
+  −2.0% this bench gave on the 2026-12-16 host, and the trial ranges overlap, so
+  three trials do not resolve it — the stall cost of the per-stream layout at
+  this concurrency is unmeasured, not zero. A shared QUIC stream would put every
+  neighbour behind one stalled stream's data in the transport, which is the
+  head-of-line blocking §3.5.1 exists to remove.
 - **What it costs in relay memory.** On one device (DESKTOP-OKF8SI2, Windows 11,
   Node 24), 32 streams × 256 KiB through 5% datagram loss peaks at 24.7–25.7 MiB
   of relay working set for 0, 1, 2, 4, 8 and 16 stalled streams, 3 trials per row,
