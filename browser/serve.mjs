@@ -49,6 +49,10 @@ const FILES = {
   "/bind-gate.js": { file: path.join(HERE, "bind-gate.js"), type: "text/javascript; charset=utf-8" },
   "/proxy-url.js": { file: path.join(HERE, "proxy-url.js"), type: "text/javascript; charset=utf-8" },
   "/bind.js": { file: path.join(HERE, "bind.js"), type: "text/javascript; charset=utf-8" },
+  // The origin sandbox's page half. Injected by the worker as a classic script, so
+  // it must be served, not imported.
+  "/sandbox/boot.js": { file: path.join(HERE, "sandbox", "boot.js"), type: "text/javascript; charset=utf-8" },
+  "/sandbox/attach.js": { file: path.join(HERE, "sandbox", "attach.js"), type: "text/javascript; charset=utf-8" },
   "/request.js": { file: path.join(HERE, "request.js"), type: "text/javascript; charset=utf-8" },
   "/wtp.wasm": { file: WASM, type: "application/wasm" },
   "/rewriter.wasm": { file: REWRITER, type: "application/wasm" },

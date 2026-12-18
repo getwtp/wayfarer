@@ -24,6 +24,7 @@ import { BIND, BOUND, TTL_MS, createTokens } from "./token.js";
 import { targetFor, refusal } from "./proxy-url.js";
 import { findHeadEnd, headLines, isFieldValue } from "./head.js";
 import { mayMint } from "./bind-gate.js";
+import { attachSandbox } from "./sandbox/attach.js";
 
 const params = new URL(self.location.href).searchParams;
 const RELAY = params.get("relay") ?? "ws://127.0.0.1:8081";
@@ -38,6 +39,9 @@ const session = new RelaySession(RELAY, "/wtp.wasm", {
 const encoder = new TextEncoder();
 const jar = createJar();
 const tokens = createTokens();
+// The origin sandbox: the tag a proxied document starts with, and the channel its
+// `document.cookie` talks over. It owns its own listeners and reads nothing here.
+const sandbox = attachSandbox({ scope: self, jar, tokens });
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -164,12 +168,15 @@ async function proxy(request) {
           return null;
         });
         if (mapped) {
+          // A document is sandboxed; a stylesheet or a JSON body is not. The tag
+          // goes in as bytes, after the doctype, before anything the page wrote.
+          const body = request.mode === "navigate" && type === "html" ? sandbox.enter(mapped, target) : mapped;
           // The bytes are ours now, so the origin's validators no longer
           // describe them.
           headers.delete("etag");
           headers.delete("content-md5");
-          headers.set("content-length", String(mapped.length));
-          return new Response(mapped, { status, statusText, headers });
+          headers.set("content-length", String(body.length));
+          return new Response(body, { status, statusText, headers });
         }
       } else {
         // Past the buffer: the same grammar runs over the stream, so a body

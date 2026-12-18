@@ -16,10 +16,18 @@
 //   planted  the baseline with one surface patched by the runner to expose the
 //            prefix — the control with the plant on, which must FAIL and name it
 //
-// While the shell has no sandbox, the proxied pass is judged `exposed`: every
-// surface must show the harvester, because a surface that comes back clean is a
-// case that never looked. `--expect=clean` is the claim the sandbox will have to
-// pass, and its output today is the list of what it has to hide.
+// The proxied pass is judged one of two ways:
+//
+//   exposed  the instrument check. Every surface must show the harvester,
+//            because a surface that comes back clean is a case that never
+//            looked. It runs with the origin sandbox stood down — the flag is
+//            set by the runner before the document exists, so the corpus is
+//            still not told it is being measured — because a sandbox that has
+//            closed a surface cannot be asked whether that surface is observable.
+//            This is what CI runs on every push: no surface may stop being read.
+//
+//   clean    the claim. No surface names the harvester and every surface agrees
+//            with a direct load of the same page, with the sandbox in place.
 
 import fs from "node:fs";
 import http from "node:http";
@@ -49,6 +57,12 @@ if (!fs.existsSync(path.join(HERE, "..", "wtp.wasm"))) {
   console.error("fetch the translator first: node browser/fetch-wtp.mjs");
   process.exit(2);
 }
+
+// The instrument pass asks the sandbox to stand down: it is the only way to show
+// that every surface is still observable under the proxy, and it can only be set
+// before the document exists. It is not a hole in the sandbox — a page can strip
+// every patch out of its own realm — and the corpus never sees it.
+const STAND_DOWN = "window.__wayfarerNoSandbox = true;";
 
 // The plant: one getter on one document, installed by the runner before any of
 // the page's own code runs. Deliberately not in `corpus.js` — the corpus must not
@@ -123,7 +137,7 @@ let readings = {};
 let secrets = null;
 try {
   // --- the subject: the page under the prefix --------------------------------
-  const page = await openPage(browser, shellUrl);
+  const page = await openPage(browser, shellUrl, EXPECT === "exposed" ? { inject: STAND_DOWN } : {});
   try {
     const report = await readReport(page, "the proxied page never reported");
     const subject = await page.evaluate("window.__subject ?? null");
