@@ -15,11 +15,11 @@
 //             and loading the sandbox a second time changes nothing
 //
 // Every one of those runs at every size, because size is what chooses the path a
-// document takes through the worker: a body is held whole up to 2 MiB and
-// streamed past it, and until #162 the sandbox tag was spliced into the held
-// body only. A cookie assertion that has only ever run in a small document says
-// nothing about the shape a real site has, and the probe's own markup sits behind
-// the padding, so nothing it reads is in the first chunk.
+// document takes through the worker: a body is held whole up to 2 MiB — the cap
+// is inclusive — and streamed once it is larger, and until #162 the tag was
+// spliced into the held body only. A cookie assertion that has only ever run in a
+// small document says nothing about the shape a real site has, and the probe's
+// own markup sits behind the padding, so nothing it reads is in the first chunk.
 //
 // The probe page is served by two real origins (sandbox/origin.mjs), so "another
 // site" is two origins and not a string. Each size gets a fresh pair, because the

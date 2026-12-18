@@ -97,11 +97,12 @@ same per-origin document model the location family needs.
 ## What this does not do
 
 - **A streamed document is parsed in quirks mode.** *(This is what is left of a
-  limit that used to be larger: bodies past 2 MiB streamed, the tag was spliced
-  into the held body only, and every document over the buffer therefore ran
-  unsandboxed — the one document that most needed the tag was the one that did
-  not get it. `#162` closed that: `sandbox.stream` puts the same tag in front of a
-  body too big to splice, and the leak gate measures it at 2 MiB + 64 KiB and at
+  limit that used to be larger: only the held body was spliced — held means 2 MiB
+  at most, the cap is inclusive — so every document larger than that streamed
+  and ran unsandboxed. The one document that most needed the tag was the one
+  that did not get it. `#162` closed that: `sandbox.stream` puts the same tag in front of a
+  body too big to splice, and the leak gate measures it one size over the cap and
+  one size well over it — at 2 MiB + 64 KiB and at
   8 MiB, where a dormant streamed path reports 64 of 66 cases leaking and the
   fixed one reports the same 28 as a small document.)* What is left is that the
   tag now precedes `<!doctype html>`, so the parser sets quirks mode: measured with
