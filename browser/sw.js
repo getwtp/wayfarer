@@ -35,6 +35,10 @@ const session = new RelaySession(RELAY, "/wtp.wasm", {
   carrier: params.get("carrier") ?? "websocket",
   wtUrl: params.get("wt"),
   wtHash: params.get("wt-hash"),
+  // Breadcrumbs around the ABI, off unless the worker itself was registered
+  // with `?crumbs=1`. The switch lives in the registration, which a page cannot
+  // write, so a proxied page can neither turn it on nor read whether it is on.
+  crumbs: params.get("crumbs") === "1",
 });
 const encoder = new TextEncoder();
 const jar = createJar();
