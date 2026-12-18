@@ -95,8 +95,8 @@ runs the Node reference in-process; `RELAY=posthouse` runs the `cargo build
 
 ```sh
 cargo build --release --manifest-path posthouse/Cargo.toml   # the pinned getwtp/posthouse tag
-TRIALS=5 node bench/coupling.mjs                              # Node reference
-RELAY=posthouse POSTHOUSE_DIR=posthouse TRIALS=5 node bench/coupling.mjs   # Rust relay
+TRIALS=9 node bench/coupling.mjs                              # Node reference
+RELAY=posthouse POSTHOUSE_DIR=posthouse TRIALS=9 node bench/coupling.mjs   # Rust relay
 node ../posthouse/bench/coupling-wt.mjs   # WebTransport, 32 streams, 5% loss
 ```
 
@@ -106,40 +106,43 @@ through `POSTHOUSE_DIR`, `POSTHOUSE_BIN`, or the `posthouse/` checkout CI makes;
 the benches that measure the relay alone (its soak, its carrier gates,
 WebTransport coupling) live in that repository and are invoked by path.
 
-Run 50353251425 (`posthouse` v0.1.6, ubuntu-26.04, AMD EPYC 7763 64-Core, Node
-22.24.0, 2026-12-18), the range of 3 trials; every run byte-identical:
+Run 50357475813 (`posthouse` v0.1.6, ubuntu-26.04, AMD EPYC 7763 64-Core, Node
+22.24.0, 2026-12-18), medians with their min–max over **9 trials**; every run
+byte-identical:
 
 | 64 × 256 KiB, 1% loss, 40 ms RTT | Node reference | Rust relay (`posthouse`) |
 |---|---|---|
-| one carrier, no stalled stream | 21.96–23.95 s | 20.76–23.60 s |
-| one carrier, one stalled stream | 23.95–24.90 s | 23.42–25.87 s |
-| two carriers, one stalled stream | 12.03–12.85 s (1.99×) | 11.30–13.55 s (2.02×) |
-| stalled stream alone on its own carrier | 23.43–24.53 s | 21.28–25.23 s |
-| peak sampled relay RSS | 139–161 MiB (in-process, counts the client too) | 18.3–19.6 MiB, over a 4.0 MiB idle relay |
+| one carrier, no stalled stream | 24.73 s [22.06..26.22] | 24.42 s [23.48..27.90] |
+| one carrier, one stalled stream | 25.10 s [22.14..27.87] | 23.06 s [21.32..26.07] |
+| two carriers, one stalled stream | 12.38 s [11.86..13.33] (2.03×) | 12.60 s [11.29..15.12] (1.83×) |
+| stalled stream alone on its own carrier | 23.95 s [23.15..26.67] | 23.77 s [20.33..25.12] |
+| peak sampled relay RSS, row medians | 144–214 MiB (in-process, counts the client too) | 18.4–19.3 MiB, over a 3.9 MiB idle relay |
 
-The rows are ranges and not medians on purpose: the spread here is wider than the
-differences between the rows the measurement is used to argue about, so a point
-figure would be false precision. The carrier ratio in brackets is the bench's
-own: the stalled one-carrier median over the two-carrier median. `coupling.mjs`
-starts a `posthouse` per trial and hedges each row's peak against that relay's
-idle baseline (`wayfarer#87`), which is why the Rust column is no longer a
-lifetime peak.
+The spread here is wider than the differences between the rows the measurement is
+used to argue about, so a point figure would be false precision; the median is
+named because the bench prints one, and the range is beside it for the same
+reason. The carrier ratio in brackets is the bench's own: the stalled
+one-carrier median over the two-carrier median. `coupling.mjs` starts a
+`posthouse` per trial and hedges each row's peak against that relay's idle
+baseline (`wayfarer#87`), which is why the Rust column is no longer a lifetime
+peak.
 
-**A stalled stream costs its neighbours nothing measurable on the Node
-reference; on the Rust relay this run is the widest reading yet, and it is
-published as it came out.** The Node reference moves +3.3% behind the stall
-(23564 → 24332 ms) with the two rows sharing their range. `posthouse` moves
-+16.1% (21658 → 25140 ms), its stalled median above the unstalled row's whole
-range, with the two ranges still overlapping by 0.2 s. Earlier runs of the same
-bench on the previous host gave −1.7%, −3.6%, +9.8% and −1.9%, so the sign has
-never been stable and three trials cannot separate a real cost from a bad
-window. It is flagged, not explained. Per-stream flow control is what bounds the
-effect in the design — an unread stream can hold one 256 KiB stream window, 3% of
-the 8 MiB session window, and nothing else — and that argument is about the
-wire, not about this measurement.
+**One stalled stream's cost to its 63 neighbours is unmeasured on either relay,
+not zero.** Nine trials still overlap: `posthouse` reads −5.6% (24417 → 23061 ms)
+with the unstalled row spanning 23484–27897 ms and the stalled row 21316–26067 ms,
+and the Node reference reads +1.5% (24730 → 25102 ms) with 22056–26219 and
+22142–27869 ms. The unstalled range alone is 4.4 s wide against a 1.4 s gap
+between the two medians, so the sign this bench prints is the window it ran in.
+The +16.1% published here from run 50353251425 did not reproduce, and neither did
+−2.0%, −1.7%, −3.6% or +9.8% before it; this table is the median of 9 trials
+rather than 3 for that reason, and even 9 does not separate a cost from a bad
+window. Do not cite a percentage from this row.
+Per-stream flow control is what bounds the effect in the design — an unread
+stream can hold one 256 KiB stream window, 3% of the 8 MiB session window, and
+nothing else — and that argument is about the wire, not about this measurement.
 
-**What a second carrier recovers is capacity, not stall immunity.** 1.99× on
-Node and 2.02× on Rust: the other 63 finish in about half the time because two
+**What a second carrier recovers is capacity, not stall immunity.** 2.03× on
+Node and 1.83× on Rust: the other 63 finish in about half the time because two
 carriers have two congestion windows, not because the stall moved. The isolated
 variant — the stalled stream alone on one carrier, all 63 on the other — lands at
 the one-carrier time, which is the control that says the stall was never the
