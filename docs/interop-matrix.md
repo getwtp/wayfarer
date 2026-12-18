@@ -70,7 +70,7 @@ pinned crate's `wire::resume` codec and adds no protocol of its own.
 
 `spec/vectors.json` is decoded and re-encoded by both implementations, and the
 `vectors-parity` CI job diffs it against the copy vendored in the pinned `wtp`
-crate (`v1.11.2`), so the two never drift:
+crate (`v1.11.3`), so the two never drift:
 
 - `relay/test/protocol.test.mjs` — every frame, varint and rejection vector
   through the Node codec;
