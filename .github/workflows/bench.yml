@@ -124,9 +124,9 @@ jobs:
       - run: npm run build:wasm --prefix relay
       - run: cargo build --release --manifest-path posthouse/Cargo.toml
       - name: WebSocket carrier, Node reference
-        run: TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-node.txt
+        run: TRIALS=9 node bench/coupling.mjs 2>&1 | tee coupling-node.txt
       - name: WebSocket carrier, Rust relay
-        run: RELAY=posthouse POSTHOUSE_DIR=posthouse TRIALS=3 node bench/coupling.mjs 2>&1 | tee coupling-posthouse.txt
+        run: RELAY=posthouse POSTHOUSE_DIR=posthouse TRIALS=9 node bench/coupling.mjs 2>&1 | tee coupling-posthouse.txt
       - name: WebTransport carrier, Rust relay
         run: node posthouse/bench/coupling-wt.mjs --trials=3 2>&1 | tee coupling-wt.txt
       - uses: actions/upload-artifact@v4
