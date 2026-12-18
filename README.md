@@ -165,6 +165,9 @@ names.
 ## Docs
 
 - [How it works](docs/guide/how-it-works.md) — the whole picture in one page.
+- [Threat model](docs/guide/threat-model.md) — what a relay operator can see, what
+  TLS through it protects, what is refused, and what to configure before serving
+  strangers.
 - [Protocol draft 01](docs/protocol/draft-01.md) — frames, flow control, errors, and the
   POSIX socket mapping.
 - [Interop matrix](docs/interop-matrix.md) — carrier × peer version × feature, each

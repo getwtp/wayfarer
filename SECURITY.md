@@ -78,4 +78,6 @@ symptom to the code that has to change:
 [docs/design/000-stack.md](docs/design/000-stack.md) describes what the relay is
 trusted with and what it must never learn;
 [docs/protocol/draft-01.md §14](docs/protocol/draft-01.md) covers the wire-level
-considerations.
+considerations. [docs/guide/threat-model.md](docs/guide/threat-model.md) states the
+same thing for the person deciding whether to use a relay: what an operator sees,
+what TLS through the relay protects, and what is refused.
