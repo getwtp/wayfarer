@@ -6,6 +6,99 @@ All notable changes to Wayfarer are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-18
+
+Wayfarer 1.3.0 is the release where the reference relay enforces the
+destination-name policy draft 02 §13 already specified. At `v1.2.0` the relay
+took `--allow-hosts` and ignored it: it printed `relay listening on :8790
+ports=443,80 private=true`, never named the lists, and served any name on an
+allowed port — a deployment that believed it had set an allowlist was an open
+proxy with a clean startup line (WAYF-193, getwtp/posthouse#44). No tag carried
+the policy until this one, so the correction is a release and not a footnote.
+
+What this version is not: it is not a `posthouse` release and not a wire change.
+`spec/vectors.json`, draft 01 and draft 02 are untouched, no client changed, and
+the libraries are consumed at the tags `v1.2.0` named — `wtp` `v1.7.0`, `wtls`
+`v0.1.0`, `rewriter` `v0.1.0`, `wayfarer-http` `v2.0.0`. The `posthouse` pin in
+this tree stays `v0.1.5`. The parity cell that asks both relays the same
+`CONNECT`s lives in `getwtp/posthouse` and compares its `main` against the
+`wayfarer` this tag names: at `v1.2.0` it skipped, and it runs from the pin bump
+there, not from this tag on its own.
+
+### Added
+
+- **The reference relay refuses a destination name its policy does not serve
+  (draft 02 §6.3, §13).** `--allow-hosts=` and `--deny-hosts=` (or the
+  `allowHosts`/`denyHosts` options) are judged on the name as asked, before it is
+  resolved and before a socket exists, so an `ip` option cannot carry a stream to
+  a host the policy refused. An entry matches as a suffix on a label boundary —
+  `example.com` admits `example.com` and `sub.example.com` and never
+  `notexample.com`, `*.example.com` admits the subdomains and not the apex —
+  case-insensitively, with one trailing dot tolerated, and the denylist wins. An
+  allowlist refuses an address literal, which is not a name; an entry the parser
+  cannot read throws at startup rather than narrowing the list the operator
+  asked for. A refusal is `RESET`/`BLOCKED_BY_POLICY` with a reason naming the
+  list, and the carrier keeps serving. Both lists empty is still the demo relay —
+  any public host on an allowed port — and the startup line now says so in
+  words, `allow_hosts=any (an open proxy: any public host on an allowed port)`.
+  `relay/src/hosts.mjs` is the policy; `relay/test/hosts.test.mjs` asserts the
+  refusals on the wire against a real echo origin, the case and trailing-dot
+  rules, the wildcard apex, the address literal and the entries that must not
+  parse (getwtp/wayfarer#170).
+
+- **A deployment can publish the policy it enforces
+  (docs/design/009-policy-card.md).** `--policy-port=` binds a second, read-only
+  listener whose `GET /policy` answers the card as JSON, or as one self-contained
+  HTML page when the client asks for it, and 404/405 for anything else. The card
+  is built from the configuration the relay enforces and never from prose: the
+  ports and their policy, the destination names with allow and deny in order, the
+  private-range posture, the caps, the retention budgets, whether refused
+  destinations are logged, and — from `--policy-file=`, a declaration with only
+  what the software cannot know — the operator's name, abuse address and notes,
+  where an unknown key is an error rather than a typo that publishes a card which
+  is not the deployment. Every value carries its source, so `default`,
+  `configured` and `unset` stay distinct and "off" cannot be read as "unasked".
+  `relay/src/policy.mjs`, `relay/test/policy.test.mjs`, and the listener is bound
+  before the carrier listener so an operator who asked for a published policy
+  hears that it is not published instead of serving half a relay
+  (getwtp/wayfarer#172, #173).
+
+- **docs/guide/threat-model.md: what a reader needs before trusting a relay.**
+  The claims a deployment rests on, each one tied to the line that sets it, and
+  the ones that do not hold — what the operator carries for `https://`, the
+  surfaces where an origin can still see it is being proxied, and the numbers a
+  soak in this tree measured rather than the ones a marketing page would like
+  (getwtp/wayfarer#171).
+
+- **The browser path drives a connected UDP association, and a page resolves DNS
+  over it.** Milestone 1.1's host half: `browser/wtp.js` creates its client
+  through `waf_client_new_flags` with the datagram bit, opens an association with
+  `waf_open_udp`, and sends and receives with `waf_send_datagram` /
+  `waf_recv_datagram` — one call, one datagram, no splitting and no retry. The
+  WebTransport carrier (`browser/wt.js`) now carries `DATAGRAM` frames on the
+  connection's datagram channel (draft 02 §3.5.1 value `4`) in both directions,
+  and reads the relay's `max_datagram` off its `HELLO`. `browser/dns.html` and
+  `browser/dns.js` ask a resolver for A and AAAA with a real encoded question,
+  show the association's port and the relay, refuse a message over the negotiated
+  size with a sentence (§11.1), and demonstrate a zero-length and a 1024-byte
+  datagram boundary-exact. `node browser/test-dns.mjs` is the gate: 20 names in
+  Chromium and Firefox, every answer compared with this host's own resolver,
+  against `posthouse` with port 53 opted into its UDP policy.
+
+### Changed
+
+- **The browser host tells the ABI which capabilities it has, instead of
+  claiming both from one bit.** `waf_client_new_flags` used to offer carrier `3`
+  and carrier `4` together, so a WebTransport session that never opened a UDP
+  association still advertised the datagram channel. `browser/wtp.js::clientFlags`
+  now asks for `FLAG_WEBTRANSPORT` (bit 1, getwtp/translator#40) on a session
+  that carries WebTransport and no datagram: the `HELLO` offers `1, 3` with no
+  `4`, no `datagram-reliability` and `max_datagram = 0`. The one session that
+  does open associations — `browser/dns.js` — asks for `FLAG_DATAGRAMS` (bit 0)
+  and keeps the `1, 3, 4` offer it has today, so `node browser/test-dns.mjs` is
+  unchanged. `browser/test-webtransport.mjs` now asserts the pair: carrier `3`
+  offered, carrier `4` withdrawn, and the flags word named by each.
+
 ### Fixed
 
 - **A proxied document past 2 MiB no longer parses in quirks mode.** The worker
@@ -38,37 +131,6 @@ All notable changes to Wayfarer are documented here. The format follows
   holds the refusal, the exact-ceiling case that must still be credit, and the
   stream-0 arm. No wire change: this is a refusal rule, not a frame.
 
-### Changed
-
-- **The browser host tells the ABI which capabilities it has, instead of
-  claiming both from one bit.** `waf_client_new_flags` used to offer carrier `3`
-  and carrier `4` together, so a WebTransport session that never opened a UDP
-  association still advertised the datagram channel. `browser/wtp.js::clientFlags`
-  now asks for `FLAG_WEBTRANSPORT` (bit 1, getwtp/translator#40) on a session
-  that carries WebTransport and no datagram: the `HELLO` offers `1, 3` with no
-  `4`, no `datagram-reliability` and `max_datagram = 0`. The one session that
-  does open associations — `browser/dns.js` — asks for `FLAG_DATAGRAMS` (bit 0)
-  and keeps the `1, 3, 4` offer it has today, so `node browser/test-dns.mjs` is
-  unchanged. `browser/test-webtransport.mjs` now asserts the pair: carrier `3`
-  offered, carrier `4` withdrawn, and the flags word named by each.
-
-### Added
-
-- **The browser path drives a connected UDP association, and a page resolves DNS
-  over it.** Milestone 1.1's host half: `browser/wtp.js` creates its client
-  through `waf_client_new_flags` with the datagram bit, opens an association with
-  `waf_open_udp`, and sends and receives with `waf_send_datagram` /
-  `waf_recv_datagram` — one call, one datagram, no splitting and no retry. The
-  WebTransport carrier (`browser/wt.js`) now carries `DATAGRAM` frames on the
-  connection's datagram channel (draft 02 §3.5.1 value `4`) in both directions,
-  and reads the relay's `max_datagram` off its `HELLO`. `browser/dns.html` and
-  `browser/dns.js` ask a resolver for A and AAAA with a real encoded question,
-  show the association's port and the relay, refuse a message over the negotiated
-  size with a sentence (§11.1), and demonstrate a zero-length and a 1024-byte
-  datagram boundary-exact. `node browser/test-dns.mjs` is the gate: 20 names in
-  Chromium and Firefox, every answer compared with this host's own resolver,
-  against `posthouse` with port 53 opted into its UDP policy.
-
 ## [1.2.0] - 2026-12-16
 
 Wayfarer 1.2.0 is the contract and the product: the wire — WTP v1 (draft 01) and
@@ -83,6 +145,16 @@ does not contain a browser path for UDP datagrams, a browser client that sends
 `RESUME`, or HTTP/2 and above; none of those is claimed by this version. The
 libraries are consumed at their own tags: `wtp` `v1.7.0`, `wtls` `v0.1.0`,
 `rewriter` `v0.1.0` and `wayfarer-http` `v2.0.0`.
+
+**Corrected 2026-12-18.** The entry below that describes `posthouse/` as
+forwarding "under the same policy as the Node relay" is true of ports, egress
+ranges, limits and quota, and was not true of destination names: at this version
+the reference relay had no destination-name policy at all, so it accepted
+`--allow-hosts` and served every name on an allowed port regardless. The Rust
+relay gained that policy in getwtp/posthouse#40, and the reference relay in
+[1.3.0](#130---2026-12-18) — the first tag whose reference relay enforces one,
+and the first at which the two relays' policy parity includes host names. Until
+then the cross-relay parity cell in `posthouse` skipped rather than passed.
 
 ### Added
 
