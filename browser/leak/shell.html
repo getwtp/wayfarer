@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>wayfarer leak harness</title>
+<!-- The shell the harness drives: it registers the worker as its own document,
+     asks for one token for the subject, and frames the subject through the
+     prefix. It also answers the corpus's postMessage probe and keeps the last
+     report where the CDP driver can read it. No proxied URL is ever written
+     here — the token comes from the worker. -->
+<script type="module">
+  import { bindOrigin } from "/bind.js";
+
+  const params = new URLSearchParams(location.search);
+  const relayParam = params.get("relay") ?? "127.0.0.1:8081";
+  const subject = params.get("subject") ?? "";
+
+  addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || typeof data !== "object") return;
+    if (data.type === "ping") {
+      event.source?.postMessage({ type: "pong" }, "*");
+      return;
+    }
+    if (data.type === "leak-report") {
+      // What the parent's side of the conversation sees. The page cannot report
+      // this one itself: the observer is the other end.
+      window.__leak = { cases: data.cases ?? [], parentSaw: event.origin };
+    }
+  });
+
+  const script = new URL("/sw.js", location.origin);
+  script.searchParams.set("relay", /^wss?:/.test(relayParam) ? relayParam : "ws://" + relayParam);
+  script.searchParams.set("shell", location.pathname);
+
+  try {
+    await navigator.serviceWorker.register(script, { scope: "/", type: "module" });
+    await navigator.serviceWorker.ready;
+    const bound = await bindOrigin(subject);
+    if (!bound.ok) throw new Error("bind refused: " + bound.reason);
+    const target = new URL(subject, location.href);
+    const frame = document.createElement("iframe");
+    frame.src = "/sw/" + bound.token + "/" + encodeURIComponent(target.href);
+    document.body.append(frame);
+    window.__subject = { token: bound.token, frame: frame.src, origin: location.origin };
+  } catch (err) {
+    window.__leakError = err.message;
+  }
+</script>

@@ -26,6 +26,9 @@ const FILES = {
   // with a reference it cannot read. See bind-gate.js.
   "/": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8", headers: { "cross-origin-opener-policy": "same-origin" } },
   "/index.html": { file: path.join(HERE, "index.html"), type: "text/html; charset=utf-8", headers: { "cross-origin-opener-policy": "same-origin" } },
+  // The shell the origin-leak harness drives. Its own document, so the worker's
+  // mint gate sees the shell it was registered for; same COOP for the same reason.
+  "/leak/shell.html": { file: path.join(HERE, "leak", "shell.html"), type: "text/html; charset=utf-8", headers: { "cross-origin-opener-policy": "same-origin" } },
   "/probe.html": { file: path.join(HERE, "probe.html"), type: "text/html; charset=utf-8" },
   "/probe.js": { file: path.join(HERE, "probe.js"), type: "text/javascript; charset=utf-8" },
   "/resume.html": { file: path.join(HERE, "resume.html"), type: "text/html; charset=utf-8" },

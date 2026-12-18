@@ -254,6 +254,20 @@ Landed first: the prefix-mapping pass in [`rewriter/`](../rewriter/) (HTML attri
 `url()`), which took the corpus from two known gaps to none. It is the narrow end of the rewriter:
 the sandbox, the JS and JSON passes, the grammar corpus at scale and streaming are still ahead.
 
+**Order inside B2, decided 2026-12-17: sandbox first, and the origin-leak harness before
+either.** Two reasons. An origin leak cannot be repaired after the fact — a site that learns
+the proxy origin refuses or fingerprints the client, and nothing ever tells us how many did —
+and every channel written before the harness exists is written against an API surface the
+harness will later change.
+
+Built: the harness is `browser/leak/` — 33 surfaces read from inside a page under the prefix,
+and three passes in one browser: the page through the prefix, the same page straight from its
+origin, and that baseline with one surface patched by the runner to expose the prefix, which
+the harness has to catch and name. The `origin-leak` CI job runs it on every push. It judges
+the proxied pass `exposed` today because there is no sandbox yet: every surface must show the
+proxy origin, so a surface that comes back clean is a case that never looked. The claim itself
+is `--expect=clean`, and its current output is the list of what the sandbox has to hide.
+
 - **Router**: service-worker request classification, URL mapping with history/reload,
   routing to the engine and per-tab cache key (session, profile, rewrite version).
 - **Rewriter** (`Rust → WASM`): grammar-level HTML, CSS, JS and JSON rewrites; a grammar

@@ -30,6 +30,9 @@ rewriting. This is the v1 gate "M4": one real page loaded through the proxy.
 | `probe.html`, `probe.js` | The page `test-webtransport.mjs` drives: many streams at once, one of them never read, and raw `HELLO`s for the refusal checks. Not part of the proxy. |
 | `cdp.mjs` | Launch, open a page, evaluate, poll — shared by both browser gates. |
 | `mint-gate.mjs` | The mint gate over the shapes a proxied page can really create: `about:blank`, `/sw`, `/swx`, the worker's own script URL (each carrying the worker's query), and the shell document itself. A refusal is the pass; a mint spends the token against a second origin and fails the run. |
+| `leak/corpus.js` | The origin-leak corpus: 33 ways a page can learn where it is, read from inside the page — location and its ancestor forms, the document's URL, referrer and base, relative URLs resolved through an anchor, a form and a submit button, CSSOM, both stack flavours, `import.meta.url`, a worker global, fetch's resolved and rejected URLs, performance entries, and `postMessage`'s origin as both ends see it. Served by the origin, so its own relative URLs travel the prefix. |
+| `leak/oracle.js` | The verdict, and the only place that decides: which harvester strings a value carries, and whether it agrees with a direct load of the same page. Names the surface, the value and the case in every failure. |
+| `leak/run.mjs` | Three passes over one corpus in one browser: the page under the prefix, the same page straight from its origin, and that baseline with one surface patched by the runner to expose the prefix — which the harness has to catch. |
 | `wt.test.mjs` | `node --test`: the frame header and the capability the carrier adds to the core's offer. |
 | `dns.html`, `dns.js` | The DNS-over-UDP demo: one connected association to a resolver, A and AAAA, the boundary sizes, and the over-`max_datagram` refusal. |
 | `dns-wire.js` | The DNS message itself — query with an EDNS(0) OPT record, answers read through their compression pointers. |
@@ -137,6 +140,10 @@ therefore declares itself with `?shell=/` at registration (its own path), and it
 ```sh
 node browser/test.mjs               # the WebSocket carrier
 node browser/mint-gate.mjs          # who may mint a token; exits 1 if a proxied page can
+node browser/leak/run.mjs           # can a proxied page see the proxy? 33 surfaces, and
+                                    # a planted leak it has to catch
+node browser/leak/run.mjs --expect=clean   # the sandbox's gate: no surface may name the
+                                           # proxy. Red until there is a sandbox to judge.
 node --test browser/wt.test.mjs     # the carrier's own two pieces of wire
 node --test browser/dns-wire.test.mjs
 ```

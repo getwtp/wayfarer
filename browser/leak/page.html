@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>leak corpus</title>
+<!-- Every URL here is relative on purpose: a relative URL is how a page's own
+     requests stay inside the prefix the document is under, and how a leak of the
+     prefix would travel. -->
+<!-- An empty icon, so the browser never adds a /favicon.ico timing entry that
+     depends on when the page was read rather than on what it can see. -->
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="style.css" />
+<form action="form-target"><input name="x" formaction="form-target" /></form>
+<script type="module" src="corpus.js"></script>

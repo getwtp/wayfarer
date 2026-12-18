@@ -110,6 +110,30 @@ jobs:
       # The predicate is unit-tested in bind-gate.test.mjs; this is the browser.
       - run: node browser/mint-gate.mjs
 
+  origin-leak:
+    name: origin-leak — no surface names the proxy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - run: npm ci --prefix relay
+      - run: npm run build:wasm --prefix relay
+      # The oracle is what decides a leak, so it is tested on its own: a value
+      # carrying a harvester string, a value that disagrees with a direct load,
+      # and a case the corpus never reported.
+      - run: node --test browser/leak/oracle.test.mjs
+      # The shell has no sandbox yet, so the subject is judged `exposed`: each of
+      # the 33 surfaces must show the proxy origin, the shell URL, the prefix or
+      # the token — a surface that comes back clean is a case that never looked —
+      # and the leak the runner plants in one surface must be caught and named.
+      # `node browser/leak/run.mjs --expect=clean` is the sandbox's own gate and
+      # is red until there is a sandbox to judge; it is not in CI on purpose.
+      - run: node browser/leak/run.mjs
+
   corpus:
     name: corpus — every channel through the service worker
     runs-on: ubuntu-latest
