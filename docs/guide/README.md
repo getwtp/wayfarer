@@ -5,6 +5,7 @@ How to work with Wayfarer, from the outside in.
 | Guide | Read it when |
 |---|---|
 | [How it works](how-it-works.md) | you want the whole picture in one page |
+| [Threat model](threat-model.md) | you are deciding whether to trust a relay with your traffic |
 | [Using the crate](using-the-crate.md) | you are writing something on top of `wtp` |
 | [Writing a relay](writing-a-relay.md) | you are implementing the server side, in any language |
 | [Fetching a URL](fetching-a-url.md) | you want to run the client and read its timings |
