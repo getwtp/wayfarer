@@ -22,6 +22,24 @@ Datagrams and UDP associations are not built here and are not advertised.
 
 Client hello goes over `ws://host:8081/` with subprotocol `wayfarer-transport`.
 
+## Policy
+
+Ports 443 and 80 are allowlisted and private addresses are refused by default.
+A relay that serves a named set of origins runs with a host allowlist, and one
+that does not is an open proxy on those ports — the startup line says which:
+
+```sh
+node src/relay.mjs 8081 --allow-hosts=a.example,sub.b.example --deny-hosts=evil.a.example
+```
+
+Entries match as a suffix on a label boundary (`example.com` admits
+`sub.example.com`, never `notexample.com`), case-insensitively, with one
+trailing dot tolerated; `*.example.com` admits subdomains and not the apex. The
+denylist wins. A refused name is `RESET`/`BLOCKED_BY_POLICY` with a reason
+naming the list, and the session survives (draft 02 §6.4, §13). `posthouse` is
+the same policy, in Rust; `posthouse/test/interop.mjs` asserts both relays give
+the same answer to the same `CONNECT`.
+
 ## Carrier defaults
 
 A stream is **pinned** to the carrier that carried its `CONNECT`, for life; the

@@ -106,6 +106,14 @@ export class StreamTable {
       const why = this.session.version === 1 ? "v1 supports tcp only" : "no datagram support";
       return carrier.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, why));
     }
+    // Draft 02 §6.3, §13: the destination-name policy, judged on the name as
+    // asked and before it is resolved — an `ip` option only chooses the address
+    // of a name this admits.
+    const refusal = this.config.hosts.judge(req.host);
+    if (refusal) {
+      this.config.log("blocked", { id, host: req.host, policy: refusal.policy });
+      return carrier.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, refusal.reason));
+    }
     if (this.config.allowPorts && !this.config.allowPorts.includes(req.port)) {
       return carrier.send(resetFrame(id, CODE.BLOCKED_BY_POLICY, `port ${req.port}`));
     }

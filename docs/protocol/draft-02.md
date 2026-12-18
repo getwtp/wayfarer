@@ -280,6 +280,8 @@ Identical in kind to a TCP `CONNECT`, applied before the socket is opened:
 - the resolved or supplied address checked against the egress policy — no private, loopback, link-local or metadata ranges — re-checked after resolution;
 - a per-session cap on associations, and per-stream and per-session datagram rates.
 
+A destination-name policy, when the relay is deployed with one, is the same list for both protocols and is judged first, on the name as asked rather than on what it resolves to (§13): a name a relay was never asked to serve is refused before a resolver or a socket is touched, and the same rule holds for a TCP stream and for an association.
+
 The wire says only which code reports which refusal; the numbers are relay policy and are not negotiated.
 
 ### 6.4 Refusals
@@ -290,7 +292,7 @@ Every refusal is a `RESET` on that stream and the session survives. No refusal i
 |---|---|
 | peer negotiated version 1 | `BLOCKED_BY_POLICY` (draft 01 §2.2, unchanged) |
 | carrier has no datagram support | `BLOCKED_BY_POLICY` |
-| port or address outside policy | `BLOCKED_BY_POLICY` |
+| port, address or host name outside policy | `BLOCKED_BY_POLICY` |
 | address is malformed or not an address | `DEST_INVALID` |
 | name does not resolve | `DNS_FAILURE` |
 | association cap reached, or rate exceeded | `THROTTLED`, with `retry-after=<seconds>` in `reason` |
@@ -549,6 +551,12 @@ Draft 01 §14 applies. The v2 additions:
 - **Fencing.** A resumed session must not allow two carriers to write one stream. The old carrier is closed, not drained (§7.5), and streams move atomically.
 - **Retention is a memory surface.** The replay buffer and the retained stream table are bounded by flow-control credit, a stream count, a byte cap and a time window (§8.4). Hitting a budget drops the oldest, it never grows.
 - **Path asymmetry.** Several carriers mean the relay holds more state per identity than one connection did. The carrier cap per session is what bounds it.
+- **Destination names.** A relay deployed for the public must be able to refuse a destination it was not asked to serve, and that is policy rather than wire: no new frame, no new code, and the refusal is `RESET`/`BLOCKED_BY_POLICY` on that stream (§6.4). A relay **MAY** hold an allowlist and a denylist of destination names.
+
+  - **Matching.** An entry matches a name when it is a suffix of it on a label boundary: `example.com` admits `example.com` and `sub.example.com` and never `notexample.com`. Matching is case-insensitive and one trailing dot is tolerated on either side. An entry written `*.example.com` admits names with at least one label in front and never `example.com` itself.
+  - **The denylist wins.** A destination on both lists is refused, so a name an operator blocked cannot be reached by also being allowed.
+  - **Judged on the name as asked**, before it is resolved and before any socket exists, and whether or not the `CONNECT` carries an `ip` option: the option chooses the address for a name this policy admitted, and is never a destination of its own. An allowlist admits only the names it matches, so a `CONNECT` that names an address literal is refused while one is configured.
+  - **No allowlist is an open proxy.** Without one the relay carries any public host on an allowed port, which is what a demo runs and what an operator who forgot the flag has. A relay deployed to serve the public **SHOULD** run with an allowlist, and **SHOULD** say at startup which posture it took.
 
 ## 14. Vectors to add
 
